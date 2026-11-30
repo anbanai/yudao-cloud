@@ -330,7 +330,7 @@ class YouzanBatchTest {
             Map.of("000", new YouzanMigrationService.ProductOptions(2L, 4L),
                     "Second", new YouzanMigrationService.ProductOptions(3L, 5L)),
             Map.of("2", new YouzanMigrationService.MerchantOptions(List.of(2), null),
-                    "3", new YouzanMigrationService.MerchantOptions(List.of(2), null)),
+                    "3", new YouzanMigrationService.MerchantOptions(List.of(1), 10L)),
             Map.of(), null, null, List.of(), null, Map.of());
     private final YouzanMediaService media = mock(YouzanMediaService.class);
     private final YouzanCatalogService catalog = mock(YouzanCatalogService.class);
@@ -404,7 +404,28 @@ class YouzanBatchTest {
                 migration.progress(second).items().stream().map(YouzanMigrationService.Task::spuId).toList());
         verify(media, times(3)).fetch(anyString(), anyString(), anySet());
         verify(spus, times(2)).createUnlistedSpu(any());
+        verify(spus).createUnlistedSpu(argThat(form -> form.getMerchantId() == 3L && form.getBrandId() == 5L
+                && form.getDeliveryTypes().equals(List.of(1)) && Objects.equals(form.getDeliveryTemplateId(), 10L)));
         verify(spus, never()).createSpu(any());
+    }
+
+    @Test void retriesPersistedLegacyJobWithUnassignedTaskColumns() throws Exception {
+        var spus = installMigration();
+        UUID batch = newMigrationBatch();
+        service.confirm(null, batch);
+        db.update("INSERT INTO product_yz_migration_catalog_lock VALUES(1)");
+        db.update("INSERT INTO product_yz_migration_job VALUES(?,1,7,2,?)", batch.toString(),
+                "{\"merchantId\":\"2\",\"brandId\":4,\"deliveryTypes\":[2]}");
+        db.update("INSERT INTO product_yz_migration_task(batch_id,product_key,name,ordinal_no,state,issues) VALUES(?,'000','茶',1,'DRAFT','[]')",
+                batch.toString());
+        var progress = migration.progress(batch);
+        assertEquals("2", progress.items().get(0).merchantId());
+        assertEquals(4L, progress.items().get(0).brandId());
+        assertEquals("QUEUED", migration.retry(batch, "000").items().get(0).status());
+        when(media.fetch(eq("000"), anyString(), anySet())).thenReturn(images);
+        worker.tick();
+        assertEquals("DONE", migration.progress(batch).items().get(0).status());
+        verify(spus).createUnlistedSpu(argThat(form -> form.getMerchantId() == 2L && form.getBrandId() == 4L));
     }
 
     @Test void migrationRequiresEveryProductMerchantBrandAndMerchantDeliveryConfiguration() throws Exception {

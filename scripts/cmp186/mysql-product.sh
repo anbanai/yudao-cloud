@@ -37,6 +37,7 @@ root < sql/mysql/V20261125_01__product_youzan_import.sql
 root < sql/mysql/V20261128_03__product_youzan_pending_batches.sql
 root < sql/mysql/V20261128_05__product_youzan_item_drafts.sql
 root < sql/mysql/V20261130_04__product_youzan_shop_migration.sql
+root < sql/mysql/V20261130_05__product_youzan_multi_merchant_migration.sql
 test "$(root -e "SELECT GROUP_CONCAT(parent_id ORDER BY parent_id) FROM system_menu WHERE component IN ('member/youzan-import/index','mall/product/youzan-import/index')")" = '0,209'
 root -e "INSERT INTO system_role_menu(role_id,menu_id,tenant_id) SELECT 13,id,1 FROM system_menu WHERE component IN ('member/youzan-import/index','mall/product/youzan-import/index')"
 menus=sql/mysql/V20261128_01__youzan_import_menus.sql

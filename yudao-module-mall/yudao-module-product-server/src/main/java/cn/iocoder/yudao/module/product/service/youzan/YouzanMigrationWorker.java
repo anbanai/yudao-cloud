@@ -143,7 +143,6 @@ public class YouzanMigrationWorker {
                 }
             }
             if (form.getCategoryId() == null) form.setCategoryId(catalog.resolveCategory(items, productOptions, form.getPicUrl(), issues));
-            if (form.getBrandId() == null) form.setBrandId(c.brandId);
             // Creator-confirmed draft values take precedence. The user can submit the edited draft after review.
             issues.add("已保留手动修改并补充缺失资料，请核对草稿后建为下架商品");
         } else {
@@ -153,7 +152,13 @@ public class YouzanMigrationWorker {
             issues.addAll(prepared.issues());
         }
         form.setMerchantId(c.merchantId);
-        form.setBrandId(c.brandId);
+        if (!Boolean.TRUE.equals(edited) || form.getBrandId() == null || !c.options.products().isEmpty()) {
+            form.setBrandId(c.brandId);
+        }
+        if (!c.options.products().isEmpty()) {
+            form.setDeliveryTypes(productOptions.deliveryTypes());
+            form.setDeliveryTemplateId(productOptions.deliveryTemplateId());
+        }
         validator.validate(form).forEach(v -> issues.add(v.getMessage()));
         batches.storeMigrationDraft(c.batch, c.product, form, mapping);
         boolean ready = issues.isEmpty();
