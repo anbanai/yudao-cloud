@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.product.dal.mysql.spu;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.product.controller.app.spu.vo.AppProductSpuPageReqVO;
+import cn.iocoder.yudao.module.product.dal.dataobject.spu.ProductSpuDO;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,6 +44,19 @@ class ProductSpuMapperMerchantVisibilityTest extends BaseDbUnitTest {
 
         assertEquals(1L, result.getTotal());
         assertEquals(1000L, result.getList().get(0).getId());
+    }
+
+    @Test
+    void testFirstMerchantBindingRejectsStaleUpdate() {
+        insertSpu(new JdbcTemplate(dataSource), 1000L, null);
+        ProductSpuDO first = new ProductSpuDO().setId(1000L).setMerchantId(100L).setName("首次保存");
+        ProductSpuDO stale = new ProductSpuDO().setId(1000L).setMerchantId(200L).setName("过期的修改");
+
+        assertEquals(1, spuMapper.updateIfMerchantUnbound(first));
+        assertEquals(0, spuMapper.updateIfMerchantUnbound(stale));
+        ProductSpuDO saved = spuMapper.selectById(1000L);
+        assertEquals(100L, saved.getMerchantId());
+        assertEquals("首次保存", saved.getName());
     }
 
     private void insertMerchant(JdbcTemplate jdbc, Long id, Integer status) {

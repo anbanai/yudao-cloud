@@ -39,7 +39,7 @@ public class ProductSpuSaveReqVO {
     @Schema(description = "商品品牌编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     private Long brandId;
 
-    @Schema(description = "商品销售商家编号", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(description = "商品销售商家编号，首次绑定后不可更换", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotNull(message = "商品商家不能为空")
     private Long merchantId;
 

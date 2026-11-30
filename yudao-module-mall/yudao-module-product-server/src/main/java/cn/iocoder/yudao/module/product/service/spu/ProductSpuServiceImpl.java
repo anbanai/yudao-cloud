@@ -119,8 +119,10 @@ public class ProductSpuServiceImpl implements ProductSpuService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateSpu(ProductSpuSaveReqVO updateReqVO) {
-        // 校验 SPU 是否存在
         ProductSpuDO spu = validateSpuExists(updateReqVO.getId());
+        if (spu.getMerchantId() != null && !spu.getMerchantId().equals(updateReqVO.getMerchantId())) {
+            throw exception(SPU_MERCHANT_CHANGE_FORBIDDEN);
+        }
         // 校验分类、品牌
         Long categoryId = updateReqVO.getCategoryId();
         categoryService.validateCategory(categoryId);
@@ -144,7 +146,11 @@ public class ProductSpuServiceImpl implements ProductSpuService {
         if (updateReqVO.getPointDiscountRate() == null) updateObj.setPointDiscountRate(spu.getPointDiscountRate());
         if (updateReqVO.getMarketingConfig() == null) updateObj.setMarketingConfig(spu.getMarketingConfig());
         initSpuFromSkus(updateObj, skuSaveReqList);
-        productSpuMapper.updateById(updateObj);
+        if (spu.getMerchantId() != null) {
+            productSpuMapper.updateById(updateObj);
+        } else if (productSpuMapper.updateIfMerchantUnbound(updateObj) == 0) {
+            throw exception(SPU_MERCHANT_CHANGE_FORBIDDEN);
+        }
         // 批量更新 SKU
         productSkuService.updateSkuList(updateObj.getId(), updateReqVO.getSkus());
         productGroupService.syncSpuGroups(updateObj.getId(), updateReqVO.getGroupIds());

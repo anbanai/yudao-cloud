@@ -24,6 +24,12 @@ import java.util.Set;
 @Mapper
 public interface ProductSpuMapper extends BaseMapperX<ProductSpuDO> {
 
+    /** 绑定历史商品的商家时，防止并发编辑覆盖已保存的归属。 */
+    default int updateIfMerchantUnbound(ProductSpuDO spu) {
+        return update(spu, new LambdaUpdateWrapper<ProductSpuDO>()
+                .eq(ProductSpuDO::getId, spu.getId()).isNull(ProductSpuDO::getMerchantId));
+    }
+
     /**
      * 查询商品 SPU（包含已删除）
      * 注意：使用 @Results 手动指定 typeHandler，否则 @Select 不会应用 autoResultMap，sliderPicUrls，deliveryTypes 字段无法解析 JSON

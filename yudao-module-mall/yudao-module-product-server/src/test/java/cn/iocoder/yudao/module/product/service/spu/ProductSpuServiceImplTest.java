@@ -20,6 +20,7 @@ import cn.iocoder.yudao.module.product.service.merchant.ProductMerchantService;
 import cn.iocoder.yudao.module.product.service.sku.ProductSkuService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -34,6 +35,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.CATEGORY_DISABLED;
 import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.SPU_IMAGE_INVALID;
+import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.SPU_MERCHANT_CHANGE_FORBIDDEN;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
@@ -113,7 +115,8 @@ class ProductSpuServiceImplTest {
         ProductSpuSaveReqVO reqVO = new ProductSpuSaveReqVO().setId(100L)
                 .setCategoryId(9L).setBrandId(8L).setMerchantId(1L).setSpecType(false)
                 .setSkus(List.of(sku)).setGroupIds(null);
-        when(productSpuMapper.selectById(100L)).thenReturn(new ProductSpuDO().setId(100L).setCategoryId(9L).setStatus(1));
+        when(productSpuMapper.selectById(100L)).thenReturn(
+                new ProductSpuDO().setId(100L).setCategoryId(9L).setMerchantId(1L).setStatus(1));
         when(brandService.getBrand(8L)).thenReturn(new ProductBrandDO().setId(8L).setMerchantId(1L));
 
         productSpuService.updateSpu(reqVO);
@@ -126,7 +129,7 @@ class ProductSpuServiceImplTest {
     }
 
     @Test
-    void testUpdateSpuWritesChangedTopLevelCategory() {
+    void testUpdateSpuBindsLegacyMerchantAndWritesChangedCategory() {
         ProductSkuSaveReqVO sku = new ProductSkuSaveReqVO()
                 .setPrice(100).setMarketPrice(120).setCostPrice(80).setStock(5);
         ProductSpuSaveReqVO reqVO = new ProductSpuSaveReqVO().setId(100L)
@@ -135,12 +138,26 @@ class ProductSpuServiceImplTest {
         when(productSpuMapper.selectById(100L)).thenReturn(new ProductSpuDO().setId(100L).setCategoryId(10L).setStatus(1));
         when(brandService.getBrand(8L)).thenReturn(new ProductBrandDO().setId(8L).setMerchantId(1L));
 
+        when(productSpuMapper.updateIfMerchantUnbound(any())).thenReturn(1);
         productSpuService.updateSpu(reqVO);
 
         ArgumentCaptor<ProductSpuDO> spuCaptor = ArgumentCaptor.forClass(ProductSpuDO.class);
-        verify(productSpuMapper).updateById(spuCaptor.capture());
+        verify(productSpuMapper).updateIfMerchantUnbound(spuCaptor.capture());
+        assertEquals(1L, spuCaptor.getValue().getMerchantId());
         assertEquals(9L, spuCaptor.getValue().getCategoryId());
         verify(categoryService).validateCategory(9L);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(longs = 2L)
+    void testUpdateSpuRejectsChangingBoundMerchant(Long merchantId) {
+        ProductSpuSaveReqVO reqVO = new ProductSpuSaveReqVO().setId(100L).setMerchantId(merchantId);
+        when(productSpuMapper.selectById(100L))
+                .thenReturn(new ProductSpuDO().setId(100L).setMerchantId(1L));
+
+        assertServiceException(() -> productSpuService.updateSpu(reqVO), SPU_MERCHANT_CHANGE_FORBIDDEN);
+        verify(productSpuMapper, never()).updateById(any(ProductSpuDO.class));
     }
 
     @Test

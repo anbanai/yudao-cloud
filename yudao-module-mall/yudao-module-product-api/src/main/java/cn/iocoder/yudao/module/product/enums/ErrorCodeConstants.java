@@ -40,6 +40,7 @@ public interface ErrorCodeConstants {
     ErrorCode SPU_IMAGE_INVALID = new ErrorCode(1_008_005_005,
             "商品图片无效，仅支持 3MB 以内的 JPG、PNG、BMP 图片");
     ErrorCode SPU_MARKETING_CONFIG_INVALID = new ErrorCode(1_008_005_006, "商品营销规则无效：{} ");
+    ErrorCode SPU_MERCHANT_CHANGE_FORBIDDEN = new ErrorCode(1_008_005_007, "商品所属商家已绑定，如需更换商家，请删除商品后重新创建");
 
     // ========== 商品 SKU 1-008-006-000 ==========
     ErrorCode SKU_NOT_EXISTS = new ErrorCode(1_008_006_000, "商品 SKU 不存在");
