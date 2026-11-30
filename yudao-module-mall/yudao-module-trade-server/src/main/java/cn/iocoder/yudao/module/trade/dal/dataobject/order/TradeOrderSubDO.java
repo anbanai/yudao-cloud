@@ -4,6 +4,8 @@ import cn.iocoder.yudao.framework.mybatis.core.dataobject.BaseDO;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import cn.iocoder.yudao.module.trade.enums.order.TradeOrderItemAfterSaleStatusEnum;
+import cn.iocoder.yudao.module.trade.enums.order.TradeOrderRefundStatusEnum;
 import lombok.*;
 
 import java.time.LocalDateTime;
@@ -43,4 +45,10 @@ public class TradeOrderSubDO extends BaseDO {
     private LocalDateTime receiveTime;
     private Integer refundStatus;
     private Integer afterSaleStatus;
+
+    public boolean isShippableAfterSale() {
+        return (afterSaleStatus == null || TradeOrderItemAfterSaleStatusEnum.isNone(afterSaleStatus))
+                && (TradeOrderRefundStatusEnum.NONE.getStatus().equals(refundStatus)
+                    || TradeOrderRefundStatusEnum.PART.getStatus().equals(refundStatus));
+    }
 }

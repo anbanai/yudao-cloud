@@ -27,6 +27,7 @@ import cn.iocoder.yudao.module.trade.enums.logistics.LogisticsPrintTaskStatusEnu
 import cn.iocoder.yudao.module.trade.enums.logistics.LogisticsWaybillStatusEnum;
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderStatusEnum;
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderRefundStatusEnum;
+import cn.iocoder.yudao.module.trade.enums.order.TradeOrderItemAfterSaleStatusEnum;
 import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfApiException;
 import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfLogisticsClient;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderUpdateService;
@@ -115,6 +116,11 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
         TradeOrderDO order = orderMapper.selectByIdForUpdate(request.getOrderId());
         validateOrder(order);
         TradeOrderSubDO subOrder = validateSubOrder(order, request.getSubOrderId());
+        boolean shippable = TradeOrderRefundStatusEnum.NONE.getStatus().equals(order.getRefundStatus())
+                ? subOrder.isShippableAfterSale() : orderItemMapper.canShipOrderAfterRefund(order, subOrder);
+        if (!shippable) {
+            throw exception(ORDER_DELIVERY_FAIL_REFUND_STATUS_NOT_NONE);
+        }
         Long merchantId = subOrder.getMerchantId();
         TradeWechatLogisticsWaybillDO wechatWaybill = wechatWaybillMapper.selectByOrderIdForUpdate(order.getId());
         if (wechatWaybill != null && List.of("CREATING", "CREATED", "UNKNOWN")
@@ -188,7 +194,9 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
 
     private String buildCreateSnapshot(TradeMerchantLogisticsConfigDO config, String providerOrderNo,
                                        TradeOrderDO order, Long subOrderId) {
-        List<TradeOrderItemDO> items = orderItemMapper.selectListBySubOrderId(subOrderId);
+        List<TradeOrderItemDO> items = orderItemMapper.selectListBySubOrderId(subOrderId).stream()
+                .filter(item -> item.getAfterSaleStatus() == null || TradeOrderItemAfterSaleStatusEnum.isNone(item.getAfterSaleStatus()))
+                .toList();
         Map<Long, ProductSkuRespDTO> skus = items.isEmpty() ? Map.of()
                 : productSkuApi.getSkuMap(items.stream().map(TradeOrderItemDO::getSkuId).collect(Collectors.toSet()));
         return SfLogisticsClient.buildCreateRequest(config, providerOrderNo, order, items, skus).toString();
@@ -457,9 +465,6 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
         if (!DeliveryTypeEnum.EXPRESS.getType().equals(order.getDeliveryType())) {
             throw exception(ORDER_DELIVERY_FAIL_DELIVERY_TYPE_NOT_EXPRESS);
         }
-        if (!TradeOrderRefundStatusEnum.NONE.getStatus().equals(order.getRefundStatus())) {
-            throw exception(ORDER_DELIVERY_FAIL_REFUND_STATUS_NOT_NONE);
-        }
     }
 
     private TradeLogisticsAccountDO getAccount(Long id) {
@@ -535,8 +540,7 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
         }
         TradeOrderSubDO subOrder = orderSubMapper.selectById(subOrderId);
         if (subOrder == null || !order.getId().equals(subOrder.getOrderId())
-                || !TradeOrderStatusEnum.isUndelivered(subOrder.getStatus())
-                || !TradeOrderRefundStatusEnum.NONE.getStatus().equals(subOrder.getRefundStatus())) {
+                || !TradeOrderStatusEnum.isUndelivered(subOrder.getStatus())) {
             throw exception(ORDER_DELIVERY_FAIL_STATUS_NOT_UNDELIVERED);
         }
         if (subOrder.getMerchantId() == null) {

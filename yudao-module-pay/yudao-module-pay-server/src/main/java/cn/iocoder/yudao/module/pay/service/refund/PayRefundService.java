@@ -24,6 +24,8 @@ public interface PayRefundService {
      */
     PayRefundDO getRefund(Long id);
 
+    PayRefundDO getRefundByMerchantRefundId(String appKey, String merchantRefundId);
+
     /**
      * 获得退款订单
      *

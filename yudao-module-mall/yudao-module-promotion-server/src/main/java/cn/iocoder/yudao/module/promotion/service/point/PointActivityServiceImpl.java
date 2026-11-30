@@ -100,7 +100,7 @@ public class PointActivityServiceImpl implements PointActivityService {
         }
         pointActivityMapper.updateById(updateObj);
         // 2.2 更新商品
-        updatePointProduct(updateObj, updateReqVO.getProducts());
+        updatePointProduct(updateObj.setStatus(activity.getStatus()), updateReqVO.getProducts());
     }
 
     @Override

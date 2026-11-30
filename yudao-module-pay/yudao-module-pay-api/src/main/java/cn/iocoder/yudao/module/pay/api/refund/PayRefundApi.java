@@ -25,6 +25,11 @@ public interface PayRefundApi {
     @Operation(summary = "创建退款单")
     CommonResult<Long> createRefund(@Valid @RequestBody PayRefundCreateReqDTO reqDTO);
 
+    @GetMapping(PREFIX + "/get-by-merchant-refund-id")
+    @Operation(summary = "按应用标识和商户退款编号查询退款单")
+    CommonResult<PayRefundRespDTO> getRefundByMerchantRefundId(@RequestParam("appKey") String appKey,
+                                                               @RequestParam("merchantRefundId") String merchantRefundId);
+
     @GetMapping(PREFIX + "/get")
     @Operation(summary = "获得退款单")
     @Parameter(name = "id", description = "退款单编号", example = "1", required = true)

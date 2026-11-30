@@ -133,15 +133,19 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
         // 查询每个售后状态对应的数量、金额
         List<Map<String, Object>> list = tradeOrderMapper.selectOrderSummaryGroupByRefundStatus(reqVO, userIds);
 
-        TradeOrderSummaryRespVO vo = new TradeOrderSummaryRespVO().setAfterSaleCount(0L).setAfterSalePrice(0L);
+        TradeOrderSummaryRespVO vo = new TradeOrderSummaryRespVO().setAfterSaleCount(0L).setAfterSalePrice(0L)
+                .setOrderCount(0L).setOrderPayPrice(0L).setProductCount(0L);
         for (Map<String, Object> map : list) {
             Long count = MapUtil.getLong(map, "count", 0L);
             Long price = MapUtil.getLong(map, "price", 0L);
             Long productCount = MapUtil.getLong(map, "productCount", 0L);
             // 未退款的计入订单，部分退款、全部退款计入售后
-            if (TradeOrderRefundStatusEnum.NONE.getStatus().equals(MapUtil.getInt(map, "refundStatus"))) {
-                vo.setOrderCount(count).setOrderPayPrice(price).setProductCount(productCount);
-            } else {
+            boolean unrefunded = TradeOrderRefundStatusEnum.NONE.getStatus().equals(MapUtil.getInt(map, "refundStatus"));
+            if (unrefunded || TradeOrderStatusEnum.isUndelivered(reqVO.getStatus())) {
+                vo.setOrderCount(vo.getOrderCount() + count).setOrderPayPrice(vo.getOrderPayPrice() + price)
+                        .setProductCount(vo.getProductCount() + productCount);
+            }
+            if (!unrefunded) {
                 vo.setAfterSaleCount(vo.getAfterSaleCount() + count).setAfterSalePrice(vo.getAfterSalePrice() + price);
             }
         }
@@ -242,6 +246,10 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
                 && ObjectUtil.notEqual(orderItem.getUserId(), userId)) {
             return null;
         }
+        if (orderItem != null && orderItem.getSubOrderId() != null) {
+            TradeOrderSubDO sub = tradeOrderSubMapper.selectById(orderItem.getSubOrderId());
+            orderItem.setSubOrderStatus(sub == null ? null : sub.getStatus());
+        }
         return orderItem;
     }
 
@@ -255,7 +263,14 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
         if (CollUtil.isEmpty(orderIds)) {
             return Collections.emptyList();
         }
-        return tradeOrderItemMapper.selectListByOrderId(orderIds);
+        List<TradeOrderItemDO> items = tradeOrderItemMapper.selectListByOrderId(orderIds);
+        Set<Long> subOrderIds = convertSet(items, TradeOrderItemDO::getSubOrderId);
+        if (!subOrderIds.isEmpty()) {
+            Map<Long, Integer> statuses = new HashMap<>();
+            tradeOrderSubMapper.selectByIds(subOrderIds).forEach(sub -> statuses.put(sub.getId(), sub.getStatus()));
+            items.forEach(item -> item.setSubOrderStatus(statuses.get(item.getSubOrderId())));
+        }
+        return items;
     }
 
     @Override

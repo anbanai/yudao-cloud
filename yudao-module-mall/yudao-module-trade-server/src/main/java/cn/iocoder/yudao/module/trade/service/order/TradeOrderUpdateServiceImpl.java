@@ -78,6 +78,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -468,9 +469,10 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
             if (!TradeOrderStatusEnum.isUndelivered(subOrder.getStatus())) {
                 throw exception(ORDER_DELIVERY_FAIL_STATUS_NOT_UNDELIVERED);
             }
-            if (ObjectUtil.notEqual(subOrder.getRefundStatus(), TradeOrderRefundStatusEnum.NONE.getStatus())) {
-                throw exception(ORDER_DELIVERY_FAIL_REFUND_STATUS_NOT_NONE);
-            }
+        }
+
+        if (!tradeOrderItemMapper.canShipOrderAfterRefund(order, subOrder)) {
+            throw exception(ORDER_DELIVERY_FAIL_REFUND_STATUS_NOT_NONE);
         }
 
         // 2. 更新订单为已发货
@@ -527,17 +529,18 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
                         .put("logisticsNo", express != null ? deliveryReqVO.getLogisticsNo() : "").build());
 
         if (parentDelivered) {
-            // 4.1 发送站内信
-            tradeMessageService.sendMessageWhenDeliveryOrder(new TradeOrderMessageWhenDeliveryOrderReqBO()
-                    .setOrderId(order.getId()).setUserId(order.getUserId()).setMessage(null));
-            // 4.2 发送订阅消息
-            getSelf().sendDeliveryOrderMessage(order, deliveryReqVO);
-
-            // 5. 处理订单发货后逻辑
             order.setLogisticsId(updateOrderObj.getLogisticsId()).setLogisticsNo(updateOrderObj.getLogisticsNo())
                     .setStatus(updateOrderObj.getStatus()).setDeliveryTime(updateOrderObj.getDeliveryTime());
-            tradeOrderHandlers.forEach(handler -> handler.afterDeliveryOrder(order));
+            notifyOrderDelivered(order);
         }
+    }
+
+    private void notifyOrderDelivered(TradeOrderDO order) {
+        tradeMessageService.sendMessageWhenDeliveryOrder(new TradeOrderMessageWhenDeliveryOrderReqBO()
+                .setOrderId(order.getId()).setUserId(order.getUserId()).setMessage(null));
+        getSelf().sendDeliveryOrderMessage(order, new TradeOrderDeliveryReqVO().setId(order.getId())
+                .setLogisticsId(order.getLogisticsId()).setLogisticsNo(order.getLogisticsNo()));
+        tradeOrderHandlers.forEach(handler -> handler.afterDeliveryOrder(order));
     }
 
     @Async
@@ -564,10 +567,12 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
      * @return 交易订单
      */
     private TradeOrderDO validateOrderDeliverable(Long id) {
-        TradeOrderDO order = validateOrderExists(id);
-        // 1. 校验订单是否未发货
-        if (ObjectUtil.notEqual(TradeOrderRefundStatusEnum.NONE.getStatus(), order.getRefundStatus())) {
-            throw exception(ORDER_DELIVERY_FAIL_REFUND_STATUS_NOT_NONE);
+        TradeOrderDO order = tradeOrderMapper.selectByIdForUpdate(id);
+        if (order == null) {
+            throw exception(ORDER_NOT_FOUND);
+        }
+        if (!TradeOrderStatusEnum.isUndelivered(order.getStatus())) {
+            throw exception(ORDER_DELIVERY_FAIL_STATUS_NOT_UNDELIVERED);
         }
 
         // 2. 执行 TradeOrderHandler 前置处理
@@ -829,19 +834,9 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
         TradeOrderLogUtils.setOrderInfo(order.getId(), order.getStatus(), TradeOrderStatusEnum.CANCELED.getStatus());
     }
 
-    /**
-     * 如果金额全部被退款，则取消订单
-     * 如果还有未被退款的金额，则无需取消订单
-     *
-     * @param order       订单
-     * @param refundPrice 退款金额
-     */
+    /** 全部商品都完成售后时关闭订单。 */
     @TradeOrderLog(operateType = TradeOrderOperateTypeEnum.ADMIN_CANCEL_AFTER_SALE)
-    public void cancelOrderByAfterSale(TradeOrderDO order, Integer refundPrice) {
-        // 1. 更新订单
-        if (refundPrice < order.getPayPrice()) {
-            return;
-        }
+    public void cancelOrderByAfterSale(TradeOrderDO order, List<TradeOrderItemDO> orderItems) {
         tradeOrderMapper.updateById(new TradeOrderDO().setId(order.getId())
                 .setStatus(TradeOrderStatusEnum.CANCELED.getStatus())
                 .setCancelType(TradeOrderCancelTypeEnum.AFTER_SALE_CLOSE.getType()).setCancelTime(LocalDateTime.now()));
@@ -849,7 +844,6 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
                 .setStatus(TradeOrderStatusEnum.CANCELED.getStatus()));
 
         // 2. 执行 TradeOrderHandler 的后置处理
-        List<TradeOrderItemDO> orderItems = tradeOrderItemMapper.selectListByOrderId(order.getId());
         tradeOrderHandlers.forEach(handler -> handler.afterCancelOrder(order, orderItems));
     }
 
@@ -1028,7 +1022,8 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
     // =================== Order Item ===================
 
     @Override
-    public void updateOrderItemWhenAfterSaleCreate(Long id, Long afterSaleId) {
+    public void updateOrderItemWhenAfterSaleCreate(Long orderId, Long id, Long afterSaleId) {
+        tradeOrderMapper.selectByIdForUpdate(orderId);
         // 更新订单项
         updateOrderItemAfterSaleStatus(id, TradeOrderItemAfterSaleStatusEnum.NONE.getStatus(),
                 TradeOrderItemAfterSaleStatusEnum.APPLY.getStatus(), afterSaleId);
@@ -1041,52 +1036,84 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void updateOrderItemWhenAfterSaleSuccess(Long id, Integer refundPrice) {
+    public void updateOrderItemWhenAfterSaleSuccess(Long orderId, Long id, Integer refundPrice) {
+        TradeOrderDO order = tradeOrderMapper.selectByIdForUpdate(orderId);
+        if (order == null) {
+            throw exception(ORDER_NOT_FOUND);
+        }
         // 1.1 更新订单项
         updateOrderItemAfterSaleStatus(id, TradeOrderItemAfterSaleStatusEnum.APPLY.getStatus(),
                 TradeOrderItemAfterSaleStatusEnum.SUCCESS.getStatus(), null);
-        // 1.2 执行 TradeOrderHandler 的后置处理
-        TradeOrderItemDO orderItem = tradeOrderItemMapper.selectById(id);
-        TradeOrderDO order = tradeOrderMapper.selectById(orderItem.getOrderId());
-        syncSubOrderAfterSaleStatus(orderItem);
+        List<TradeOrderItemDO> orderItems = tradeOrderItemMapper.selectListByOrderIdForUpdate(orderId);
+        TradeOrderItemDO orderItem = orderItems.stream().filter(item -> id.equals(item.getId())).findFirst()
+                .orElseThrow(() -> exception(ORDER_ITEM_NOT_FOUND));
+        syncSubOrderAfterSaleStatus(orderItem, orderItems);
         tradeOrderHandlers.forEach(handler -> handler.afterCancelOrderItem(order, orderItem));
 
-        // 2.1 更新订单的退款金额、积分
-        Integer orderRefundPrice = order.getRefundPrice() + refundPrice;
-        Integer orderRefundPoint = order.getRefundPoint() + orderItem.getUsePoint();
-        Integer refundStatus = isAllOrderItemAfterSaleSuccess(order.getId()) ?
+        Integer orderRefundPrice = ObjectUtil.defaultIfNull(order.getRefundPrice(), 0) + refundPrice;
+        Integer orderRefundPoint = ObjectUtil.defaultIfNull(order.getRefundPoint(), 0)
+                + ObjectUtil.defaultIfNull(orderItem.getUsePoint(), 0);
+        boolean allSuccess = !orderItems.isEmpty() && orderItems.stream().allMatch(item ->
+                TradeOrderItemAfterSaleStatusEnum.SUCCESS.getStatus().equals(item.getAfterSaleStatus()));
+        Integer refundStatus = allSuccess ?
                 TradeOrderRefundStatusEnum.ALL.getStatus() // 如果都售后成功，则需要取消订单
                 : TradeOrderRefundStatusEnum.PART.getStatus();
         tradeOrderMapper.updateById(new TradeOrderDO().setId(order.getId())
                 .setRefundStatus(refundStatus)
                 .setRefundPrice(orderRefundPrice).setRefundPoint(orderRefundPoint));
         // 2.2 如果全部退款，则进行取消订单
-        getSelf().cancelOrderByAfterSale(order, orderRefundPrice);
+        if (allSuccess) {
+            getSelf().cancelOrderByAfterSale(order, orderItems);
+        } else if (orderItem.getSubOrderId() != null && TradeOrderStatusEnum.isUndelivered(order.getStatus())) {
+            List<TradeOrderSubDO> subs = tradeOrderSubMapper.selectListByOrderIdForUpdate(orderId);
+            if (!subs.isEmpty() && subs.stream().allMatch(sub -> TradeOrderStatusEnum.haveDelivered(sub.getStatus())
+                    || TradeOrderStatusEnum.isCanceled(sub.getStatus()))) {
+                TradeOrderSubDO lastDelivery = subs.stream()
+                        .filter(sub -> TradeOrderStatusEnum.haveDelivered(sub.getStatus()) && sub.getDeliveryTime() != null)
+                        .max(Comparator.comparing(TradeOrderSubDO::getDeliveryTime)).orElse(null);
+                if (lastDelivery != null) {
+                    int changed = tradeOrderMapper.updateByIdAndStatus(orderId, order.getStatus(), new TradeOrderDO()
+                            .setStatus(TradeOrderStatusEnum.DELIVERED.getStatus()).setDeliveryTime(lastDelivery.getDeliveryTime()));
+                    if (changed > 0) {
+                        order.setStatus(TradeOrderStatusEnum.DELIVERED.getStatus()).setDeliveryTime(lastDelivery.getDeliveryTime())
+                                .setLogisticsId(lastDelivery.getLogisticsId()).setLogisticsNo(lastDelivery.getLogisticsNo());
+                        notifyOrderDelivered(order);
+                    }
+                }
+            }
+        }
     }
 
     @Override
-    public void updateOrderItemWhenAfterSaleCancel(Long id) {
+    public void updateOrderItemWhenAfterSaleCancel(Long orderId, Long id) {
+        tradeOrderMapper.selectByIdForUpdate(orderId);
         // 更新订单项
         updateOrderItemAfterSaleStatus(id, TradeOrderItemAfterSaleStatusEnum.APPLY.getStatus(),
                 TradeOrderItemAfterSaleStatusEnum.NONE.getStatus(), null);
-        syncSubOrderAfterSaleStatus(tradeOrderItemMapper.selectById(id));
+        List<TradeOrderItemDO> items = tradeOrderItemMapper.selectListByOrderIdForUpdate(orderId);
+        items.stream().filter(item -> id.equals(item.getId())).findFirst()
+                .ifPresent(item -> syncSubOrderAfterSaleStatus(item, items));
     }
 
-    private void syncSubOrderAfterSaleStatus(TradeOrderItemDO orderItem) {
+    private void syncSubOrderAfterSaleStatus(TradeOrderItemDO orderItem, List<TradeOrderItemDO> orderItems) {
         if (orderItem == null || orderItem.getSubOrderId() == null) {
             return;
         }
-        List<TradeOrderItemDO> subItems = tradeOrderItemMapper.selectListBySubOrderId(orderItem.getSubOrderId());
+        List<TradeOrderItemDO> subItems = orderItems.stream()
+                .filter(item -> orderItem.getSubOrderId().equals(item.getSubOrderId())).toList();
         boolean allSuccess = !subItems.isEmpty() && subItems.stream().allMatch(item ->
                 Objects.equals(item.getAfterSaleStatus(), TradeOrderItemAfterSaleStatusEnum.SUCCESS.getStatus()));
-        boolean anyAfterSale = subItems.stream().anyMatch(item ->
-                !Objects.equals(item.getAfterSaleStatus(), TradeOrderItemAfterSaleStatusEnum.NONE.getStatus()));
+        boolean applying = subItems.stream().anyMatch(item ->
+                TradeOrderItemAfterSaleStatusEnum.APPLY.getStatus().equals(item.getAfterSaleStatus()));
+        boolean refunded = subItems.stream().anyMatch(item ->
+                TradeOrderItemAfterSaleStatusEnum.SUCCESS.getStatus().equals(item.getAfterSaleStatus()));
         tradeOrderSubMapper.updateById(new TradeOrderSubDO().setId(orderItem.getSubOrderId())
+                .setStatus(allSuccess ? TradeOrderStatusEnum.CANCELED.getStatus() : null)
                 .setAfterSaleStatus(allSuccess ? TradeOrderItemAfterSaleStatusEnum.SUCCESS.getStatus()
-                        : (anyAfterSale ? TradeOrderItemAfterSaleStatusEnum.APPLY.getStatus()
+                        : (applying ? TradeOrderItemAfterSaleStatusEnum.APPLY.getStatus()
                         : TradeOrderItemAfterSaleStatusEnum.NONE.getStatus()))
                 .setRefundStatus(allSuccess ? TradeOrderRefundStatusEnum.ALL.getStatus()
-                        : (anyAfterSale ? TradeOrderRefundStatusEnum.PART.getStatus()
+                        : (refunded ? TradeOrderRefundStatusEnum.PART.getStatus()
                         : TradeOrderRefundStatusEnum.NONE.getStatus())));
     }
 
@@ -1098,18 +1125,6 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
             throw exception(ORDER_ITEM_UPDATE_AFTER_SALE_STATUS_FAIL);
         }
 
-    }
-
-    /**
-     * 判断指定订单的所有订单项，是不是都售后成功
-     *
-     * @param id 订单编号
-     * @return 是否都售后成功
-     */
-    private boolean isAllOrderItemAfterSaleSuccess(Long id) {
-        List<TradeOrderItemDO> orderItems = tradeOrderItemMapper.selectListByOrderId(id);
-        return orderItems.stream().allMatch(orderItem -> Objects.equals(orderItem.getAfterSaleStatus(),
-                TradeOrderItemAfterSaleStatusEnum.SUCCESS.getStatus()));
     }
 
     @Override

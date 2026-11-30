@@ -2,6 +2,10 @@ package cn.iocoder.yudao.module.promotion.controller.app.coupon;
 
 import cn.iocoder.yudao.module.promotion.service.coupon.CouponNewcomerService;
 import cn.iocoder.yudao.module.system.api.social.SocialUserApi;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
+import cn.iocoder.yudao.framework.web.core.util.WebFrameworkUtils;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -33,6 +37,22 @@ class AppCouponTemplateControllerTest {
         when(newcomerService.canShowVisitorEntry(9L)).thenReturn(true, false);
         assertTrue(controller.canShowWeixinVisitorEntry(visitor).getCheckedData());
         assertFalse(controller.canShowWeixinVisitorEntry(visitor).getCheckedData());
+    }
+
+    @Test
+    void memberEntryChecksAuthenticatedOrderHistory() {
+        var request = new MockHttpServletRequest();
+        var attributes = new ServletRequestAttributes(request);
+        RequestContextHolder.setRequestAttributes(attributes);
+        try {
+            assertFalse(controller.canShowMemberEntry().getCheckedData());
+            WebFrameworkUtils.setLoginUserId(request, 9L);
+            when(newcomerService.canShowVisitorEntry(9L)).thenReturn(true, false);
+            assertTrue(controller.canShowMemberEntry().getCheckedData());
+            assertFalse(controller.canShowMemberEntry().getCheckedData());
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
     }
 
     @Test

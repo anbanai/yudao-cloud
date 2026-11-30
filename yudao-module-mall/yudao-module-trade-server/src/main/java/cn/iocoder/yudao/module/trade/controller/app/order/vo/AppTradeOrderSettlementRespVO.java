@@ -24,6 +24,9 @@ public class AppTradeOrderSettlementRespVO {
     private List<Long> effectiveCouponIds;
     private java.util.Map<Long, String> couponExclusionReasons;
 
+    @Schema(description = "生效的优惠券是否允许与积分抵扣叠加")
+    private Boolean allowPointStack;
+
     private List<Coupon> coupons; // 可用 + 不可用
 
     @Schema(description = "费用", requiredMode = Schema.RequiredMode.REQUIRED)

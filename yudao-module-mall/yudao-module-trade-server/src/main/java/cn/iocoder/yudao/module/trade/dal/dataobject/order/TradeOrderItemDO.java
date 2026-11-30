@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.mybatis.core.dataobject.BaseDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.cart.CartDO;
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderItemAfterSaleStatusEnum;
+import cn.iocoder.yudao.module.trade.enums.order.TradeOrderStatusEnum;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
@@ -42,6 +43,16 @@ public class TradeOrderItemDO extends BaseDO {
     private Long orderId;
     /** 商家履约子订单编号 */
     private Long subOrderId;
+
+    /** 履约子订单状态。旧订单使用主订单状态。 */
+    @TableField(exist = false)
+    private Integer subOrderStatus;
+
+    public boolean isPendingShipmentItem() {
+        return (afterSaleStatus == null || TradeOrderItemAfterSaleStatusEnum.isNone(afterSaleStatus))
+                && (subOrderId == null || TradeOrderStatusEnum.isUndelivered(subOrderStatus));
+    }
+
     /**
      * 购物车项编号
      *

@@ -49,10 +49,6 @@ public class TradePointUsePriceCalculator implements TradePriceCalculator {
 
         if (Boolean.TRUE.equals(result.getExchangeOrder())) { return; }
 
-        // 1.1 校验是否使用积分
-        if (!BooleanUtil.isTrue(param.getPointStatus())) {
-            return;
-        }
         // 1.2 校验积分抵扣是否开启
         MemberConfigRespDTO config = memberConfigApi.getConfig().getCheckedData();
         if (!isDeductPointEnable(config)) {
@@ -77,16 +73,17 @@ public class TradePointUsePriceCalculator implements TradePriceCalculator {
         }
         maxUsePoint = (int) Math.min(maxUsePoint, rateLimitedPoints);
         int maxPointPrice = maxUsePoint * config.getPointTradeDeductUnitPrice();
-        result.setMaxUsePoint(maxUsePoint).setMaxPointPrice(maxPointPrice);
-        if (!BooleanUtil.isTrue(param.getPointStatus()) || maxUsePoint == 0) {
-            return;
-        }
         if (Boolean.FALSE.equals(result.getAllowPointStack())) {
-            if (Boolean.TRUE.equals(param.getStrictCouponSelection())) {
+            if (maxUsePoint > 0 && Boolean.TRUE.equals(param.getPointStatus())
+                    && Boolean.TRUE.equals(param.getStrictCouponSelection())) {
                 throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(
                         cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.PRICE_CALCULATE_COUPON_CAN_NOT_USE,
                         "所选券不允许与积分抵扣叠加");
             }
+            return;
+        }
+        result.setMaxUsePoint(maxUsePoint).setMaxPointPrice(maxPointPrice);
+        if (!BooleanUtil.isTrue(param.getPointStatus()) || maxUsePoint == 0) {
             return;
         }
         // 2.2 按商品各自的抵扣比例分摊，并保证商品金额至少保留 0.01 元。

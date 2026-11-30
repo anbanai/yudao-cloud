@@ -83,6 +83,13 @@ public class AppCouponTemplateController {
         return success(memberId != null && newcomerService.canShowVisitorEntry(memberId));
     }
 
+    @GetMapping("/newcomer-entry")
+    @Operation(summary = "判断当前会员能否查看新人专区")
+    public CommonResult<Boolean> canShowMemberEntry() {
+        Long userId = getLoginUserId();
+        return success(userId != null && newcomerService.canShowVisitorEntry(userId));
+    }
+
     @GetMapping("/newcomer")
     @Operation(summary = "首页新人券配置与当前领取资格")
     @Parameter(name = "id", description = "首页 DIY 配置的优惠券模板编号", required = true, example = "1024")
@@ -123,9 +130,11 @@ public class AppCouponTemplateController {
     @Parameter(name = "ids", description = "优惠券模板编号列表")
     @PermitAll
     public CommonResult<List<AppCouponTemplateRespVO>> getCouponTemplateList(
-            @RequestParam(value = "ids", required = false) Set<Long> ids) {
+            @RequestParam(value = "ids", required = false) Set<Long> ids,
+            @RequestParam(value = "claimableOnly", defaultValue = "false") boolean claimableOnly) {
         // 1. 查询
-        List<CouponTemplateDO> list = couponTemplateService.getCouponTemplateList(ids);
+        List<CouponTemplateDO> list = claimableOnly ? couponTemplateService.getDirectClaimableTemplates(ids)
+                : couponTemplateService.getCouponTemplateList(ids);
 
         // 2.1 领取数量
         Map<Long, Boolean> canCanTakeMap = couponService.getUserCanCanTakeMap(getLoginUserId(), list);

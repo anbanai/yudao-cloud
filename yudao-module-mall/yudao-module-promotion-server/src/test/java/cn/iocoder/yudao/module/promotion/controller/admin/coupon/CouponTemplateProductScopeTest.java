@@ -1,0 +1,52 @@
+package cn.iocoder.yudao.module.promotion.controller.admin.coupon;
+
+import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.product.api.category.ProductCategoryApi;
+import cn.iocoder.yudao.module.product.api.sku.ProductSkuApi;
+import cn.iocoder.yudao.module.product.api.spu.ProductSpuApi;
+import cn.iocoder.yudao.module.promotion.controller.admin.coupon.vo.template.CouponTemplateCreateReqVO;
+import cn.iocoder.yudao.module.promotion.enums.common.PromotionProductScopeEnum;
+import cn.iocoder.yudao.module.promotion.service.coupon.CouponTemplateServiceImpl;
+import jakarta.annotation.Resource;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@Import({CouponTemplateController.class, CouponTemplateServiceImpl.class})
+class CouponTemplateProductScopeTest extends BaseDbUnitTest {
+
+    @Resource
+    private CouponTemplateController controller;
+
+    @MockitoBean
+    private ProductSpuApi spuApi;
+    @MockitoBean
+    private ProductCategoryApi categoryApi;
+    @MockitoBean
+    private ProductSkuApi skuApi;
+
+    @Test
+    void testCreateAndGetTemplate_productSelectionSurvivesPersistence() {
+        List<Long> productIds = List.of(11L, 12L);
+        when(spuApi.validateSpuList(productIds)).thenReturn(CommonResult.success(List.of()));
+        CouponTemplateCreateReqVO request = new CouponTemplateCreateReqVO();
+        request.setName("指定商品券").setTakeType(1).setTotalCount(20).setTakeLimitCount(1)
+                .setProductScope(PromotionProductScopeEnum.SPU.getScope()).setProductScopeValues(productIds)
+                .setUsePrice(0).setDiscountType(1).setDiscountPrice(100)
+                .setValidityType(2).setFixedStartTerm(0).setFixedEndTerm(7);
+
+        Long id = controller.createCouponTemplate(request).getCheckedData();
+        var saved = controller.getCouponTemplate(id).getCheckedData();
+
+        verify(spuApi).validateSpuList(productIds);
+        assertEquals(PromotionProductScopeEnum.SPU.getScope(), saved.getProductScope());
+        assertEquals(productIds, saved.getProductScopeValues());
+    }
+}

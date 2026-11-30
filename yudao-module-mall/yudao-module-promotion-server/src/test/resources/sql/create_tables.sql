@@ -290,7 +290,7 @@ CREATE TABLE IF NOT EXISTS "promotion_article"
     "updater"          varchar           DEFAULT '',
     "update_time"      datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     "deleted"          bit      NOT NULL DEFAULT FALSE,
-    "tenant_id"        bigint   NOT NULL,
+    "tenant_id"        bigint   NOT NULL DEFAULT 0,
     PRIMARY KEY ("id")
 ) COMMENT '文章管理表';
 
@@ -380,3 +380,20 @@ CREATE TABLE IF NOT EXISTS promotion_coupon_send_batch(id bigint AUTO_INCREMENT 
 CREATE TABLE IF NOT EXISTS promotion_coupon_promotion(id bigint AUTO_INCREMENT PRIMARY KEY,creator varchar(64) DEFAULT '',create_time datetime DEFAULT CURRENT_TIMESTAMP,updater varchar(64) DEFAULT '',update_time datetime DEFAULT CURRENT_TIMESTAMP,deleted boolean DEFAULT false,tenant_id bigint DEFAULT 0,template_id bigint,source varchar(128),channel varchar(64),short_code varchar(64),mini_program_path varchar(512),visit_count int,take_count int,idempotency_key varchar(64),UNIQUE(tenant_id,idempotency_key));
 CREATE TABLE IF NOT EXISTS promotion_coupon_promotion_take(id bigint AUTO_INCREMENT PRIMARY KEY,creator varchar(64) DEFAULT '',create_time datetime DEFAULT CURRENT_TIMESTAMP,updater varchar(64) DEFAULT '',update_time datetime DEFAULT CURRENT_TIMESTAMP,deleted boolean DEFAULT false,tenant_id bigint DEFAULT 0,promotion_id bigint,user_id bigint,coupon_id bigint,UNIQUE(tenant_id,promotion_id,user_id));
 CREATE TABLE IF NOT EXISTS promotion_coupon_exchange_record(id bigint AUTO_INCREMENT PRIMARY KEY,creator varchar(64) DEFAULT '',create_time datetime DEFAULT CURRENT_TIMESTAMP,updater varchar(64) DEFAULT '',update_time datetime DEFAULT CURRENT_TIMESTAMP,deleted boolean DEFAULT false,tenant_id bigint DEFAULT 0,coupon_id bigint,user_id bigint,spu_id bigint,sku_id bigint,status int,order_id bigint,fulfilled_time datetime,cancel_time datetime,idempotency_key varchar(64),UNIQUE(tenant_id,idempotency_key));
+
+CREATE TABLE IF NOT EXISTS promotion_point_activity (
+    id bigint AUTO_INCREMENT PRIMARY KEY, spu_id bigint NOT NULL, status int NOT NULL,
+    remark varchar(255), sort int NOT NULL, stock int NOT NULL, total_stock int NOT NULL,
+    creator varchar(64) DEFAULT '', create_time timestamp DEFAULT CURRENT_TIMESTAMP,
+    updater varchar(64) DEFAULT '', update_time timestamp DEFAULT CURRENT_TIMESTAMP,
+    deleted boolean DEFAULT false, tenant_id bigint DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS promotion_point_product (
+    id bigint AUTO_INCREMENT PRIMARY KEY, activity_id bigint NOT NULL, spu_id bigint NOT NULL,
+    sku_id bigint NOT NULL, count int NOT NULL, point int NOT NULL, price int NOT NULL,
+    stock int NOT NULL, activity_status int NOT NULL,
+    creator varchar(64) DEFAULT '', create_time timestamp DEFAULT CURRENT_TIMESTAMP,
+    updater varchar(64) DEFAULT '', update_time timestamp DEFAULT CURRENT_TIMESTAMP,
+    deleted boolean DEFAULT false, tenant_id bigint DEFAULT 0
+);

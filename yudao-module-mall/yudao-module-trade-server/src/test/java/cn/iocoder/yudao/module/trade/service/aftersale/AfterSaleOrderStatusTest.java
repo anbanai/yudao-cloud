@@ -1,0 +1,344 @@
+package cn.iocoder.yudao.module.trade.service.aftersale;
+
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.pay.api.refund.PayRefundApi;
+import cn.iocoder.yudao.module.pay.api.refund.dto.PayRefundRespDTO;
+import cn.iocoder.yudao.module.pay.enums.refund.PayRefundStatusEnum;
+import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleDisagreeReqVO;
+import cn.iocoder.yudao.module.trade.controller.admin.aftersale.AfterSaleController;
+import cn.iocoder.yudao.module.pay.api.notify.dto.PayRefundNotifyReqDTO;
+import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderPageReqVO;
+import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderDeliveryReqVO;
+import cn.iocoder.yudao.module.trade.service.message.TradeMessageService;
+import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppAfterSaleCreateReqVO;
+import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderPageReqVO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
+import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleMapper;
+import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderItemMapper;
+import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderMapper;
+import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderSubMapper;
+import cn.iocoder.yudao.module.trade.dal.redis.no.TradeNoRedisDAO;
+import cn.iocoder.yudao.module.trade.framework.aftersale.core.aop.AfterSaleLogAspect;
+import cn.iocoder.yudao.module.trade.framework.order.config.TradeOrderProperties;
+import cn.iocoder.yudao.module.trade.service.order.TradeOrderQueryServiceImpl;
+import cn.iocoder.yudao.module.trade.service.order.TradeOrderUpdateServiceImpl;
+import jakarta.annotation.Resource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import javax.sql.DataSource;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.util.ReflectionTestUtils.setField;
+
+class AfterSaleOrderStatusTest extends BaseDbUnitTest {
+
+    @Resource private TradeOrderMapper orders;
+    @Resource private TradeOrderItemMapper items;
+    @Resource private TradeOrderSubMapper subOrders;
+    @Resource private AfterSaleMapper claims;
+    @Resource private DataSource dataSource;
+    @MockitoBean private TradeOrderUpdateServiceImpl updateProxy;
+
+    private final TradeOrderQueryServiceImpl query = new TradeOrderQueryServiceImpl();
+    private final TradeOrderUpdateServiceImpl update = new TradeOrderUpdateServiceImpl();
+    private final AfterSaleServiceImpl afterSale = new AfterSaleServiceImpl();
+    private final PayRefundApi pay = mock(PayRefundApi.class);
+    private JdbcTemplate jdbc;
+
+    @BeforeEach
+    void setUp() {
+        jdbc = new JdbcTemplate(dataSource);
+        setField(query, "tradeOrderMapper", orders);
+        setField(query, "tradeOrderItemMapper", items);
+        setField(query, "tradeOrderSubMapper", subOrders);
+        setField(update, "tradeOrderMapper", orders);
+        setField(update, "tradeOrderItemMapper", items);
+        setField(update, "tradeOrderSubMapper", subOrders);
+        setField(update, "tradeOrderHandlers", List.of());
+        setField(afterSale, "tradeOrderQueryService", query);
+        setField(afterSale, "tradeOrderUpdateService", update);
+        setField(afterSale, "tradeAfterSaleMapper", claims);
+        setField(afterSale, "payRefundApi", pay);
+        setField(afterSale, "returnShipmentService", mock(AfterSaleReturnShipmentService.class));
+        setField(afterSale, "tradeOrderProperties", new TradeOrderProperties());
+        TradeNoRedisDAO numbers = mock(TradeNoRedisDAO.class);
+        when(numbers.generate(any())).thenReturn("R1", "R2", "R3");
+        setField(afterSale, "tradeNoRedisDAO", numbers);
+        jdbc.update("""
+                INSERT INTO trade_order (id, no, type, terminal, user_id, user_ip, status, product_count, pay_status,
+                    discount_price, delivery_price, adjust_price, pay_price, delivery_type, receiver_name,
+                    receiver_mobile, receiver_area_id, receiver_detail_address, coupon_id, coupon_price, point_price,
+                    refund_status)
+                VALUES (1, 'T1', 0, 1, 1, '127.0.0.1', 10, 1, TRUE, 0, 0, 0, 100, 1, 'u', '1', 1, 'a', 0, 0, 0, 0)
+                """);
+        insertItem(11, null);
+    }
+
+    @AfterEach
+    void clearLogs() {
+        ReflectionTestUtils.invokeMethod(AfterSaleLogAspect.class, "clear");
+    }
+
+    @Test
+    void pendingShipment_followsApplicationCancellationRejectionAndMixedFulfillment() {
+        assertPending(1, 11L);
+        Long claim = apply(11);
+        assertPending(0);
+        assertThat(afterSale.getApplyingAfterSaleCount(1L)).isOne();
+        afterSale.cancelAfterSale(1L, claim);
+        assertPending(1, 11L);
+        assertThat(items.selectById(11L).getAfterSaleId()).isNull();
+
+        claim = apply(11);
+        afterSale.disagreeAfterSale(2L, new AfterSaleDisagreeReqVO().setId(claim).setAuditReason("审核未通过"));
+        assertPending(1, 11L);
+        apply(11);
+        insertItem(12, null);
+        assertPending(1, 12L);
+        jdbc.update("INSERT INTO trade_order_sub (id, order_id, no, user_id, merchant_id, status, product_count) "
+                + "VALUES (9, 1, 'S9', 1, 1, 20, 1)");
+        jdbc.update("UPDATE trade_order_item SET sub_order_id = 9 WHERE id = 12");
+        assertPending(0);
+    }
+
+    @Test
+    void refundApprovalAndAsyncSuccess_updateOrderItemOnceAndPreserveClaimLink() {
+        jdbc.update("UPDATE trade_order SET pay_price = 120, delivery_price = 20 WHERE id = 1");
+        Long id = apply(11);
+        afterSale.agreeAfterSale(2L, id);
+        when(pay.createRefund(any())).thenReturn(CommonResult.success(91L));
+        afterSale.refundAfterSale(2L, "127.0.0.1", id);
+        assertThat(claims.selectById(id).getStatus()).isEqualTo(40);
+        assertThat(items.selectById(11L).getAfterSaleStatus()).isEqualTo(10);
+        assertPending(0);
+        when(pay.getRefund(92L)).thenReturn(CommonResult.success(null));
+        assertThatThrownBy(() -> afterSale.updateAfterSaleRefunded(id, 1L, 92L)).isInstanceOf(ServiceException.class);
+        when(pay.getRefund(91L)).thenReturn(CommonResult.success(new PayRefundRespDTO()
+                .setStatus(PayRefundStatusEnum.SUCCESS.getStatus()).setMerchantOrderId("1")
+                .setMerchantRefundId(id.toString()).setRefundPrice(100)));
+        doAnswer(invocation -> {
+            update.cancelOrderByAfterSale(invocation.getArgument(0), invocation.getArgument(1));
+            return null;
+        }).when(updateProxy).cancelOrderByAfterSale(any(), any());
+        afterSale.updateAfterSaleRefunded(id, 1L, 91L);
+        afterSale.updateAfterSaleRefunded(id, 1L, 91L);
+        assertThat(claims.selectById(id).getStatus()).isEqualTo(50);
+        assertThat(items.selectById(11L).getAfterSaleId()).isEqualTo(id);
+        assertThat(items.selectById(11L).getAfterSaleStatus()).isEqualTo(20);
+        assertThat(orders.selectById(1L).getStatus()).isEqualTo(40);
+        assertThat(orders.selectById(1L).getRefundPrice()).isEqualTo(100);
+        assertThat(afterSale.getApplyingAfterSaleCount(1L)).isZero();
+        assertPending(0);
+    }
+
+    @Test
+    void zeroRefundClosesClaimAndLeavesOtherOrderItemsPending() {
+        jdbc.update("UPDATE trade_order SET pay_price = 0 WHERE id = 1");
+        insertItem(12, null);
+        Long id = apply(11);
+        afterSale.agreeAfterSale(2L, id);
+        // Return freight can use up the complete refund before payment is requested.
+        AfterSaleReturnShipmentService freight = mock(AfterSaleReturnShipmentService.class);
+        doAnswer(invocation -> {
+            AfterSaleDO claim = invocation.getArgument(0);
+            claim.setRefundPrice(0);
+            claims.updateById(claim);
+            return null;
+        }).when(freight).applyRefundDeduction(any());
+        setField(afterSale, "returnShipmentService", freight);
+        afterSale.refundAfterSale(2L, "127.0.0.1", id);
+        verifyNoInteractions(pay);
+        assertThat(claims.selectById(id).getStatus()).isEqualTo(50);
+        assertThat(items.selectById(11L).getAfterSaleStatus()).isEqualTo(20);
+        assertThat(orders.selectById(1L).getRefundStatus()).isEqualTo(10);
+        assertThat(orders.selectById(1L).getRefundPrice()).isZero();
+        assertPending(1, 12L);
+    }
+
+    private Long apply(long itemId) {
+        return afterSale.createAfterSale(1L, new AppAfterSaleCreateReqVO()
+                .setOrderItemId(itemId).setWay(10).setRefundPrice(100).setApplyReason("退款"));
+    }
+
+    @Test
+    void concurrentRefundsAccumulateBothAmountsAndCloseTheOrder() throws Exception {
+        insertItem(12, null);
+        jdbc.update("UPDATE trade_order SET product_count = 2, pay_price = 200 WHERE id = 1");
+        Long first = apply(11);
+        Long second = apply(12);
+        for (Long id : List.of(first, second)) {
+            afterSale.agreeAfterSale(2L, id);
+            when(pay.createRefund(any())).thenReturn(CommonResult.success(id + 1000));
+            afterSale.refundAfterSale(2L, "127.0.0.1", id);
+            when(pay.getRefund(id + 1000)).thenReturn(CommonResult.success(new PayRefundRespDTO()
+                    .setStatus(PayRefundStatusEnum.SUCCESS.getStatus()).setMerchantOrderId("1")
+                    .setMerchantRefundId(id.toString()).setRefundPrice(100)));
+        }
+        doAnswer(invocation -> {
+            update.cancelOrderByAfterSale(invocation.getArgument(0), invocation.getArgument(1));
+            return null;
+        }).when(updateProxy).cancelOrderByAfterSale(any(), any());
+        TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        CountDownLatch ready = new CountDownLatch(2);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var callbacks = List.of(first, second).stream().map(id -> pool.submit(() -> {
+                ready.countDown();
+                if (!ready.await(5, TimeUnit.SECONDS)) throw new AssertionError("callbacks did not start");
+                tx.executeWithoutResult(ignored -> afterSale.updateAfterSaleRefunded(id, 1L, id + 1000));
+                return true;
+            })).toList();
+            for (var callback : callbacks) assertThat(callback.get(10, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(orders.selectById(1L).getRefundPrice()).isEqualTo(200);
+        assertThat(orders.selectById(1L).getRefundStatus()).isEqualTo(20);
+        assertThat(orders.selectById(1L).getStatus()).isEqualTo(40);
+        assertThat(items.selectListByOrderId(1L)).extracting(TradeOrderItemDO::getAfterSaleStatus)
+                .containsExactly(20, 20);
+    }
+
+    @Test
+    void refundedChildAllowsUnaffectedSiblingToShip() {
+        jdbc.update("UPDATE trade_order SET product_count = 2, pay_price = 200 WHERE id = 1");
+        jdbc.update("INSERT INTO trade_order_sub (id, order_id, no, user_id, merchant_id, status, product_count, refund_status) "
+                + "VALUES (91, 1, 'S1', 1, 1, 10, 1, 0), (92, 1, 'S2', 1, 2, 10, 1, 0)");
+        jdbc.update("UPDATE trade_order_item SET sub_order_id = 91 WHERE id = 11");
+        insertItem(12, 92L);
+        apply(11);
+        TradeOrderDeliveryReqVO delivery = new TradeOrderDeliveryReqVO().setId(1L).setSubOrderId(91L).setLogisticsId(0L);
+        assertThatThrownBy(() -> update.deliveryOrder(delivery)).isInstanceOf(ServiceException.class);
+        update.updateOrderItemWhenAfterSaleSuccess(1L, 11L, 80);
+        assertThat(subOrders.selectById(91L).getStatus()).isEqualTo(40);
+        assertPending(1, 12L);
+        setField(update, "tradeMessageService", mock(TradeMessageService.class));
+        update.deliveryOrder(delivery.setSubOrderId(92L));
+        assertThat(subOrders.selectById(92L).getStatus()).isEqualTo(20);
+        assertThat(orders.selectById(1L).getStatus()).isEqualTo(20);
+        assertPending(0);
+    }
+
+    @Test
+    void failedPaymentAllowsOneRetryAndOldFailureCannotReopenIt() {
+        insertItem(12, null);
+        Long id = apply(11);
+        afterSale.agreeAfterSale(2L, id);
+        when(pay.createRefund(any())).thenReturn(CommonResult.success(91L), CommonResult.success(92L));
+        afterSale.refundAfterSale(2L, "127.0.0.1", id);
+        PayRefundRespDTO first = new PayRefundRespDTO().setId(91L).setStatus(0)
+                .setMerchantOrderId("1").setMerchantRefundId(id.toString()).setRefundPrice(100);
+        when(pay.getRefund(91L)).thenReturn(CommonResult.success(first));
+        afterSale.refundAfterSale(2L, "127.0.0.1", id);
+        verify(pay, times(1)).createRefund(any());
+
+        first.setStatus(20);
+        afterSale.updateAfterSaleRefunded(id, 1L, 91L);
+        afterSale.refundAfterSale(2L, "127.0.0.1", id);
+        String retryKey = id + "-retry-91";
+        verify(pay).createRefund(argThat(req -> retryKey.equals(req.getMerchantRefundId())));
+        assertThat(claims.selectById(id).getPayRefundId()).isEqualTo(92L);
+
+        when(pay.getRefund(92L)).thenReturn(CommonResult.success(new PayRefundRespDTO().setId(92L).setStatus(10)
+                .setMerchantOrderId("1").setMerchantRefundId(retryKey).setRefundPrice(100)));
+        AfterSaleController controller = new AfterSaleController();
+        setField(controller, "afterSaleService", afterSale);
+        controller.updateAfterSaleRefunded(new PayRefundNotifyReqDTO().setMerchantOrderId("1")
+                .setMerchantRefundId(retryKey).setPayRefundId(92L));
+        afterSale.updateAfterSaleRefunded(id, 1L, 91L);
+        assertThat(claims.selectById(id).getStatus()).isEqualTo(50);
+        assertThat(orders.selectById(1L).getRefundPrice()).isEqualTo(100);
+    }
+
+    @Test
+    void missingPaymentLinkRequiresMatchingApplicationBeforeCallbackRecovery() {
+        insertItem(12, null);
+        Long id = apply(11);
+        afterSale.agreeAfterSale(2L, id);
+        PayRefundRespDTO payment = new PayRefundRespDTO().setId(91L).setStatus(10)
+                .setMerchantOrderId("1").setMerchantRefundId(id.toString()).setRefundPrice(100);
+        when(pay.getRefund(91L)).thenReturn(CommonResult.success(payment));
+        when(pay.getRefundByMerchantRefundId("mall", id.toString())).thenReturn(
+                CommonResult.success(null), CommonResult.success(payment));
+        assertThatThrownBy(() -> afterSale.updateAfterSaleRefunded(id, 1L, 91L)).isInstanceOf(ServiceException.class);
+        assertThat(claims.selectById(id).getPayRefundId()).isNull();
+        afterSale.updateAfterSaleRefunded(id, 1L, 91L);
+        assertThat(claims.selectById(id).getPayRefundId()).isEqualTo(91L);
+        assertThat(claims.selectById(id).getStatus()).isEqualTo(50);
+    }
+
+    @Test
+    void refundedLineDoesNotPreventShippingTheRestOfItsFulfillmentOrder() {
+        jdbc.update("INSERT INTO trade_order_sub (id, order_id, no, user_id, merchant_id, status, product_count, refund_status) "
+                + "VALUES (91, 1, 'S1', 1, 1, 10, 2, 0)");
+        jdbc.update("UPDATE trade_order_item SET sub_order_id = 91 WHERE id = 11");
+        insertItem(12, 91L);
+        apply(11);
+        TradeOrderDeliveryReqVO delivery = new TradeOrderDeliveryReqVO().setId(1L).setSubOrderId(91L).setLogisticsId(0L);
+        assertThatThrownBy(() -> update.deliveryOrder(delivery)).isInstanceOf(ServiceException.class);
+        update.updateOrderItemWhenAfterSaleSuccess(1L, 11L, 100);
+        assertThat(subOrders.selectById(91L).getAfterSaleStatus()).isZero();
+        assertThat(subOrders.selectById(91L).getRefundStatus()).isEqualTo(10);
+        assertPending(1, 12L);
+        setField(update, "tradeMessageService", mock(TradeMessageService.class));
+        update.deliveryOrder(delivery);
+        assertThat(orders.selectById(1L).getStatus()).isEqualTo(20);
+    }
+
+    @Test
+    void deliveredChildAcceptsReturnsAndLastPendingChildRefundCompletesParentShipment() {
+        jdbc.update("INSERT INTO trade_order_sub (id, order_id, no, user_id, merchant_id, status, product_count, refund_status) "
+                + "VALUES (91, 1, 'S1', 1, 1, 20, 1, 0), (92, 1, 'S2', 1, 2, 10, 1, 0)");
+        jdbc.update("UPDATE trade_order_sub SET delivery_time = CURRENT_TIMESTAMP WHERE id = 91");
+        jdbc.update("UPDATE trade_order_item SET sub_order_id = 91 WHERE id = 11");
+        insertItem(12, 92L);
+        assertThat(afterSale.createAfterSale(1L, new AppAfterSaleCreateReqVO()
+                .setOrderItemId(11L).setWay(20).setRefundPrice(100).setApplyReason("退货"))).isNotNull();
+        assertThatThrownBy(() -> afterSale.createAfterSale(1L, new AppAfterSaleCreateReqVO()
+                .setOrderItemId(12L).setWay(20).setRefundPrice(100).setApplyReason("退货"))).isInstanceOf(ServiceException.class);
+
+        TradeMessageService messages = mock(TradeMessageService.class);
+        setField(update, "tradeMessageService", messages);
+        apply(12);
+        update.updateOrderItemWhenAfterSaleSuccess(1L, 12L, 100);
+        assertThat(orders.selectById(1L).getStatus()).isEqualTo(20);
+        verify(messages).sendMessageWhenDeliveryOrder(any());
+    }
+
+    private void insertItem(long id, Long subId) {
+        jdbc.update("INSERT INTO trade_order_item (id, user_id, order_id, sub_order_id, spu_id, spu_name, sku_id, "
+                + "count, price, discount_price, pay_price, after_sale_status) "
+                + "VALUES (?, 1, 1, ?, 1, 'tea', 1, 1, 100, 0, 100, 0)", id, subId);
+    }
+
+    private void assertPending(int count, Long... itemIds) {
+        assertThat(orders.selectCountByUserIdAndStatus(1L, 10, null)).isEqualTo(count);
+        assertThat(orders.selectPage(new AppTradeOrderPageReqVO().setStatus(10), 1L).getTotal()).isEqualTo(count);
+        TradeOrderPageReqVO admin = new TradeOrderPageReqVO().setStatus(10);
+        assertThat(orders.selectPage(admin, Set.of()).getTotal()).isEqualTo(count);
+        assertThat(query.getOrderSummary(admin).getOrderCount()).isEqualTo(count);
+        if (count > 0) {
+            assertThat(query.getOrderItemListByOrderId(1L)).filteredOn(TradeOrderItemDO::isPendingShipmentItem)
+                    .extracting(TradeOrderItemDO::getId).containsExactlyInAnyOrder(itemIds);
+        }
+        assertThat(orders.selectCountByUserIdAndStatus(1L, null, null)).isOne();
+    }
+}

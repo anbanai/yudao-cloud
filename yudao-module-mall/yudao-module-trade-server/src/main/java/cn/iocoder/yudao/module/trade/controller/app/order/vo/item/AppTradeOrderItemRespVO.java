@@ -16,6 +16,12 @@ public class AppTradeOrderItemRespVO {
     @Schema(description = "订单编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1024")
     private Long orderId;
 
+    @Schema(description = "商家履约订单编号")
+    private Long subOrderId;
+
+    @Schema(description = "商家履约订单状态")
+    private Integer subOrderStatus;
+
     @Schema(description = "商品 SPU 编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     private Long spuId;
     @Schema(description = "商品 SPU 名称", requiredMode = Schema.RequiredMode.REQUIRED, example = "芋道源码")

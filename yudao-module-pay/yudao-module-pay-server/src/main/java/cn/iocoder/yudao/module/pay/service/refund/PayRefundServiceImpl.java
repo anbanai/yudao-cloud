@@ -88,6 +88,12 @@ public class PayRefundServiceImpl implements PayRefundService {
     }
 
     @Override
+    public PayRefundDO getRefundByMerchantRefundId(String appKey, String merchantRefundId) {
+        PayAppDO app = appService.validPayApp(appKey);
+        return refundMapper.selectByAppIdAndMerchantRefundId(app.getId(), merchantRefundId);
+    }
+
+    @Override
     public PayRefundDO getRefundByNo(String no) {
         return refundMapper.selectByNo(no);
     }

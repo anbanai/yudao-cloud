@@ -79,6 +79,18 @@ public class PayRefundServiceTest extends BaseDbAndRedisUnitTest {
     }
 
     @Test
+    public void testGetRefundByMerchantRefundId_scopedToPaymentApplication() {
+        PayRefundDO first = randomPojo(PayRefundDO.class, refund -> refund.setAppId(1L).setMerchantRefundId("100"));
+        PayRefundDO second = randomPojo(PayRefundDO.class, refund -> refund.setAppId(2L).setMerchantRefundId("100"));
+        refundMapper.insert(first);
+        refundMapper.insert(second);
+        when(appService.validPayApp("mall")).thenReturn(new PayAppDO().setId(2L));
+
+        assertEquals(second.getId(), refundService.getRefundByMerchantRefundId("mall", "100").getId());
+        assertNull(refundService.getRefundByMerchantRefundId("mall", "missing"));
+    }
+
+    @Test
     public void testGetRefund() {
         // mock 数据
         PayRefundDO refund = randomPojo(PayRefundDO.class);

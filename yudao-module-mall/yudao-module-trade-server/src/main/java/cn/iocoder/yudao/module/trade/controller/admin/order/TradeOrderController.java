@@ -20,6 +20,7 @@ import cn.iocoder.yudao.module.trade.service.logistics.LogisticsWaybillService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import cn.iocoder.yudao.module.trade.enums.order.TradeOrderStatusEnum;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
@@ -78,6 +79,9 @@ public class TradeOrderController {
         // 查询订单项
         List<TradeOrderItemDO> orderItems = tradeOrderQueryService.getOrderItemListByOrderId(
                 convertSet(pageResult.getList(), TradeOrderDO::getId));
+        if (TradeOrderStatusEnum.isUndelivered(reqVO.getStatus())) {
+            orderItems = orderItems.stream().filter(TradeOrderItemDO::isPendingShipmentItem).toList();
+        }
         // 最终组合
         return success(TradeOrderConvert.INSTANCE.convertPage(pageResult, orderItems, userMap));
     }

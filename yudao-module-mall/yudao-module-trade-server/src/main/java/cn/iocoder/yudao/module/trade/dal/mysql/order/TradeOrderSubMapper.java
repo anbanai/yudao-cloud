@@ -33,6 +33,11 @@ public interface TradeOrderSubMapper extends BaseMapperX<TradeOrderSubDO> {
         return selectList(TradeOrderSubDO::getOrderId, orderId);
     }
 
+    default List<TradeOrderSubDO> selectListByOrderIdForUpdate(Long orderId) {
+        return selectList(new LambdaQueryWrapperX<TradeOrderSubDO>().eq(TradeOrderSubDO::getOrderId, orderId)
+                .orderByAsc(TradeOrderSubDO::getId).last("FOR UPDATE"));
+    }
+
     default int updateStatusByOrderId(Long orderId, Integer oldStatus, Integer newStatus) {
         return update(new TradeOrderSubDO().setStatus(newStatus), new LambdaUpdateWrapper<TradeOrderSubDO>()
                 .eq(TradeOrderSubDO::getOrderId, orderId).eq(TradeOrderSubDO::getStatus, oldStatus));

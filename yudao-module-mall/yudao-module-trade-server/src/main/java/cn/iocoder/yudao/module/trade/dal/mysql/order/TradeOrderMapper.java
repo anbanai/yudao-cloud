@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderPageReq
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderPageReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderTypeEnum;
+import cn.iocoder.yudao.module.trade.enums.order.TradeOrderStatusEnum;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
 
@@ -18,6 +19,14 @@ import java.util.Set;
 
 @Mapper
 public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
+
+    // Legacy items follow the parent order. Split orders use their own fulfillment status.
+    String PENDING_SHIPMENT_ORDER_IDS = """
+            SELECT i.order_id FROM trade_order_item i
+            LEFT JOIN trade_order_sub s ON s.id = i.sub_order_id AND s.deleted = FALSE
+            WHERE i.deleted = FALSE AND COALESCE(i.after_sale_status, 0) = 0
+              AND (i.sub_order_id IS NULL OR s.status = 10)
+            """;
 
     default int updateByIdAndStatus(Long id, Integer status, TradeOrderDO update) {
         return update(update, new LambdaUpdateWrapper<TradeOrderDO>()
@@ -50,6 +59,7 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
                 .apply(cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getProductName()),
                         "EXISTS (SELECT 1 FROM trade_order_item toi WHERE toi.order_id = trade_order.id " +
                                 "AND toi.spu_name LIKE {0})", "%" + reqVO.getProductName() + "%")
+                .inSql(TradeOrderStatusEnum.isUndelivered(reqVO.getStatus()), TradeOrderDO::getId, PENDING_SHIPMENT_ORDER_IDS)
                 .orderByDesc(TradeOrderDO::getId));
     }
 
@@ -75,6 +85,7 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
                 .apply(cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getProductName()),
                         "EXISTS (SELECT 1 FROM trade_order_item toi WHERE toi.order_id = trade_order.id " +
                                 "AND toi.spu_name LIKE {0})", "%" + reqVO.getProductName() + "%")
+                .inSql(TradeOrderStatusEnum.isUndelivered(reqVO.getStatus()), TradeOrderDO::getId, PENDING_SHIPMENT_ORDER_IDS)
                 .groupBy(TradeOrderDO::getRefundStatus)); // 按售后状态分组
     }
 
@@ -83,6 +94,7 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
                 .eq(TradeOrderDO::getUserId, userId)
                 .eqIfPresent(TradeOrderDO::getStatus, reqVO.getStatus())
                 .eqIfPresent(TradeOrderDO::getCommentStatus, reqVO.getCommentStatus())
+                .inSql(TradeOrderStatusEnum.isUndelivered(reqVO.getStatus()), TradeOrderDO::getId, PENDING_SHIPMENT_ORDER_IDS)
                 .orderByDesc(TradeOrderDO::getId)); // TODO 芋艿：未来不同的 status，不同的排序
     }
 
@@ -90,7 +102,8 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
         return selectCount(new LambdaQueryWrapperX<TradeOrderDO>()
                 .eq(TradeOrderDO::getUserId, userId)
                 .eqIfPresent(TradeOrderDO::getStatus, status)
-                .eqIfPresent(TradeOrderDO::getCommentStatus, commentStatus));
+                .eqIfPresent(TradeOrderDO::getCommentStatus, commentStatus)
+                .inSql(TradeOrderStatusEnum.isUndelivered(status), TradeOrderDO::getId, PENDING_SHIPMENT_ORDER_IDS));
     }
 
     @org.apache.ibatis.annotations.Select("SELECT status FROM trade_order WHERE id = #{id}")

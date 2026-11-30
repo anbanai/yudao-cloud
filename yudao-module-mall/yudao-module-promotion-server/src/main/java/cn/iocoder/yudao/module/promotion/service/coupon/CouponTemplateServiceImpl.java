@@ -170,6 +170,11 @@ public class CouponTemplateServiceImpl implements CouponTemplateService {
     }
 
     @Override
+    public List<CouponTemplateDO> getDirectClaimableTemplates(Collection<Long> ids) {
+        return couponTemplateMapper.selectDirectClaimableByIds(ids);
+    }
+
+    @Override
     public List<CouponTemplateDO> getCouponTemplateList(Collection<Long> ids) {
         return couponTemplateMapper.selectByIds(ids);
     }

@@ -165,22 +165,23 @@ public interface TradeOrderUpdateService {
      * @param id          交易订单项编号
      * @param afterSaleId 售后单编号
      */
-    void updateOrderItemWhenAfterSaleCreate(@NotNull Long id, @NotNull Long afterSaleId);
+    void updateOrderItemWhenAfterSaleCreate(@NotNull Long orderId, @NotNull Long id, @NotNull Long afterSaleId);
 
     /**
      * 当售后完成后，更新交易订单项的售后状态
      *
+     * @param orderId     订单编号
      * @param id          交易订单项编号
      * @param refundPrice 退款金额
      */
-    void updateOrderItemWhenAfterSaleSuccess(@NotNull Long id, @NotNull Integer refundPrice);
+    void updateOrderItemWhenAfterSaleSuccess(@NotNull Long orderId, @NotNull Long id, @NotNull Integer refundPrice);
 
     /**
      * 当售后取消（用户取消、管理员驳回、管理员拒绝收货）后，更新交易订单项的售后状态
      *
      * @param id 交易订单项编号
      */
-    void updateOrderItemWhenAfterSaleCancel(@NotNull Long id);
+    void updateOrderItemWhenAfterSaleCancel(@NotNull Long orderId, @NotNull Long id);
 
     /**
      * 【会员】创建订单项的评论

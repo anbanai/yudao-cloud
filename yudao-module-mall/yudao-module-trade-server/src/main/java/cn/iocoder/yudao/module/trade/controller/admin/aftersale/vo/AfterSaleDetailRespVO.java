@@ -17,7 +17,8 @@ public class AfterSaleDetailRespVO extends AfterSaleBaseVO {
     @Schema(description = "售后编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1024")
     private Long id;
 
-
+    @Schema(description = "支付退款状态：0 待处理，10 成功，20 失败")
+    private Integer payRefundStatus;
 
     /**
      * 订单基本信息

@@ -42,6 +42,22 @@ class CouponTemplateMapperTest extends BaseDbUnitTest {
                 templates.stream().map(CouponTemplateDO::getId).collect(Collectors.toSet()));
     }
 
+    @Test
+    void homeClaimLinksRequireEnabledDirectTemplatesWithStockAndValidTerm() {
+        CouponTemplateDO valid = buildTemplate("valid", 2).setTakeType(CouponTakeTypeEnum.USER.getType());
+        CouponTemplateDO disabled = buildTemplate("disabled", 2).setTakeType(valid.getTakeType()).setStatus(1);
+        CouponTemplateDO expired = buildTemplate("expired", 1).setTakeType(valid.getTakeType())
+                .setValidEndTime(LocalDateTime.now().minusDays(1));
+        CouponTemplateDO exhausted = buildTemplate("exhausted", 2).setTakeType(valid.getTakeType())
+                .setTotalCount(1).setTakeCount(1);
+        CouponTemplateDO register = buildTemplate("register", 2);
+        List<CouponTemplateDO> templates = List.of(valid, disabled, expired, exhausted, register);
+        templates.forEach(couponTemplateMapper::insert);
+        assertEquals(List.of(valid.getId()), couponTemplateMapper.selectDirectClaimableByIds(
+                templates.stream().map(CouponTemplateDO::getId).toList())
+                .stream().map(CouponTemplateDO::getId).toList());
+    }
+
     private CouponTemplateDO buildTemplate(String name, Integer validityType) {
         return new CouponTemplateDO()
                 .setName(name)

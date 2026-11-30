@@ -7,6 +7,9 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.member.api.user.MemberUserApi;
 import cn.iocoder.yudao.module.member.api.user.dto.MemberUserRespDTO;
 import cn.iocoder.yudao.module.pay.api.notify.dto.PayRefundNotifyReqDTO;
+import cn.iocoder.yudao.module.pay.api.refund.PayRefundApi;
+import cn.iocoder.yudao.module.pay.api.refund.dto.PayRefundRespDTO;
+import cn.iocoder.yudao.module.trade.enums.aftersale.AfterSaleStatusEnum;
 import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.*;
 import cn.iocoder.yudao.module.trade.convert.aftersale.AfterSaleConvert;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleDO;
@@ -48,6 +51,8 @@ public class AfterSaleController {
 
     @Resource
     private AfterSaleService afterSaleService;
+    @Resource
+    private PayRefundApi payRefundApi;
     @Resource
     private TradeOrderQueryService tradeOrderQueryService;
     @Resource
@@ -93,7 +98,12 @@ public class AfterSaleController {
         // 拼接数据
         MemberUserRespDTO user = memberUserApi.getUser(afterSale.getUserId()).getCheckedData();
         List<AfterSaleLogDO> logs = afterSaleLogService.getAfterSaleLogList(afterSale.getId());
-        return success(AfterSaleConvert.INSTANCE.convert(afterSale, order, orderItem, user, logs));
+        AfterSaleDetailRespVO detail = AfterSaleConvert.INSTANCE.convert(afterSale, order, orderItem, user, logs);
+        if (AfterSaleStatusEnum.WAIT_REFUND.getStatus().equals(afterSale.getStatus()) && afterSale.getPayRefundId() != null) {
+            PayRefundRespDTO refund = payRefundApi.getRefund(afterSale.getPayRefundId()).getCheckedData();
+            detail.setPayRefundStatus(refund == null ? null : refund.getStatus());
+        }
+        return success(detail);
     }
 
     @PutMapping("/agree")
@@ -151,7 +161,7 @@ public class AfterSaleController {
             tradeOrderUpdateService.updatePaidOrderRefunded(orderId, notifyReqDTO.getPayRefundId());
         } else {
             afterSaleService.updateAfterSaleRefunded(
-                    Long.parseLong(notifyReqDTO.getMerchantRefundId()),
+                    Long.parseLong(StrUtil.subBefore(notifyReqDTO.getMerchantRefundId(), "-retry-", false)),
                     Long.parseLong(notifyReqDTO.getMerchantOrderId()),
                     notifyReqDTO.getPayRefundId());
         }

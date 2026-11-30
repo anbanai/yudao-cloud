@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.member.api.config.MemberConfigApi;
 import cn.iocoder.yudao.module.member.api.config.dto.MemberConfigRespDTO;
 import cn.iocoder.yudao.module.member.api.user.MemberUserApi;
 import cn.iocoder.yudao.module.member.api.user.dto.MemberUserRespDTO;
+import cn.iocoder.yudao.module.trade.convert.order.TradeOrderConvert;
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderTypeEnum;
 import cn.iocoder.yudao.module.trade.service.price.bo.TradePriceCalculateReqBO;
 import cn.iocoder.yudao.module.trade.service.price.bo.TradePriceCalculateRespBO;
@@ -14,6 +15,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -148,6 +150,26 @@ class TradePointUsePriceCalculatorTest {
                 .containsExactly(0, 2);
         assertThat(result.getItems()).extracting(TradePriceCalculateRespBO.OrderItem::getPayPrice)
                 .containsExactly(1, 0);
+    }
+
+    @Test
+    void calculate_nonStackCouponQuoteAndStrictCreateAgree() {
+        TradePointUsePriceCalculator calculator = newCalculator(100, true, 1, 0);
+        TradePriceCalculateReqBO request = new TradePriceCalculateReqBO().setUserId(2L)
+                .setPointStatus(true).setStrictCouponSelection(false);
+        TradePriceCalculateRespBO quote = priceResult(900).setAllowPointStack(false);
+        calculator.calculate(request, quote);
+        assertThat(TradeOrderConvert.INSTANCE.convert(quote, null).getAllowPointStack()).isFalse();
+        assertThat(quote.getUsePoint()).isZero();
+        assertThat(quote.getMaxUsePoint()).isZero();
+        assertThat(quote.getMaxPointPrice()).isZero();
+        assertThatThrownBy(() -> calculator.calculate(request.setStrictCouponSelection(true),
+                priceResult(900).setAllowPointStack(false))).hasMessageContaining("不允许与积分抵扣叠加");
+
+        TradePriceCalculateRespBO order = priceResult(900).setAllowPointStack(false);
+        calculator.calculate(request.setPointStatus(false), order);
+        assertThat(order.getUsePoint()).isEqualTo(quote.getUsePoint());
+        assertThat(order.getPrice().getPayPrice()).isEqualTo(quote.getPrice().getPayPrice());
     }
 
     private static void assertPointResult(TradePointUsePriceCalculator calculator, boolean pointStatus,

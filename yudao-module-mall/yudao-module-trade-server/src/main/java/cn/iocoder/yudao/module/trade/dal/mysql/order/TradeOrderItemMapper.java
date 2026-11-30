@@ -4,7 +4,11 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.map.MapUtil;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
+import cn.iocoder.yudao.module.trade.enums.order.TradeOrderRefundStatusEnum;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
+import cn.iocoder.yudao.module.trade.enums.order.TradeOrderItemAfterSaleStatusEnum;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
@@ -23,8 +27,34 @@ public interface TradeOrderItemMapper extends BaseMapperX<TradeOrderItemDO> {
 
     default int updateAfterSaleStatus(Long id, Integer oldAfterSaleStatus, Integer newAfterSaleStatus,
                                       Long afterSaleId) {
-        return update(new TradeOrderItemDO().setAfterSaleStatus(newAfterSaleStatus).setAfterSaleId(afterSaleId),
-                new LambdaUpdateWrapper<>(new TradeOrderItemDO().setId(id).setAfterSaleStatus(oldAfterSaleStatus)));
+        return update(null, new LambdaUpdateWrapper<TradeOrderItemDO>()
+                .eq(TradeOrderItemDO::getId, id)
+                .eq(TradeOrderItemDO::getAfterSaleStatus, oldAfterSaleStatus)
+                .set(TradeOrderItemDO::getAfterSaleStatus, newAfterSaleStatus)
+                .set(afterSaleId != null || newAfterSaleStatus.equals(TradeOrderItemAfterSaleStatusEnum.NONE.getStatus()),
+                        TradeOrderItemDO::getAfterSaleId, afterSaleId));
+    }
+
+    default boolean canShipOrderAfterRefund(TradeOrderDO order, TradeOrderSubDO subOrder) {
+        boolean partialRefund = TradeOrderRefundStatusEnum.PART.getStatus().equals(order.getRefundStatus());
+        if (!partialRefund && !TradeOrderRefundStatusEnum.NONE.getStatus().equals(order.getRefundStatus())) {
+            return false;
+        }
+        if (subOrder != null && !partialRefund) {
+            return subOrder.isShippableAfterSale();
+        }
+        List<TradeOrderItemDO> items = selectListByOrderId(order.getId());
+        boolean hasItemRefund = items.stream().anyMatch(item ->
+                TradeOrderItemAfterSaleStatusEnum.SUCCESS.getStatus().equals(item.getAfterSaleStatus()));
+        if (partialRefund && !hasItemRefund) {
+            return false; // A direct refund of the parent has no item-level allocation.
+        }
+        List<TradeOrderItemDO> shipmentItems = items.stream()
+                .filter(item -> subOrder == null || subOrder.getId().equals(item.getSubOrderId())).toList();
+        return shipmentItems.stream().noneMatch(item ->
+                TradeOrderItemAfterSaleStatusEnum.APPLY.getStatus().equals(item.getAfterSaleStatus()))
+                && shipmentItems.stream().anyMatch(item -> item.getAfterSaleStatus() == null
+                        || TradeOrderItemAfterSaleStatusEnum.isNone(item.getAfterSaleStatus()));
     }
 
     default List<TradeOrderItemDO> selectListByOrderId(Long orderId) {
@@ -33,6 +63,11 @@ public interface TradeOrderItemMapper extends BaseMapperX<TradeOrderItemDO> {
 
     default List<TradeOrderItemDO> selectListByOrderId(Collection<Long> orderIds) {
         return selectList(TradeOrderItemDO::getOrderId, orderIds);
+    }
+
+    default List<TradeOrderItemDO> selectListByOrderIdForUpdate(Long orderId) {
+        return selectList(new LambdaQueryWrapperX<TradeOrderItemDO>()
+                .eq(TradeOrderItemDO::getOrderId, orderId).orderByAsc(TradeOrderItemDO::getId).last("FOR UPDATE"));
     }
 
     default List<TradeOrderItemDO> selectListBySubOrderId(Long subOrderId) {

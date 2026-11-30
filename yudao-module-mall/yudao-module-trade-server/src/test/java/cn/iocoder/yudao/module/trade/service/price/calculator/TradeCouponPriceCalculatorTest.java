@@ -2,6 +2,9 @@ package cn.iocoder.yudao.module.trade.service.price.calculator;
 import cn.iocoder.yudao.module.promotion.api.coupon.CouponApi;
 import cn.iocoder.yudao.module.promotion.api.coupon.dto.CouponRespDTO;
 import cn.iocoder.yudao.module.trade.service.price.bo.*;
+import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderCreateReqVO;
+import cn.iocoder.yudao.module.trade.convert.order.TradeOrderConvert;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import org.junit.jupiter.api.*;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -23,4 +26,37 @@ class TradeCouponPriceCalculatorTest {
  assertEquals(r.getEffectiveCouponIds(),cn.iocoder.yudao.module.trade.convert.order.TradeOrderConvert.INSTANCE.convert(r,null).getEffectiveCouponIds());
  }
  @Test void exchangeRequiresOneBoundSkuAndFullyDiscountsIt(){CouponRespDTO c=coupon(1).setCouponType(2).setExchangeSpuId(10L).setExchangeSkuId(20L);when(api.getCouponListByUserId(anyLong(),anyInt())).thenReturn(CommonResult.success(Collections.singletonList(c)));TradePriceCalculateRespBO r=result();calculator.calculate(new TradePriceCalculateReqBO().setUserId(1L).setCouponId(1L),r);assertEquals(0,r.getPrice().getPayPrice());TradePriceCalculateRespBO wrong=result();wrong.getItems().get(0).setSkuId(21L);assertThrows(RuntimeException.class,()->calculator.calculate(new TradePriceCalculateReqBO().setUserId(1L).setCouponId(1L),wrong));}
+
+    @Test
+    void testSettlementAndCreate_useOnlyEffectiveScopedCoupon() {
+        CouponRespDTO scoped = coupon(1).setProductScope(2).setProductScopeValues(List.of(10L));
+        CouponRespDTO belowThreshold = coupon(2).setUsePrice(1500);
+        CouponRespDTO wrongProduct = coupon(3).setProductScope(2).setProductScopeValues(List.of(99L));
+        CouponRespDTO conflicting = coupon(4).setCanStack(false);
+        when(api.getCouponListByUserId(anyLong(), anyInt())).thenReturn(
+                CommonResult.success(List.of(scoped, belowThreshold, wrongProduct, conflicting)));
+        TradePriceCalculateRespBO quote = result();
+        calculator.calculate(new TradePriceCalculateReqBO().setUserId(1L)
+                .setCouponIds(List.of(1L, 2L, 3L, 4L)).setStrictCouponSelection(false), quote);
+        var settlement = TradeOrderConvert.INSTANCE.convert(quote, null);
+        assertEquals(List.of(1L), settlement.getEffectiveCouponIds());
+        assertEquals(Set.of(2L, 3L, 4L), settlement.getCouponExclusionReasons().keySet());
+        assertTrue(settlement.getCouponExclusionReasons().get(2L).contains("6.00"));
+        assertTrue(settlement.getCouponExclusionReasons().get(3L).contains("匹配的商品"));
+        assertTrue(settlement.getCouponExclusionReasons().get(4L).contains("叠加"));
+        assertEquals(100, settlement.getPrice().getCouponPrice());
+        assertEquals(900, settlement.getPrice().getPayPrice());
+
+        AppTradeOrderCreateReqVO request = new AppTradeOrderCreateReqVO();
+        request.setItems(Collections.emptyList()).setCouponIds(settlement.getEffectiveCouponIds())
+                .setCouponId(settlement.getEffectiveCouponIds().get(0));
+        TradePriceCalculateRespBO created = result();
+        calculator.calculate(TradeOrderConvert.INSTANCE.convert(1L, request, Collections.emptyList())
+                .setStrictCouponSelection(true), created);
+        TradeOrderDO order = TradeOrderConvert.INSTANCE.convert(1L, request, created);
+        assertEquals(settlement.getEffectiveCouponIds(), order.getCouponIds());
+        assertEquals(1L, order.getCouponId());
+        assertEquals(settlement.getPrice().getCouponPrice(), order.getCouponPrice());
+        assertEquals(settlement.getPrice().getPayPrice(), order.getPayPrice());
+    }
 }

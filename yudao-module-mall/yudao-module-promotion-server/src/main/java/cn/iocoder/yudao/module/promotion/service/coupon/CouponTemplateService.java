@@ -117,4 +117,6 @@ public interface CouponTemplateService {
      */
     List<CouponTemplateDO> getCouponTemplateList(Collection<Long> ids);
 
+    List<CouponTemplateDO> getDirectClaimableTemplates(Collection<Long> ids);
+
 }

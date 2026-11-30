@@ -17,3 +17,5 @@ DELETE FROM promotion_coupon_send_batch;
 DELETE FROM promotion_coupon_promotion_take;
 DELETE FROM promotion_coupon_promotion;
 DELETE FROM promotion_coupon_exchange_record;
+DELETE FROM promotion_point_product;
+DELETE FROM promotion_point_activity;

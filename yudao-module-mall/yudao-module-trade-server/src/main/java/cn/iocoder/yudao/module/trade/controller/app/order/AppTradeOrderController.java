@@ -147,6 +147,9 @@ public class AppTradeOrderController {
         // 查询订单项
         List<TradeOrderItemDO> orderItems = tradeOrderQueryService.getOrderItemListByOrderId(
                 convertSet(pageResult.getList(), TradeOrderDO::getId));
+        if (TradeOrderStatusEnum.isUndelivered(reqVO.getStatus())) {
+            orderItems = orderItems.stream().filter(TradeOrderItemDO::isPendingShipmentItem).toList();
+        }
         // 最终组合
         return success(TradeOrderConvert.INSTANCE.convertPage02(pageResult, orderItems));
     }

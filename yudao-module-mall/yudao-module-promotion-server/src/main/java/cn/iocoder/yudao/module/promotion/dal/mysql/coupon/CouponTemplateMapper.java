@@ -8,12 +8,14 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.mybatis.core.util.MyBatisUtils;
 import cn.iocoder.yudao.module.promotion.controller.admin.coupon.vo.template.CouponTemplatePageReqVO;
 import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponTemplateDO;
+import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTakeTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTemplateValidityTypeEnum;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -72,6 +74,12 @@ public interface CouponTemplateMapper extends BaseMapperX<CouponTemplateDO> {
                 .and(canTakeConsumer != null, canTakeConsumer)
                 .last(" LIMIT " + count)
                 .orderByDesc(CouponTemplateDO::getId));
+    }
+
+    default List<CouponTemplateDO> selectDirectClaimableByIds(Collection<Long> ids) {
+        if (CollUtil.isEmpty(ids)) return List.of();
+        return selectList(new LambdaQueryWrapperX<CouponTemplateDO>().in(CouponTemplateDO::getId, ids)
+                .and(buildCanTakeQueryConsumer(List.of(CouponTakeTypeEnum.USER.getType()))));
     }
 
     static Consumer<LambdaQueryWrapper<CouponTemplateDO>> buildCanTakeQueryConsumer(List<Integer> canTakeTypes) {

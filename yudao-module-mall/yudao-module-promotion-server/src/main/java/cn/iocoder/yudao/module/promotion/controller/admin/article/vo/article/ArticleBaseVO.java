@@ -15,8 +15,7 @@ public class ArticleBaseVO {
     @NotNull(message = "文章分类编号不能为空")
     private Long categoryId;
 
-    @Schema(description = "关联商品编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "22378")
-    @NotNull(message = "关联商品不能为空")
+    @Schema(description = "关联商品编号，未关联时可省略，传 0 可清除关联", example = "22378")
     private Long spuId;
 
     @Schema(description = "文章标题", requiredMode = Schema.RequiredMode.REQUIRED, example = "这是一个标题")
