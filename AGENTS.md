@@ -6,6 +6,8 @@ This is a Java 17, Spring Boot 3.5, Spring Cloud Maven reactor. Shared dependenc
 
 Business areas use `yudao-module-<domain>/`, normally split into an `-api` project for cross-service contracts and a `-server` project for controllers, services, persistence, and tests. Production code is under `src/main/java` and `src/main/resources`; tests mirror packages under `src/test/java`, with fixtures in `src/test/resources`. Database scripts are grouped by vendor in `sql/`. `yudao-ui/` contains links to separately maintained frontend repositories rather than their source.
 
+The sole admin frontend for this project is the Vben Ant Design Vue app in the sibling repository `../yudao-ui-admin-vben/apps/web-antd`. Implement and verify admin features there.
+
 ## Build, Test, and Development Commands
 
 - `mvn clean install -DskipTests` compiles and installs the complete reactor without running tests.
