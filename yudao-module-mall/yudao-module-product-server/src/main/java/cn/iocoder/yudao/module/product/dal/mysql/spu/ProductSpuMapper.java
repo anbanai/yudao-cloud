@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.product.dal.mysql.spu;
 
+import static cn.iocoder.yudao.module.product.dal.mysql.merchant.ProductMerchantMapper.SELLER_PREDICATE;
+
 import cn.hutool.core.util.ObjectUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
@@ -84,8 +86,7 @@ public interface ProductSpuMapper extends BaseMapperX<ProductSpuDO> {
             // 此查询显式限定全局商品和当前租户商品，避免租户插件只保留当前租户。
             query.apply("product_spu.tenant_id IN (0, {0})", tenantId);
             // 商家未通过审核、冻结或处于资料复审时，不向商城用户展示其商品。
-            // 平台自营商家也可能是全局记录（tenant_id = 0）。
-            query.apply("merchant_id IN (SELECT id FROM product_merchant WHERE tenant_id IN (0, {0}) "
+            query.apply("merchant_id IN (SELECT id FROM product_merchant WHERE " + SELLER_PREDICATE + " AND tenant_id IN (0, {0}) "
                             + "AND status = {1} AND deleted = {2})",
                     tenantId, ProductMerchantStatusEnum.APPROVED.getStatus(), false);
             appendGroupQuery(query, pageReqVO.getGroupIds(), null);
@@ -105,7 +106,7 @@ public interface ProductSpuMapper extends BaseMapperX<ProductSpuDO> {
                     .in(ProductSpuDO::getId, ids)
                     .eq(ProductSpuDO::getStatus, ProductSpuStatusEnum.ENABLE.getStatus())
                     .apply("product_spu.tenant_id IN (0, {0})", tenantId)
-                    .apply("merchant_id IN (SELECT id FROM product_merchant WHERE tenant_id IN (0, {0}) "
+                    .apply("merchant_id IN (SELECT id FROM product_merchant WHERE " + SELLER_PREDICATE + " AND tenant_id IN (0, {0}) "
                                     + "AND status = {1} AND deleted = {2})",
                             tenantId, ProductMerchantStatusEnum.APPROVED.getStatus(), false));
         });

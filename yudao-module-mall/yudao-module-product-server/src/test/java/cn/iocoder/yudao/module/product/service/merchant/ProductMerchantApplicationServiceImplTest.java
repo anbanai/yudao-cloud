@@ -397,6 +397,14 @@ class ProductMerchantApplicationServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void updateStoreProfile_rejectsReservedSellerName() {
+        ProductMerchantDO merchant = createMerchant(1007L, ProductMerchantStatusEnum.APPROVED.getStatus());
+        assertThatThrownBy(() -> merchantService.updateStoreProfile(merchant.getId(), " 平台自营 ", null, null))
+                .hasMessageContaining("实际经营商家");
+        assertThat(merchantMapper.selectById(merchant.getId()).getStoreName()).isEqualTo("原店铺名称");
+    }
+
+    @Test
     void updateStoreProfile_onlyChangesDisplayFieldsForApprovedMerchant() {
         ProductMerchantDO merchant = createMerchant(1007L, ProductMerchantStatusEnum.APPROVED.getStatus());
 

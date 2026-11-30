@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.product.dal.mysql.sku;
 
+import static cn.iocoder.yudao.module.product.dal.mysql.merchant.ProductMerchantMapper.SELLER_PREDICATE;
+
 import cn.hutool.core.lang.Assert;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
@@ -45,7 +47,7 @@ public interface ProductSkuMapper extends BaseMapperX<ProductSkuDO> {
                 .apply("product_sku.tenant_id IN (0, {0})", TenantContextHolder.getRequiredTenantId())
                 .apply("spu_id IN (SELECT id FROM product_spu WHERE status = {0} AND deleted = {1} "
                                 + "AND tenant_id IN (0, {2}) AND merchant_id IN "
-                                + "(SELECT id FROM product_merchant WHERE status = {3} AND deleted = {1} "
+                                + "(SELECT id FROM product_merchant WHERE " + SELLER_PREDICATE + " AND status = {3} AND deleted = {1} "
                                 + "AND tenant_id IN (0, {2})))",
                         ProductSpuStatusEnum.ENABLE.getStatus(), false, TenantContextHolder.getRequiredTenantId(),
                         ProductMerchantStatusEnum.APPROVED.getStatus())));
@@ -67,7 +69,7 @@ public interface ProductSkuMapper extends BaseMapperX<ProductSkuDO> {
                 .apply("product_sku.tenant_id IN (0, {0})", TenantContextHolder.getRequiredTenantId())
                 .apply("spu_id IN (SELECT id FROM product_spu WHERE status = {0} AND deleted = {1} "
                                 + "AND tenant_id IN (0, {2}) AND merchant_id IN "
-                                + "(SELECT id FROM product_merchant WHERE status = {3} AND deleted = {1} "
+                                + "(SELECT id FROM product_merchant WHERE " + SELLER_PREDICATE + " AND status = {3} AND deleted = {1} "
                                 + "AND tenant_id IN (0, {2})))",
                         ProductSpuStatusEnum.ENABLE.getStatus(), false, TenantContextHolder.getRequiredTenantId(),
                         ProductMerchantStatusEnum.APPROVED.getStatus())));
@@ -82,7 +84,7 @@ public interface ProductSkuMapper extends BaseMapperX<ProductSkuDO> {
                 .apply("product_sku.tenant_id IN (0, {0})", TenantContextHolder.getRequiredTenantId())
                 .apply("spu_id IN (SELECT id FROM product_spu WHERE status = {0} AND deleted = {1} "
                                 + "AND tenant_id IN (0, {2}) AND merchant_id IN "
-                                + "(SELECT id FROM product_merchant WHERE status = {3} AND deleted = {1} "
+                                + "(SELECT id FROM product_merchant WHERE " + SELLER_PREDICATE + " AND status = {3} AND deleted = {1} "
                                 + "AND tenant_id IN (0, {2})))",
                         ProductSpuStatusEnum.ENABLE.getStatus(), false, TenantContextHolder.getRequiredTenantId(),
                         ProductMerchantStatusEnum.APPROVED.getStatus())));

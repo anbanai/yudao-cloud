@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.product.dal.mysql.group;
 
+import static cn.iocoder.yudao.module.product.dal.mysql.merchant.ProductMerchantMapper.SELLER_PREDICATE;
+
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.MPJLambdaWrapperX;
@@ -122,7 +124,7 @@ public interface ProductGroupSpuMapper extends BaseMapperX<ProductGroupSpuDO> {
                 .eq(ProductSpuDO::getStatus, ProductSpuStatusEnum.ENABLE.getStatus())
                 .likeIfPresent(ProductSpuDO::getName, reqVO.getKeyword());
         query.apply("t1.tenant_id = {0}", TenantContextHolder.getRequiredTenantId());
-        query.apply("t1.merchant_id IN (SELECT id FROM product_merchant WHERE status = 20 AND deleted = FALSE)");
+        query.apply("t1.merchant_id IN (SELECT id FROM product_merchant WHERE " + SELLER_PREDICATE + " AND status = 20 AND deleted = FALSE)");
         boolean multi = reqVO.getGroupIds().stream().distinct().count() > 1;
         if (multi) {
             query.distinct();

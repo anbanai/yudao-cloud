@@ -9892,20 +9892,11 @@ PREPARE add_trade_sub_unique_index_stmt FROM @add_trade_sub_unique_index;
 EXECUTE add_trade_sub_unique_index_stmt;
 DEALLOCATE PREPARE add_trade_sub_unique_index_stmt;
 
--- 现有数据迁移：平台自营商家承接历史品牌和商品。
-INSERT INTO `product_merchant` (`name`, `store_name`, `status`)
-SELECT '平台自营商家', '平台自营', 20
-WHERE NOT EXISTS (SELECT 1 FROM `product_merchant` WHERE `name` = '平台自营商家' AND `deleted` = b'0');
-UPDATE `product_brand` b SET b.`merchant_id` = (SELECT MIN(m.`id`) FROM `product_merchant` m WHERE m.`name` = '平台自营商家') WHERE b.`merchant_id` IS NULL;
-UPDATE `product_spu` s SET s.`merchant_id` = (SELECT MIN(m.`id`) FROM `product_merchant` m WHERE m.`name` = '平台自营商家') WHERE s.`merchant_id` IS NULL;
-
--- 历史订单项补齐商家快照。商品已删除或商家缺失时，统一归入平台自营商家。
-UPDATE `trade_order_item` i
-LEFT JOIN `product_spu` s ON s.`id` = i.`spu_id`
-LEFT JOIN `product_merchant` sm ON sm.`id` = s.`merchant_id` AND sm.`deleted` = b'0'
-SET i.`merchant_id` = COALESCE(s.`merchant_id`, (SELECT MIN(m.`id`) FROM `product_merchant` m WHERE m.`name` = '平台自营商家')),
-    i.`merchant_name` = COALESCE(sm.`store_name`, sm.`name`, '平台自营商家')
-WHERE i.`merchant_id` IS NULL;
+-- 订单归属以成交时的商家编号为准。缺失的历史归属留待核实。
+UPDATE trade_order_item i
+JOIN product_merchant m ON m.id = i.merchant_id AND m.deleted = 0 AND m.tenant_id = i.tenant_id
+SET i.merchant_name = COALESCE(NULLIF(m.store_name, ''), m.name)
+WHERE i.merchant_name IS NULL OR i.merchant_name = '';
 
 -- 为历史订单生成商家履约订单，使旧订单也能在统一订单详情中按商家展示。
 INSERT INTO `trade_order_sub` (`order_id`, `no`, `user_id`, `merchant_id`, `merchant_name`, `status`,
@@ -10288,12 +10279,51 @@ WHERE m.`deleted` = b'0' AND m.`owner_account_id` IS NULL AND m.`status` IN (0, 
       SELECT 1 FROM `product_merchant_review_record` r
       WHERE r.`application_id` = a.`id` AND r.`action` = 'LEGACY');
 
--- 数据治理：先记录异常，再修复可确定的商品、品牌、订单归属；脚本可重复执行。
-SET @platform_merchant_id := (
-    SELECT MIN(`id`) FROM `product_merchant`
-    WHERE `name` = '平台自营商家' AND `deleted` = b'0'
-);
+-- 两类有赞导入授权表随模块安装。仅清理已退役商家的授权。
+DROP PROCEDURE IF EXISTS tmp_revoke_retired_merchant_grants;
+DELIMITER $$
+CREATE PROCEDURE tmp_revoke_retired_merchant_grants()
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.tables
+               WHERE table_schema = DATABASE() AND table_name = 'product_yz_import_grant') THEN
+        DELETE g FROM product_yz_import_grant g JOIN product_merchant m ON m.id = g.merchant_id
+        WHERE m.tenant_id = 0 AND m.name = '平台自营商家' AND m.owner_account_id IS NULL;
+    END IF;
+    IF EXISTS (SELECT 1 FROM information_schema.tables
+               WHERE table_schema = DATABASE() AND table_name = 'member_youzan_import_grant') THEN
+        DELETE g FROM member_youzan_import_grant g JOIN product_merchant m ON m.id = g.merchant_id
+        WHERE m.tenant_id = 0 AND m.name = '平台自营商家' AND m.owner_account_id IS NULL;
+    END IF;
+END$$
+DELIMITER ;
 
+-- 商品和品牌允许历史记录暂缺归属，后台首次绑定时校验真实商家与品牌。
+ALTER TABLE product_spu MODIFY merchant_id bigint DEFAULT NULL COMMENT '商品销售商家编号';
+ALTER TABLE product_brand MODIFY merchant_id bigint DEFAULT NULL COMMENT '品牌默认归属商家编号';
+ALTER TABLE trade_order_item ALTER COLUMN merchant_name DROP DEFAULT;
+
+START TRANSACTION;
+UPDATE product_merchant
+SET deleted = b'1', status = 40
+WHERE tenant_id = 0 AND name = '平台自营商家' AND owner_account_id IS NULL AND deleted = b'0';
+
+UPDATE product_spu s
+JOIN product_merchant m ON m.id = s.merchant_id
+SET s.merchant_id = NULL, s.status = IF(s.status = 1, 0, s.status)
+WHERE m.tenant_id = 0 AND m.name = '平台自营商家' AND m.owner_account_id IS NULL;
+
+UPDATE product_brand b
+JOIN product_merchant m ON m.id = b.merchant_id
+SET b.merchant_id = NULL
+WHERE m.tenant_id = 0 AND m.name = '平台自营商家' AND m.owner_account_id IS NULL;
+
+UPDATE product_spu SET status = 0 WHERE merchant_id IS NULL AND status = 1;
+
+CALL tmp_revoke_retired_merchant_grants();
+COMMIT;
+DROP PROCEDURE tmp_revoke_retired_merchant_grants;
+
+-- 登记待核实的历史记录。
 INSERT IGNORE INTO `product_merchant_data_quality_issue`
     (`issue_key`, `issue_type`, `table_name`, `record_id`, `detail`, `tenant_id`)
 SELECT CONCAT('product_spu:merchant:', s.`id`), 'PRODUCT_WITHOUT_MERCHANT', 'product_spu', s.`id`,
@@ -10409,30 +10439,6 @@ LEFT JOIN `product_merchant` m ON m.`id` = u.`merchant_id` AND m.`deleted` = b'0
 WHERE u.`merchant_id` IS NOT NULL AND (m.`id` IS NULL OR m.`owner_account_id` IS NULL
     OR m.`owner_account_id` <> u.`id`);
 
--- 可确定的历史归属统一修复为平台自营商家；订单快照只在缺失或无效时补齐。
-UPDATE `product_spu` s
-LEFT JOIN `product_merchant` m ON m.`id` = s.`merchant_id` AND m.`deleted` = b'0'
-    AND (m.`tenant_id` = 0 OR m.`tenant_id` = s.`tenant_id`)
-SET s.`merchant_id` = @platform_merchant_id
-WHERE s.`merchant_id` IS NULL OR m.`id` IS NULL;
-
-UPDATE `product_brand` b
-LEFT JOIN `product_merchant` m ON m.`id` = b.`merchant_id` AND m.`deleted` = b'0'
-    AND (m.`tenant_id` = 0 OR m.`tenant_id` = b.`tenant_id`)
-SET b.`merchant_id` = @platform_merchant_id
-WHERE b.`merchant_id` IS NULL OR m.`id` IS NULL;
-
-UPDATE `trade_order_item` i
-LEFT JOIN `product_spu` s ON s.`id` = i.`spu_id`
-LEFT JOIN `product_merchant` m ON m.`id` = s.`merchant_id` AND m.`deleted` = b'0'
-    AND (m.`tenant_id` = 0 OR m.`tenant_id` = i.`tenant_id`)
-LEFT JOIN `product_merchant` im ON im.`id` = i.`merchant_id` AND im.`deleted` = b'0'
-    AND (im.`tenant_id` = 0 OR im.`tenant_id` = i.`tenant_id`)
-SET i.`merchant_id` = COALESCE(m.`id`, im.`id`, @platform_merchant_id),
-    i.`merchant_name` = COALESCE(NULLIF(i.`merchant_name`, ''), m.`store_name`, m.`name`,
-        im.`store_name`, im.`name`, '平台自营商家')
-WHERE i.`merchant_id` IS NULL OR i.`merchant_name` IS NULL OR m.`id` IS NULL OR im.`id` IS NULL;
-
 UPDATE `trade_order_item` i
 LEFT JOIN `trade_order_sub` current_sub ON current_sub.`id` = i.`sub_order_id`
 LEFT JOIN `trade_order_sub` target_sub ON target_sub.`order_id` = i.`order_id`
@@ -10446,16 +10452,9 @@ JOIN `product_merchant` m ON m.`id` = s.`merchant_id`
 SET s.`merchant_name` = COALESCE(NULLIF(s.`merchant_name`, ''), m.`store_name`, m.`name`)
 WHERE s.`merchant_name` IS NULL OR s.`merchant_name` = '';
 
-ALTER TABLE `product_spu` MODIFY COLUMN `merchant_id` bigint NOT NULL COMMENT '商品销售商家编号';
-ALTER TABLE `product_brand` MODIFY COLUMN `merchant_id` bigint NOT NULL COMMENT '品牌默认归属商家编号';
-ALTER TABLE `trade_order_item`
-    MODIFY COLUMN `merchant_id` bigint NOT NULL COMMENT '商家编号快照',
-    MODIFY COLUMN `merchant_name` varchar(128) NOT NULL DEFAULT '平台自营商家' COMMENT '商家名称快照';
-
 UPDATE `product_merchant_data_quality_issue`
 SET `status` = 1, `last_seen` = NOW()
-WHERE `status` = 0 AND `issue_type` IN ('PRODUCT_WITHOUT_MERCHANT', 'BRAND_WITHOUT_MERCHANT',
-    'ORDER_ITEM_MERCHANT_SNAPSHOT', 'DUPLICATE_SUB_ORDER');
+WHERE `status` = 0 AND `issue_type` = 'DUPLICATE_SUB_ORDER';
 
 UPDATE `product_merchant_data_quality_issue` q
 JOIN `trade_order_item` i ON i.`id` = q.`record_id`

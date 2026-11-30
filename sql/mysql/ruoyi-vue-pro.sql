@@ -7604,10 +7604,6 @@ BEGIN
 END$$
 DELIMITER ;
 
--- 现有数据迁移：平台自营商家承接历史品牌和商品。
-INSERT INTO `product_merchant` (`name`, `store_name`, `status`)
-SELECT '平台自营商家', '平台自营', 20
-WHERE NOT EXISTS (SELECT 1 FROM `product_merchant` WHERE `name` = '平台自营商家' AND `deleted` = b'0');
 -- 多商家商城管理菜单（超级管理员可直接使用，其他角色可在权限管理中授权）
 -- 移除旧版允许平台直接创建商家的权限，商家必须通过自助申请和审核流程。
 DELETE FROM `system_menu` WHERE `permission` = 'product:merchant:create';

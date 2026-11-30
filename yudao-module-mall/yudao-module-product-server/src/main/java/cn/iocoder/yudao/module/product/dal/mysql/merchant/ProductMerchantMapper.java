@@ -14,7 +14,10 @@ import org.apache.ibatis.annotations.Mapper;
 @Mapper
 public interface ProductMerchantMapper extends BaseMapperX<ProductMerchantDO> {
 
-    String PLATFORM_MERCHANT_NAME = "平台自营商家";
+    // 商品经营入口统一排除历史自营名称。
+    String SELLER_NAME_FILTER = "TRIM(%1$sname) NOT IN ('平台自营', '平台自营商家') "
+            + "AND TRIM(COALESCE(%1$sstore_name, '')) NOT IN ('平台自营', '平台自营商家')";
+    String SELLER_PREDICATE = SELLER_NAME_FILTER.formatted("");
 
     default PageResult<ProductMerchantDO> selectPage(ProductMerchantPageReqVO reqVO) {
         return selectPage(reqVO, new LambdaQueryWrapperX<ProductMerchantDO>()
@@ -64,11 +67,7 @@ public interface ProductMerchantMapper extends BaseMapperX<ProductMerchantDO> {
 
     private LambdaQueryWrapperX<ProductMerchantDO> catalogMerchantQuery(Long tenantId) {
         LambdaQueryWrapperX<ProductMerchantDO> query = new LambdaQueryWrapperX<>();
-        // 历史商品和品牌由迁移脚本统一关联到全局的平台自营商家。
-        query.and(tenantId != null, scope -> scope.eq(ProductMerchantDO::getTenantId, tenantId)
-                .or(platform -> platform.eq(ProductMerchantDO::getTenantId, 0L)
-                        .eq(ProductMerchantDO::getName, PLATFORM_MERCHANT_NAME)
-                        .isNull(ProductMerchantDO::getOwnerAccountId)));
+        query.eqIfPresent(ProductMerchantDO::getTenantId, tenantId).apply(SELLER_PREDICATE);
         return query;
     }
 
@@ -81,6 +80,7 @@ public interface ProductMerchantMapper extends BaseMapperX<ProductMerchantDO> {
         }
         return TenantUtils.executeIgnore(() -> selectOne(new LambdaQueryWrapperX<ProductMerchantDO>()
                 .eq(ProductMerchantDO::getId, id)
+                .apply(SELLER_PREDICATE)
                 .apply("product_merchant.tenant_id IN (0, {0})", TenantContextHolder.getRequiredTenantId())));
     }
 }

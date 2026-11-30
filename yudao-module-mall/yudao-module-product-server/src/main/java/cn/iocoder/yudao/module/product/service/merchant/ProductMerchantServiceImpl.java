@@ -119,6 +119,7 @@ public class ProductMerchantServiceImpl implements ProductMerchantService {
     @Transactional(rollbackFor = Exception.class)
     public void updateStoreProfile(Long merchantId, String storeName, String logoUrl, String description) {
         validateExists(merchantId);
+        ProductMerchantService.validateSellerName(storeName);
         merchantMapper.updateById(new ProductMerchantDO().setId(merchantId).setStoreName(storeName)
                 .setLogoUrl(logoUrl).setDescription(description));
     }
@@ -143,6 +144,8 @@ public class ProductMerchantServiceImpl implements ProductMerchantService {
         if (!java.util.Objects.equals(merchant.getTenantId(), TenantContextHolder.getRequiredTenantId())) {
             throw exception(MERCHANT_TENANT_MISMATCH);
         }
+        ProductMerchantService.validateSellerName(merchant.getName());
+        ProductMerchantService.validateSellerName(merchant.getStoreName());
         if (!ProductMerchantStatusEnum.isAvailable(merchant.getStatus())) {
             throw exception(MERCHANT_NOT_AVAILABLE);
         }

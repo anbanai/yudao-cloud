@@ -86,26 +86,12 @@ class YouzanBatchTest {
         assertEquals(List.of(), service.listAuthorizedMerchants());
     }
 
-    @Test void authorizedPlatformMerchantSupportsImportAndBindingInTheOperatorsTenant() throws Exception {
+    @Test void rejectsLegacyPlatformMerchantEvenWithAnImportGrant() throws Exception {
         db.update("INSERT INTO product_merchant VALUES (1,0,0,'平台自营商家','平台自营',20,NULL)");
-        db.update("INSERT INTO product_yz_import_grant VALUES (1,1,7),(5,1,7)");
-        installSyntheticCatalog();
-
-        assertTrue(service.listAuthorizedMerchants().contains(new YouzanImportService.MerchantOption("1", "平台自营")));
-        UUID id = UUID.fromString(singleSku(1L, "S1").batchId());
-        login(1, 8);
-        assertThrows(AccessDeniedException.class, () -> confirm(1, id));
-        login(5, 7);
-        assertThrows(AccessDeniedException.class, () -> confirm(1, id));
-
-        login(1, 7);
-        assertEquals("UNBOUND", confirm(1, id).lines().get(0).bindingState());
-        var form = singleSkuForm().setMerchantId(1L);
-        Long spu = tx.execute(status -> service.supplement(1, id, "P", Map.of("", "S1"), form));
-        assertEquals(201L, spu);
-        assertEquals("BOUND", service.result(1L, id).lines().get(0).bindingState());
-        assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM product_spu WHERE tenant_id=1 AND merchant_id=1", Integer.class));
-        assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM product_yz_import_draft WHERE tenant_id=1 AND merchant_id=1", Integer.class));
+        db.update("INSERT INTO product_yz_import_grant VALUES (1,1,7)");
+        assertFalse(service.listAuthorizedMerchants().stream().anyMatch(option -> option.id().equals("1")));
+        var workbook = file("Sheet1", false);
+        assertThrows(AccessDeniedException.class, () -> service.preview(1L, workbook));
     }
 
     @Test void importRejectsGrantsToOtherTenantsAndNonPlatformGlobalMerchants() throws Exception {

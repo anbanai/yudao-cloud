@@ -227,6 +227,8 @@ public class ProductMerchantApplicationServiceImpl implements ProductMerchantApp
             throw exception(MERCHANT_BUSINESS_TYPE_NOT_EXISTS);
         }
         validateApplicationInfo(application);
+        ProductMerchantService.validateSellerName(application.getMerchantName());
+        ProductMerchantService.validateSellerName(application.getStoreName());
         validateMerchantNameUnique(merchant.getId(), application.getMerchantName());
         snapshotQualifications(application, businessTypes);
 
@@ -321,6 +323,8 @@ public class ProductMerchantApplicationServiceImpl implements ProductMerchantApp
         if (!Objects.equals(expectedStatus, statusFrom)) {
             throw exception(MERCHANT_APPLICATION_STATUS_ERROR);
         }
+        ProductMerchantService.validateSellerName(application.getMerchantName());
+        ProductMerchantService.validateSellerName(application.getStoreName());
         validateMerchantNameUnique(merchant.getId(), application.getMerchantName());
 
         // Review the immutable submitted snapshot, including file existence/ownership and

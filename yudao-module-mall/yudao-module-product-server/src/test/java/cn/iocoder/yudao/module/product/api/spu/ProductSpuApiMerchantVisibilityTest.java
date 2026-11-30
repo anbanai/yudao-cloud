@@ -33,13 +33,13 @@ class ProductSpuApiMerchantVisibilityTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void internalLookupUsesPlatformMerchantNameAcrossTenantScope() {
-        ProductSpuDO spu = new ProductSpuDO().setId(101L).setMerchantId(201L).setName("平台商品");
+    void internalLookupUsesMerchantStoreName() {
+        ProductSpuDO spu = new ProductSpuDO().setId(101L).setMerchantId(201L).setName("茶具");
         when(spuService.getSpuList(List.of(101L))).thenReturn(List.of(spu));
         when(merchantService.getMerchantForTrade(201L))
-                .thenReturn(new ProductMerchantDO().setId(201L).setStoreName("平台自营"));
+                .thenReturn(new ProductMerchantDO().setId(201L).setStoreName("一号茶庄"));
 
         assertThat(api.getSpuList(List.of(101L)).getCheckedData()).singleElement()
-                .satisfies(item -> assertThat(item.getMerchantName()).isEqualTo("平台自营"));
+                .satisfies(item -> assertThat(item.getMerchantName()).isEqualTo("一号茶庄"));
     }
 }

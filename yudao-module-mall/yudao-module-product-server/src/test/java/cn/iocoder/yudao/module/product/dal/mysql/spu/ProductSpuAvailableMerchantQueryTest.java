@@ -31,6 +31,7 @@ import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.MERCHANT_
 import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.MERCHANT_TENANT_MISMATCH;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Import({ProductSpuAvailableMerchantQueryTest.TenantQueryTestConfiguration.class, ProductMerchantServiceImpl.class})
 class ProductSpuAvailableMerchantQueryTest extends BaseDbUnitTest {
@@ -83,7 +84,7 @@ class ProductSpuAvailableMerchantQueryTest extends BaseDbUnitTest {
     }
 
     @Test
-    void testValidateSelectableMerchant_acceptsPlatformMerchantUsedByLegacyProducts() {
+    void testValidateSelectableMerchant_rejectsPlatformMerchantUsedByLegacyProducts() {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         jdbc.update("INSERT INTO product_merchant (id, name, status, tenant_id) VALUES (?, ?, ?, ?)",
                 110L, "平台自营商家", 20, 0L);
@@ -91,7 +92,12 @@ class ProductSpuAvailableMerchantQueryTest extends BaseDbUnitTest {
         insertMerchant(jdbc, 112L, 20, false, 2L);
         insertMerchant(jdbc, 113L, 40, false, 1L);
 
-        assertThatCode(() -> merchantService.validateSelectableMerchant(110L)).doesNotThrowAnyException();
+        assertServiceException(() -> merchantService.validateSelectableMerchant(110L), MERCHANT_NOT_EXISTS);
+        assertServiceException(() -> merchantService.validateMerchantAvailable(110L), MERCHANT_NOT_EXISTS);
+        insertSpu(jdbc, 1100L, 110L);
+        insertSku(jdbc, 1101L, 1100L, 1L);
+        assertThat(spuMapper.selectAvailableById(1100L)).isNull();
+        assertThat(skuMapper.selectAvailableByIds(List.of(1101L))).isEmpty();
         assertServiceException(() -> merchantService.validateSelectableMerchant(111L), MERCHANT_NOT_EXISTS);
         assertServiceException(() -> merchantService.validateSelectableMerchant(112L), MERCHANT_NOT_EXISTS);
         assertServiceException(() -> merchantService.validateSelectableMerchant(113L), MERCHANT_NOT_AVAILABLE);
@@ -109,7 +115,19 @@ class ProductSpuAvailableMerchantQueryTest extends BaseDbUnitTest {
     }
 
     @Test
-    void testGetSelectableMerchantPage_onlyIncludesApprovedCurrentTenantAndPlatformMerchant() {
+    void testReservedStoreNameInCurrentTenant_cannotManageListOrSell() {
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        insertMerchant(jdbc, 132L, 20, false, 1L);
+        jdbc.update("UPDATE product_merchant SET store_name = ? WHERE id = ?", " 平台自营 ", 132L);
+
+        assertThatThrownBy(() -> merchantService.validateMerchantForManagement(132L))
+                .hasMessageContaining("实际经营商家");
+        assertServiceException(() -> merchantService.validateMerchantAvailable(132L), MERCHANT_NOT_EXISTS);
+        assertThat(merchantService.getSelectableMerchantPage(new PageParam()).getList()).isEmpty();
+    }
+
+    @Test
+    void testGetSelectableMerchantPage_onlyIncludesApprovedCurrentTenantMerchants() {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         jdbc.update("INSERT INTO product_merchant (id, name, status, tenant_id) VALUES (?, ?, ?, ?)",
                 120L, "平台自营商家", 20, 0L);
@@ -122,12 +140,12 @@ class ProductSpuAvailableMerchantQueryTest extends BaseDbUnitTest {
         PageParam pageParam = new PageParam();
         pageParam.setPageSize(1);
         var firstPage = merchantService.getSelectableMerchantPage(pageParam);
-        assertThat(firstPage.getTotal()).isEqualTo(2L);
+        assertThat(firstPage.getTotal()).isEqualTo(1L);
         assertThat(firstPage.getList()).extracting(row -> row.getId()).containsExactly(121L);
 
         pageParam.setPageNo(2);
         assertThat(merchantService.getSelectableMerchantPage(pageParam).getList())
-                .extracting(row -> row.getId()).containsExactly(120L);
+                .isEmpty();
     }
 
     @Test
