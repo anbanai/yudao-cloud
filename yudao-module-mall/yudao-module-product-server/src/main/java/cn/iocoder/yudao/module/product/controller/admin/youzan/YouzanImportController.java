@@ -81,8 +81,8 @@ public class YouzanImportController {
         return success(service.saveDraft(body.batchId(), body.product(), body.form(), body.sourceByProperties()));
     }
 
-    @PostMapping("/publish")
-    @PreAuthorize("@ss.hasPermission('product:youzan:import') and @ss.hasPermission('product:spu:create') and @ss.hasPermission('product:spu:update')")
+    @PostMapping({"/publish", "/create-unlisted"})
+    @PreAuthorize("@ss.hasPermission('product:youzan:import') and @ss.hasPermission('product:spu:create')")
     @ApiAccessLog(requestEnable = false, responseEnable = false)
     public CommonResult<String> publish(@RequestParam long merchantId, @Valid @RequestBody DraftEdit body) throws Exception {
         return success(service.publish(body.batchId(), body.product(), merchantId, body.form(), body.sourceByProperties()));

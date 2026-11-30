@@ -57,7 +57,7 @@ public final class YouzanWorkbook {
             }
         } catch (Exception ex) { throw new IllegalArgumentException("工作簿格式或大小不符合要求"); }
         try (var input = file.getInputStream(); var book = new XSSFWorkbook(input)) {
-            if (book.getNumberOfSheets() != 1 || !"Sheet1".equals(book.getSheetName(0))) throw new IOException();
+            if (book.getNumberOfSheets() != 1 || !Set.of("Sheet1", "Sheet0").contains(book.getSheetName(0))) throw new IOException();
             var sheet = book.getSheetAt(0);
             if (sheet.getLastRowNum() > 1000) throw new IOException();
             var header = sheet.getRow(0);
@@ -113,7 +113,7 @@ public final class YouzanWorkbook {
             }
             if (rows.isEmpty()) throw new IOException();
             return rows;
-        } catch (Exception ex) { throw new IllegalArgumentException("请使用原始 Sheet1 商品模板，最多 1000 行"); }
+        } catch (Exception ex) { throw new IllegalArgumentException("请使用原始有赞商品导出表或下载的商品模板，最多 1000 行"); }
     }
 
     private static boolean validId(String value) { return value.matches("[A-Za-z0-9_-]{1,80}"); }

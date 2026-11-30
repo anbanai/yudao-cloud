@@ -218,7 +218,7 @@ public class YouzanImportService {
         Stored batch = stored(id, true);
         Scope target = scope(merchant, true);
         if (!batch.confirmed) throw invalid("请先确认导入批次");
-        if (batch.merchant == null) throw invalid("请在商品上架时选择商家");
+        if (batch.merchant == null) throw invalid("请在商品建档时选择商家");
         if (batch.merchant != merchant) throw invalid("该批次已分配至其他商家");
         Snapshot snapshot = decode(target, id, batch);
         return response(target, id, true, snapshot.lines(), snapshot.unusedColumns());
@@ -269,13 +269,17 @@ public class YouzanImportService {
     @Transactional(rollbackFor = Exception.class)
     public ItemDraft saveDraft(UUID batchId, String product, ProductSpuSaveReqVO form, Map<String, String> mapping) throws Exception {
         DraftSource source = draftSource(batchId, product, true);
-        if (readItem(source).spuId() != null) throw invalid("商品已上架，请通过商城商品编辑");
-        if (form.getMerchantId() != null || form.getId() != null) throw invalid("待上架草稿不可指定商家或商城商品编号");
+        if (readItem(source).spuId() != null) throw invalid("商品已建档，请通过商城商品编辑");
+        if (form.getMerchantId() != null || form.getId() != null) throw invalid("待建档草稿不可指定商家或商城商品编号");
         Set<String> sourceKeys = new HashSet<>();
         source.lines.forEach(line -> sourceKeys.add(line.row().item().key().sku()));
         if (!sourceKeys.containsAll(mapping.values()) || new HashSet<>(mapping.values()).size() != mapping.size()) {
             throw invalid("来源规格映射无效");
         }
+        db.update("""
+                UPDATE product_yz_migration_task SET manually_edited=TRUE, state='DRAFT', attempt=NULL,
+                  lease_until=NULL, issues='["草稿已手动保存"]' WHERE batch_id=? AND product_key=? AND state<>'DONE'
+                """, batchId.toString(), product);
         writeItem(source, form, mapping, null, null);
         return new ItemDraft(form, mapping, null, null);
     }
@@ -284,25 +288,100 @@ public class YouzanImportService {
     public String publish(UUID batchId, String product, long merchant, ProductSpuSaveReqVO form, Map<String, String> mapping) throws Exception {
         DraftSource source = draftSource(batchId, product, true);
         Scope target = scope(merchant, true);
+        var selected = db.queryForList("SELECT merchant_id FROM product_yz_migration_job WHERE batch_id=?",
+                Long.class, batchId.toString());
+        if (!selected.isEmpty() && selected.get(0) != merchant) throw invalid("请使用批次已选择的商家");
         ItemDraft item = readItem(source);
         if (item.spuId() != null) {
-            if (!item.merchantId().equals(String.valueOf(merchant))) throw invalid("该商品已在其他商家上架");
+            if (!item.merchantId().equals(String.valueOf(merchant))) throw invalid("该商品已在其他商家建档");
             return item.spuId();
         }
-        if (form.getMerchantId() != null && form.getMerchantId() != merchant) throw invalid("商品与上架商家不匹配");
+        if (form.getMerchantId() != null && form.getMerchantId() != merchant) throw invalid("商品与目标商家不匹配");
+        Long existing = boundProduct(target, source);
+        if (existing != null) {
+            recordCompletion(source, form, mapping, merchant, existing, 0);
+            return existing.toString();
+        }
         var current = evaluateBatch(target, source.lines.stream().map(Line::row).toList(), true);
         if (current.stream().anyMatch(line -> !"PENDING".equals(line.action()))) throw invalid("目标商家已有该来源商品，请核对商城商品");
         insertDrafts(target, source.id, current);
         form.setMerchantId(merchant);
         Long spu = createAndBind(target, batchId, product, mapping, form, true);
+        recordCompletion(source, form, mapping, merchant, spu, current.size());
+        return spu.toString();
+    }
+
+    // A repeat export may have different prices or names. Only the complete set of live SKU bindings identifies it.
+    private Long boundProduct(Scope scope, DraftSource source) {
+        var ids = new HashSet<Long>();
+        Set<String> boundKeys = new HashSet<>();
+        db.query("""
+                SELECT d.sku_key, p.id FROM product_yz_import_draft d
+                LEFT JOIN product_sku s ON s.id=d.mall_sku_id AND s.tenant_id=d.tenant_id AND s.deleted=0
+                LEFT JOIN product_spu p ON p.id=s.spu_id AND p.tenant_id=d.tenant_id
+                    AND p.merchant_id=d.merchant_id AND p.deleted=0
+                WHERE d.tenant_id=? AND d.merchant_id=? AND d.product_key=?
+                FOR UPDATE
+                """, rs -> {
+            boundKeys.add(rs.getString(1));
+            ids.add(rs.getObject(2, Long.class));
+        }, scope.tenant, scope.merchant, source.product);
+        if (boundKeys.isEmpty()) return null;
+        Set<String> expected = new HashSet<>();
+        source.lines.forEach(line -> expected.add(line.row().item().key().sku()));
+        if (ids.size() != 1 || ids.contains(null) || !boundKeys.equals(expected)) {
+            throw invalid("已有来源记录的规格或商品绑定不完整，请核对原导入批次");
+        }
+        return ids.iterator().next();
+    }
+
+    // Called inside the migration transaction, before downloading assets for a repeat upload.
+    Long reuseMigrationProduct(UUID batch, String product, long merchant) throws Exception {
+        DraftSource source = draftSource(batch, product, true);
+        Scope target = scope(merchant, true);
+        var saved = readItem(source);
+        if (saved.spuId() != null) return Long.valueOf(saved.spuId());
+        Long spu = boundProduct(target, source);
+        if (spu != null) recordCompletion(source, saved.form(), saved.sourceByProperties(), merchant, spu, 0);
+        return spu;
+    }
+
+    void checkBatchOwner(UUID id, boolean lock) {
+        stored(id.toString(), lock);
+    }
+
+    void checkMerchant(long merchant, boolean lock) {
+        scope(merchant, lock);
+    }
+
+    void checkDelivery(long merchant, List<Integer> types, Long template) {
+        validateDelivery(scope(merchant, true), new ProductSpuSaveReqVO().setDeliveryTypes(types).setDeliveryTemplateId(template));
+    }
+
+    List<Item> migrationItems(UUID batchId, String product) throws Exception {
+        return draftSource(batchId, product, false).lines.stream().map(line -> line.row().item()).toList();
+    }
+
+    void storeMigrationDraft(UUID batchId, String product, ProductSpuSaveReqVO form, Map<String,String> mapping) throws Exception {
+        DraftSource source = draftSource(batchId, product, true);
+        if (readItem(source).spuId() != null) throw invalid("商品已建档");
+        form.setMerchantId(null);
+        writeItem(source, form, mapping, null, null);
+    }
+
+    private void recordCompletion(DraftSource source, ProductSpuSaveReqVO form, Map<String,String> mapping,
+                                  long merchant, long spu, int newSkus) throws Exception {
         writeItem(source, form, mapping, merchant, spu);
-        int published = db.queryForObject("SELECT COUNT(*) FROM product_yz_import_item WHERE tenant_id=? AND batch_id=? AND spu_id IS NOT NULL",
+        int completed = db.queryForObject("SELECT COUNT(*) FROM product_yz_import_item WHERE tenant_id=? AND batch_id=? AND spu_id IS NOT NULL",
                 Integer.class, source.owner.tenant, source.id);
         db.update("""
                 UPDATE product_yz_import_batch SET all_products_published=?,draft_count=draft_count+?
                 WHERE tenant_id=? AND operator_id=? AND batch_id=?
-                """, published == source.productCount, current.size(), source.owner.tenant, source.owner.operator, source.id);
-        return spu.toString();
+                """, completed == source.productCount, newSkus, source.owner.tenant, source.owner.operator, source.id);
+        db.update("""
+                UPDATE product_yz_migration_task SET state='DONE',issues='[]',attempt=NULL,lease_until=NULL
+                WHERE batch_id=? AND product_key=?
+                """, source.id, source.product);
     }
 
     private static RuntimeException invalid(String text) {
@@ -327,8 +406,8 @@ public class YouzanImportService {
         long merchant = scope.merchant;
         if (form.getId() != null || !Objects.equals(form.getMerchantId(), merchant) || form.getSkus() == null || form.getSkus().isEmpty())
             throw invalid("草稿或商家不匹配");
-        if (form.getName() == null || form.getName().isBlank() || form.getName().length() > 255)
-            throw invalid("请补充有效的商品名称");
+        if (form.getName() == null || form.getName().isBlank() || form.getName().length() > 128)
+            throw invalid("请补充 1 至 128 个字符的商品名称");
         List<String> keys = db.queryForList("SELECT sku_key FROM product_yz_import_draft WHERE tenant_id=? AND merchant_id=? AND product_key=? ORDER BY sku_key FOR UPDATE",
                 String.class, scope.tenant, merchant, product);
         List<String> owned = db.queryForList("SELECT sku_key FROM product_yz_import_draft WHERE tenant_id=? AND merchant_id=? AND product_key=? AND batch_id=? ORDER BY sku_key", String.class, scope.tenant, merchant, product, batchId.toString());
@@ -336,24 +415,27 @@ public class YouzanImportService {
         if (keys.isEmpty() || sourceByProperties.size() != keys.size() || form.getSkus().size() != keys.size()
                 || !new HashSet<>(keys).equals(new HashSet<>(sourceByProperties.values()))) throw invalid("请为商品的每个来源规格明确选择商城规格");
         Set<String> used = new HashSet<>();
+        long totalStock = 0;
         for (var sku : form.getSkus()) {
+            if (sku == null) throw invalid("请补充商品规格");
             String signature = !Boolean.TRUE.equals(form.getSpecType()) || sku.getProperties() == null ? "" : String.join(",", sku.getProperties().stream().map(p -> p.getPropertyId() + ":" + p.getValueId()).sorted().toList());
             String source = sourceByProperties.get(signature);
             if (source == null || !used.add(source)) throw invalid("来源规格映射不唯一");
             Existing draft = lookup(scope, new Key(product, source), true);
             if (draft == null || draft.mallSku() != null) throw invalid("商品已处理，请通过商城商品编辑");
-            boolean presale = List.of("商品类型", "售卖方式", "商品状态").stream()
-                    .anyMatch(field -> "预售".equals(draft.source().hints().get(field)) || "预售商品".equals(draft.source().hints().get(field)));
+            boolean presale = YouzanCatalogService.isPresale(draft.source());
             if (presale && (!Boolean.TRUE.equals(form.getIsPreSale()) || form.getDeliveryDays() == null || form.getDeliveryDays() < 1))
                 throw invalid("请补充来源预售商品的发货周期");
             if (draft.price() != null && (!publish || sku.getPrice() == null)) sku.setPrice(draft.price());
             if (draft.stock() != null && (!publish || sku.getStock() == null)) sku.setStock(draft.stock());
             if (sku.getPrice() == null || sku.getStock() == null || sku.getPrice() < 0 || sku.getStock() < 0)
                 throw invalid("请补充有效的规格价格和库存");
+            totalStock += sku.getStock();
         }
+        if (totalStock > Integer.MAX_VALUE) throw invalid("商品总库存超过商城上限");
         validateDelivery(scope, form);
         form.setSalesCount(0); form.setBrowseCount(0); form.setVirtualSalesCount(0);
-        Long spu = publish ? spus.createSpu(form) : spus.createUnlistedSpu(form);
+        Long spu = spus.createUnlistedSpu(form);
         var created = skus.getSkuListBySpuId(spu);
         if (created.size() != keys.size()) throw invalid("规格绑定失败");
         for (var sku : created) {

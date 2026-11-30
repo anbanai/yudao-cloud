@@ -17,7 +17,7 @@ ignore	成本价（元）
 stock	库存
 ignore	累计销量
 ignore	会员折扣
-ignore	商品链接
+hint	商品链接
 ignore	供货价（元）
 ignore	供货商
 ignore	最低零售价（元）

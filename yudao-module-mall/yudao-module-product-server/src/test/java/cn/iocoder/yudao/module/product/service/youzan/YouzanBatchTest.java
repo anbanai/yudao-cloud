@@ -51,6 +51,9 @@ class YouzanBatchTest {
         db.execute("CREATE TABLE trade_delivery_express_template(id BIGINT,tenant_id BIGINT,charge_mode INT,deleted INT)");
         db.update("INSERT INTO trade_delivery_express_template VALUES(10,1,1,0),(11,5,1,0),(12,1,1,1),(13,1,9,0)");
         db.execute("CREATE TABLE product_yz_import_batch(batch_id VARCHAR PRIMARY KEY,tenant_id BIGINT, merchant_id BIGINT,operator_id BIGINT,confirmed BOOLEAN DEFAULT FALSE,all_products_published BOOLEAN DEFAULT FALSE,expires_at TIMESTAMP,confirmed_at TIMESTAMP,row_count INT,draft_count INT,payload BLOB)");
+        db.execute("CREATE TABLE product_yz_migration_job(batch_id VARCHAR PRIMARY KEY,tenant_id BIGINT,operator_id BIGINT,merchant_id BIGINT,options_json VARCHAR)");
+        db.execute("CREATE TABLE product_yz_migration_task(batch_id VARCHAR,product_key VARCHAR,name VARCHAR,ordinal_no INT,state VARCHAR,image_count INT DEFAULT 0,issues VARCHAR,manually_edited BOOLEAN DEFAULT FALSE,attempt VARCHAR,lease_until TIMESTAMP,PRIMARY KEY(batch_id,product_key))");
+        db.execute("CREATE TABLE product_yz_migration_catalog_lock(tenant_id BIGINT PRIMARY KEY)");
         db.execute("CREATE TABLE product_yz_import_item(tenant_id BIGINT,batch_id VARCHAR,product_key VARCHAR,payload BLOB NOT NULL,merchant_id BIGINT,spu_id BIGINT,PRIMARY KEY(tenant_id,batch_id,product_key))");
         db.execute("CREATE TABLE product_yz_import_draft(tenant_id BIGINT,merchant_id BIGINT,product_key VARCHAR,sku_key VARCHAR,name VARCHAR,specification VARCHAR,source_price INT,source_stock INT,mapping_hints VARCHAR,mall_sku_id BIGINT,batch_id VARCHAR,PRIMARY KEY(tenant_id,merchant_id,product_key,sku_key))");
         db.update("INSERT INTO product_merchant VALUES (2,1,0,'一号商家','一号店',20,NULL),(3,1,0,'二号商家',NULL,20,NULL),(2,5,0,'其他租户',NULL,20,NULL)");
@@ -325,7 +328,7 @@ class YouzanBatchTest {
     private ProductSpuService installPublishCatalog() {
         var spus = mock(ProductSpuService.class);
         var skus = mock(ProductSkuService.class);
-        when(spus.createSpu(any())).thenAnswer(call -> {
+        when(spus.createUnlistedSpu(any())).thenAnswer(call -> {
             ProductSpuSaveReqVO form = call.getArgument(0);
             long spu = db.queryForObject("SELECT COUNT(*) FROM product_spu", Integer.class) + 201L;
             db.update("INSERT INTO product_spu VALUES(?,?,1,0)", spu, form.getMerchantId());
@@ -335,6 +338,174 @@ class YouzanBatchTest {
         when(skus.getSkuListBySpuId(anyLong())).thenAnswer(call -> List.of(new ProductSkuDO().setId(call.<Long>getArgument(0) + 100)));
         service = new YouzanImportService(db, new ObjectMapper(), spus, skus, Base64.getEncoder().encodeToString(new byte[32]));
         return spus;
+    }
+
+    private final YouzanCatalogService.Options migrationOptions = new YouzanCatalogService.Options(
+            2L, 4L, List.of(2), null, Map.of(), Map.of());
+    private final YouzanMediaService media = mock(YouzanMediaService.class);
+    private final YouzanCatalogService catalog = mock(YouzanCatalogService.class);
+    private final cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService permission =
+            mock(cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService.class);
+    private final YouzanMediaService.Assets images = new YouzanMediaService.Assets(
+            List.of("/cover.jpg"), Map.of(), "<p>商品详情</p>", 1, List.of());
+    private YouzanMigrationService migration;
+    private YouzanMigrationWorker worker;
+
+    private ProductSpuService installMigration() {
+        var spus = installPublishCatalog();
+        var categories = mock(cn.iocoder.yudao.module.product.service.category.ProductCategoryService.class);
+        var brands = mock(cn.iocoder.yudao.module.product.service.brand.ProductBrandService.class);
+        when(brands.getBrand(4L)).thenReturn(new cn.iocoder.yudao.module.product.dal.dataobject.brand.ProductBrandDO().setMerchantId(2L));
+        when(permission.hasPermission(anyString())).thenReturn(true);
+        var json = new ObjectMapper();
+        migration = new YouzanMigrationService(db, json, service, catalog, categories, brands);
+        worker = new YouzanMigrationWorker(db, json, tx.getTransactionManager(), service, media, catalog,
+                mock(jakarta.validation.Validator.class), permission);
+        when(catalog.prepare(anyList(), any(), any())).thenAnswer(call -> {
+            ImportPlan.Item item = call.<List<ImportPlan.Item>>getArgument(0).get(0);
+            var assets = call.<YouzanMediaService.Assets>getArgument(2);
+            var form = singleSkuForm().setIsPreSale(true).setDeliveryDays(3);
+            form.getSkus().get(0).setPrice(item.cents()).setStock(item.stock());
+            return new YouzanCatalogService.Prepared(form, Map.of("", item.key().sku()), assets.issues());
+        });
+        return spus;
+    }
+
+    private UUID newMigrationBatch() throws Exception {
+        try (var book = new XSSFWorkbook(file("Sheet0", false).getInputStream()); var bytes = new ByteArrayOutputStream()) {
+            var sheet = book.getSheetAt(0);
+            for (int i = 9; i > 2; i--) sheet.removeRow(sheet.getRow(i));
+            sheet.getRow(2).getCell(0).setCellValue("Second");
+            book.write(bytes);
+            return UUID.fromString(service.preview(null, new MockMultipartFile("file", "sample.xlsx", null, bytes.toByteArray())).batchId());
+        }
+    }
+
+    @Test void migrationContinuesOnFailureRetriesOneItemAndReusesBothSources() throws Exception {
+        var spus = installMigration();
+        UUID first = newMigrationBatch();
+        assertFalse(migration.progress(first).started());
+        assertTrue(migration.preview(first).disabledGroups().isEmpty());
+        assertEquals(2, migration.start(first, migrationOptions).items().size());
+        assertEquals(2, migration.start(first, migrationOptions).items().size());
+        when(media.fetch(eq("000"), anyString(), anySet())).thenThrow(new IllegalStateException("download")).thenReturn(images);
+        when(media.fetch(eq("Second"), anyString(), anySet())).thenReturn(images);
+        worker.tick();
+        worker.tick();
+        var partial = migration.progress(first).items();
+        assertEquals(List.of("DRAFT", "DONE"), partial.stream().map(YouzanMigrationService.Task::status).toList());
+        assertFalse(partial.get(0).issues().isEmpty());
+        migration.retry(first, "000");
+        worker.tick();
+        var complete = migration.progress(first).items();
+        assertEquals(List.of("DONE", "DONE"), complete.stream().map(YouzanMigrationService.Task::status).toList());
+        assertEquals(2, complete.stream().map(YouzanMigrationService.Task::spuId).distinct().count());
+        assertEquals(1, complete.get(0).imageCount());
+        UUID second = newMigrationBatch();
+        migration.start(second, migrationOptions);
+        worker.tick();
+        worker.tick();
+        assertEquals(complete.stream().map(YouzanMigrationService.Task::spuId).toList(),
+                migration.progress(second).items().stream().map(YouzanMigrationService.Task::spuId).toList());
+        verify(media, times(3)).fetch(anyString(), anyString(), anySet());
+        verify(spus, times(2)).createUnlistedSpu(any());
+        verify(spus, never()).createSpu(any());
+    }
+
+    @Test void migrationProtectsManualDraftAndRechecksTenantAndMerchantGrant() throws Exception {
+        var spus = installMigration();
+        UUID batch = newMigrationBatch();
+        migration.start(batch, migrationOptions);
+        when(media.fetch(eq("000"), anyString(), anySet())).thenAnswer(call -> {
+            var manual = singleSkuForm().setMerchantId(null).setName("人工核对名称");
+            service.saveDraft(batch, "000", manual, Map.of("", "000"));
+            return images;
+        });
+        worker.tick();
+        assertEquals("人工核对名称", service.draft(batch, "000").form().getName());
+        assertEquals("DRAFT", migration.progress(batch).items().get(0).status());
+        assertThrows(ServiceException.class, () -> publish(batch, "000", 3, singleSkuForm(), "000"));
+        doReturn(images).when(media).fetch(eq("000"), anyString(), anySet());
+        migration.retry(batch, "000");
+        worker.tick();
+        var retained = service.draft(batch, "000").form();
+        assertEquals("人工核对名称", retained.getName());
+        assertEquals("/synthetic.png", retained.getSkus().get(0).getPicUrl());
+        assertEquals(images.description(), retained.getDescription());
+        verify(catalog, never()).prepare(anyList(), any(), any());
+        assertEquals("DRAFT", migration.progress(batch).items().get(0).status());
+        db.update("DELETE FROM product_yz_import_grant WHERE tenant_id=1 AND merchant_id=2 AND operator_id=7");
+        worker.tick();
+        assertTrue(migration.progress(batch).items().stream().allMatch(t -> "DRAFT".equals(t.status())));
+        assertThrows(AccessDeniedException.class, () -> migration.retry(batch, "Second"));
+        verify(media, never()).fetch(eq("Second"), anyString(), anySet());
+        verifyNoInteractions(spus);
+        login(5, 7);
+        assertThrows(AccessDeniedException.class, () -> migration.progress(batch));
+        login(1, 8);
+        assertThrows(AccessDeniedException.class, () -> migration.progress(batch));
+    }
+
+    @Test void migrationCannotCountManualCreationInAnotherMerchantAsItsOwn() throws Exception {
+        installMigration();
+        UUID id = newMigrationBatch();
+        service.confirm(null, id);
+        var manual = singleSkuForm().setMerchantId(null).setIsPreSale(true).setDeliveryDays(2);
+        publish(id, "000", 3, manual, "000");
+        assertThrows(ServiceException.class, () -> migration.start(id, migrationOptions));
+        assertFalse(migration.progress(id).started());
+    }
+
+    @Test void checksPermissionsAgainAfterDownloadingMedia() throws Exception {
+        var spus = installMigration();
+        UUID id = newMigrationBatch();
+        migration.start(id, migrationOptions);
+        when(media.fetch(anyString(), anyString(), anySet())).thenAnswer(call -> {
+            doReturn(false).when(permission).hasPermission("product:spu:create");
+            return images;
+        });
+        worker.tick();
+        var result = migration.progress(id).items().get(0);
+        assertEquals("DRAFT", result.status());
+        assertTrue(result.issues().get(0).contains("权限"));
+        verify(catalog, never()).prepare(anyList(), any(), any());
+        verifyNoInteractions(spus);
+    }
+
+    @Test void manualPublicationRejectsOversizeNameAndTotalStockBeforeSpuCreation() throws Exception {
+        var spus = installMigration();
+        UUID id = UUID.fromString(service.preview(null, file("Sheet1", false)).batchId());
+        service.confirm(null, id);
+        var first = new ProductSkuSaveReqVO().setPrice(100).setStock(Integer.MAX_VALUE)
+                .setProperties(List.of(new ProductSkuSaveReqVO.Property(1L, "颜色", 2L, "红")));
+        var second = new ProductSkuSaveReqVO().setPrice(100).setStock(1)
+                .setProperties(List.of(new ProductSkuSaveReqVO.Property(1L, "颜色", 3L, "蓝")));
+        var form = singleSkuForm().setSpecType(true).setSkus(List.of(first, second)).setIsPreSale(true).setDeliveryDays(3);
+        var mapping = Map.of("1:2", "000", "1:3", "001");
+        for (String issue : List.of("名称", "总库存")) {
+            form.setName("名称".equals(issue) ? "茶".repeat(129) : "茶");
+            var failure = assertThrows(ServiceException.class, () -> tx.executeWithoutResult(status -> {
+                try { service.publish(id, "000", 2, form, mapping); }
+                catch (RuntimeException ex) { throw ex; }
+                catch (Exception ex) { throw new IllegalStateException(ex); }
+            }));
+            assertTrue(failure.getMessage().contains(issue));
+            assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM product_yz_import_draft", Integer.class));
+        }
+        verifyNoInteractions(spus);
+    }
+
+    @Test void workerOnlyReclaimsExpiredAttempts() throws Exception {
+        installMigration();
+        UUID id = newMigrationBatch();
+        migration.start(id, migrationOptions);
+        when(media.fetch(anyString(), anyString(), anySet())).thenReturn(images);
+        db.update("UPDATE product_yz_migration_task SET state='RUNNING',attempt='old',lease_until=TIMESTAMPADD(MINUTE,5,NOW())");
+        worker.tick();
+        verifyNoInteractions(media);
+        db.update("UPDATE product_yz_migration_task SET lease_until=TIMESTAMPADD(MINUTE,-5,NOW()) WHERE product_key='000'");
+        worker.tick();
+        assertEquals(List.of("DONE", "RUNNING"), migration.progress(id).items().stream().map(YouzanMigrationService.Task::status).toList());
     }
 
     @Test void publishingBindsOnlySelectedProductAndCanUseDifferentMerchantsWithinOneBatch() throws Exception {
@@ -374,7 +545,7 @@ class YouzanBatchTest {
         assertTrue(service.pending(null).isEmpty());
         assertEquals(List.of(2L, 3L), db.queryForList("SELECT merchant_id FROM product_spu ORDER BY id", Long.class));
         assertNull(service.result(null, id).merchantId());
-        verify(spus, never()).createUnlistedSpu(any());
+        verify(spus, never()).createSpu(any());
     }
 
     @Test void publishingChecksCurrentTargetBindingsAndKeepsBothDraftsIntactOnConflict() throws Exception {
@@ -414,6 +585,24 @@ class YouzanBatchTest {
         assertEquals(expected.subList(20, 21), service.pending(UUID.fromString(first.get(19))));
     }
 
+    @Test void secondBatchReusesBindingCommittedAfterItsTransactionSnapshot() throws Exception {
+        var spus = installPublishCatalog();
+        UUID first = UUID.fromString(singleSku(null, "S1").batchId());
+        UUID second = UUID.fromString(singleSku(null, "S1").batchId());
+        service.confirm(null, first);
+        service.confirm(null, second);
+        var independent = new TransactionTemplate(tx.getTransactionManager());
+        independent.setPropagationBehavior(TransactionTemplate.PROPAGATION_REQUIRES_NEW);
+        tx.executeWithoutResult(status -> {
+            // Establish a consistent read before the first batch commits on a different connection.
+            assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM product_yz_import_draft WHERE product_key='P'", Integer.class));
+            String created = independent.execute(other -> publish(first, "P", 2, singleSkuForm(), "S1"));
+            assertEquals(created, publish(second, "P", 2, singleSkuForm(), "S1"));
+        });
+        verify(spus, times(1)).createUnlistedSpu(any());
+        verify(spus, never()).createSpu(any());
+    }
+
     @Test void concurrentPublicationCreatesOneSpuAndOneSetOfBindings() throws Exception {
         var spus = installPublishCatalog();
         UUID id = UUID.fromString(singleSku(null, "S1").batchId());
@@ -430,7 +619,7 @@ class YouzanBatchTest {
             var second = pool.submit(submit);
             assertEquals(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
             assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM product_yz_import_draft", Integer.class));
-            verify(spus).createSpu(any());
+            verify(spus).createUnlistedSpu(any());
         } finally { pool.shutdownNow(); }
     }
 
@@ -465,6 +654,12 @@ class YouzanBatchTest {
         assertEquals(8, db.queryForObject("SELECT stock FROM product_sku", Integer.class));
     }
 
+    @Test void acceptsOriginalExportSheetAndRetainsProductLink() throws Exception {
+        var batch = service.preview(null, file("Sheet0", false));
+        assertEquals("https://example.invalid/item", batch.lines().get(0).row().item().hints().get("商品链接"));
+        assertFalse(batch.unusedColumns().contains("商品链接"));
+    }
+
     @Test void scopeAndTemplateErrorsWriteNothing() throws Exception {
         assertThrows(ServiceException.class, () -> service.preview(2L, file("Other", false)));
         assertThrows(ServiceException.class, () -> service.preview(2L, file("sheet1", false)));
@@ -494,8 +689,8 @@ class YouzanBatchTest {
         var item = batch.lines().get(0).row().item();
         assertEquals(1008, item.cents());
         assertEquals(0, item.stock());
-        assertEquals(Map.of("规格编码", "0001", "售卖方式", "预售", "商品状态", "仓库中"), item.hints());
-        assertTrue(batch.unusedColumns().containsAll(List.of("商品链接", "供货商", "累计销量", "访客数", "浏览量")));
+        assertEquals(Map.of("规格编码", "0001", "售卖方式", "预售", "商品状态", "仓库中", "商品链接", "https://example.invalid/item"), item.hints());
+        assertTrue(batch.unusedColumns().containsAll(List.of("供货商", "累计销量", "访客数", "浏览量")));
         assertEquals("PENDING", batch.lines().get(0).action());
     }
 
