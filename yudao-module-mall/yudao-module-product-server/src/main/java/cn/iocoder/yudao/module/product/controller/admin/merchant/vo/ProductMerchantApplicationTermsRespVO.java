@@ -8,6 +8,7 @@ import lombok.experimental.Accessors;
 public class ProductMerchantApplicationTermsRespVO {
 
     private Boolean available;
+    private Integer revision;
     private String agreementVersion;
     private String agreementUrl;
     private String privacyPolicyVersion;

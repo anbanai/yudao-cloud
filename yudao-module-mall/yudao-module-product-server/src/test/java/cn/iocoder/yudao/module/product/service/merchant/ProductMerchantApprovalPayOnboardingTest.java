@@ -45,7 +45,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 /** 共享工作区申请审批入口的兼容测试；审批、审核记录与入网任务必须同事务提交或回滚。 */
 @Import({ProductMerchantApplicationServiceImpl.class, ProductMerchantServiceImpl.class,
-        ProductMerchantApplicationConfig.class, RefreshAutoConfiguration.class,
+        ProductMerchantApplicationConfig.class, ProductMerchantApplicationTermsService.class, RefreshAutoConfiguration.class,
         ProductMerchantPayOnboardingService.class, ProductMerchantPayProperties.class})
 @TestPropertySource(properties = {
         "yudao.product.merchant.application.agreement-version=merchant-agreement-2026-10",

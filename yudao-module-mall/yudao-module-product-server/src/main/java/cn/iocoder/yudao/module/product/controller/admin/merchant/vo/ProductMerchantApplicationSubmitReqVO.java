@@ -1,8 +1,6 @@
 package cn.iocoder.yudao.module.product.controller.admin.merchant.vo;
 
-import jakarta.validation.constraints.AssertTrue;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -10,11 +8,9 @@ import lombok.experimental.Accessors;
 @Accessors(chain = true)
 public class ProductMerchantApplicationSubmitReqVO {
 
-    @NotBlank(message = "商家协议版本不能为空")
+    @Size(max = 64)
     private String agreementVersion;
-    @NotBlank(message = "隐私政策版本不能为空")
+    @Size(max = 64)
     private String privacyPolicyVersion;
-    @NotNull(message = "请确认已阅读并同意协议")
-    @AssertTrue(message = "请确认已阅读并同意协议")
     private Boolean accepted;
 }

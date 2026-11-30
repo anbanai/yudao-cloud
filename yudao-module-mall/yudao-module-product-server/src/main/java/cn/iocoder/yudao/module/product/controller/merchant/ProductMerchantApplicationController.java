@@ -6,7 +6,7 @@ import cn.iocoder.yudao.module.product.controller.admin.merchant.vo.ProductMerch
 import cn.iocoder.yudao.module.product.controller.admin.merchant.vo.ProductMerchantApplicationDraftReqVO;
 import cn.iocoder.yudao.module.product.controller.admin.merchant.vo.ProductMerchantApplicationSubmitReqVO;
 import cn.iocoder.yudao.module.product.controller.admin.merchant.vo.ProductMerchantApplicationTermsRespVO;
-import cn.iocoder.yudao.module.product.framework.merchant.config.ProductMerchantApplicationProperties;
+import cn.iocoder.yudao.module.product.service.merchant.ProductMerchantApplicationTermsService;
 import cn.iocoder.yudao.module.product.service.merchant.ProductMerchantApplicationService;
 import cn.iocoder.yudao.module.product.framework.merchant.MerchantSecurityService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -36,18 +36,13 @@ public class ProductMerchantApplicationController {
     @Resource
     private MerchantSecurityService merchantSecurityService;
     @Resource
-    private ProductMerchantApplicationProperties applicationProperties;
+    private ProductMerchantApplicationTermsService termsService;
 
     @GetMapping("/terms")
     @Operation(summary = "获取当前商家入驻协议")
     public CommonResult<ProductMerchantApplicationTermsRespVO> getTerms() {
         merchantSecurityService.requireMerchantAccountId();
-        return success(new ProductMerchantApplicationTermsRespVO()
-                .setAvailable(applicationProperties.isConfigured())
-                .setAgreementVersion(applicationProperties.getAgreementVersion())
-                .setAgreementUrl(applicationProperties.getAgreementUrl())
-                .setPrivacyPolicyVersion(applicationProperties.getPrivacyPolicyVersion())
-                .setPrivacyPolicyUrl(applicationProperties.getPrivacyPolicyUrl()));
+        return success(termsService.getCurrent());
     }
 
     @GetMapping("/mine")

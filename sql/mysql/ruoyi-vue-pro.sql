@@ -7615,13 +7615,66 @@ DELETE FROM `system_menu` WHERE `permission` IN ('product:merchant-qualification
                                                  'product:merchant-qualification:update',
                                                  'product:merchant-qualification:delete',
                                                  'product:merchant-qualification:review');
-INSERT IGNORE INTO `system_menu` (`id`,`name`,`permission`,`type`,`sort`,`parent_id`,`path`,`icon`,`component`,`component_name`,`status`,`visible`,`keep_alive`,`always_show`,`creator`,`create_time`,`updater`,`update_time`,`deleted`)
-VALUES
-(12740,'商家管理','',2,2,209,'merchant','ep:shop','mall/product/merchant/index','ProductMerchant',0,b'1',b'1',b'1','1',NOW(),'1',NOW(),b'0'),
-(12741,'商家查询','product:merchant:query',3,1,12740,'','','','',0,b'1',b'1',b'1','1',NOW(),'1',NOW(),b'0'),
-(12743,'商家更新','product:merchant:update',3,2,12740,'','','','',0,b'1',b'1',b'1','1',NOW(),'1',NOW(),b'0'),
-(12744,'商家审核','product:merchant:review',3,3,12740,'','','','',0,b'1',b'1',b'1','1',NOW(),'1',NOW(),b'0'),
-(12745,'资质查询','product:merchant-qualification:query',3,4,12740,'','','','',0,b'1',b'1',b'1','1',NOW(),'1',NOW(),b'0');
+
+-- 保留已有迁移使用的固定菜单编号（含顺丰物流和商家账号管理）。
+ALTER TABLE `system_menu` AUTO_INCREMENT = 12753;
+
+START TRANSACTION;
+
+SET @merchant_product_menu_id = NULL;
+SELECT product.`id` INTO @merchant_product_menu_id
+FROM `system_menu` product
+JOIN `system_menu` mall ON mall.`id` = product.`parent_id`
+WHERE mall.`path` = '/mall' AND mall.`parent_id` = 0 AND mall.`deleted` = b'0'
+  AND product.`path` = 'product' AND product.`type` = 1 AND product.`deleted` = b'0'
+ORDER BY product.`id`
+LIMIT 1 FOR UPDATE;
+
+-- 由 MySQL 分配新菜单编号，已有菜单和按钮保留原编号。
+INSERT INTO `system_menu`
+    (`name`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `creator`, `updater`)
+SELECT '商家管理', 2, 2, @merchant_product_menu_id, 'merchant', 'ep:shop',
+       'mall/product/merchant/index', 'ProductMerchant', '1', '1'
+WHERE @merchant_product_menu_id IS NOT NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM `system_menu`
+      WHERE `type` = 2 AND `component` = 'mall/product/merchant/index' AND `deleted` = b'0'
+  );
+
+SET @merchant_admin_menu_id = (
+    SELECT `id` FROM `system_menu`
+    WHERE `type` = 2 AND `component` = 'mall/product/merchant/index' AND `deleted` = b'0'
+    ORDER BY (`parent_id` = @merchant_product_menu_id) DESC, `id`
+    LIMIT 1
+);
+
+UPDATE `system_menu`
+SET `parent_id` = @merchant_product_menu_id, `updater` = '1'
+WHERE `id` = @merchant_admin_menu_id AND @merchant_product_menu_id IS NOT NULL
+  AND `parent_id` <> @merchant_product_menu_id;
+
+UPDATE `system_menu`
+SET `parent_id` = @merchant_admin_menu_id, `updater` = '1'
+WHERE @merchant_product_menu_id IS NOT NULL AND @merchant_admin_menu_id IS NOT NULL
+  AND `type` = 3 AND `deleted` = b'0' AND `parent_id` <> @merchant_admin_menu_id
+  AND `permission` IN ('product:merchant:query', 'product:merchant:update',
+                       'product:merchant:review', 'product:merchant-qualification:query');
+
+INSERT INTO `system_menu` (`name`, `permission`, `type`, `sort`, `parent_id`, `icon`, `creator`, `updater`)
+SELECT button.`name`, button.`permission`, 3, button.`sort`, @merchant_admin_menu_id, '', '1', '1'
+FROM (
+    SELECT '商家查询' AS `name`, 'product:merchant:query' AS `permission`, 1 AS `sort`
+    UNION ALL SELECT '商家更新', 'product:merchant:update', 2
+    UNION ALL SELECT '商家审核', 'product:merchant:review', 3
+    UNION ALL SELECT '资质查询', 'product:merchant-qualification:query', 4
+) button
+WHERE @merchant_product_menu_id IS NOT NULL AND @merchant_admin_menu_id IS NOT NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM `system_menu` existing
+      WHERE existing.`type` = 3 AND existing.`deleted` = b'0' AND existing.`permission` = button.`permission`
+  );
+
+COMMIT;
 
 -- Merchant self-service applications and review history. Existing merchant rows remain unbound.
 ALTER TABLE `product_merchant`
@@ -7878,3 +7931,20 @@ WHERE m.`deleted` = b'0' AND m.`owner_account_id` IS NULL AND m.`status` IN (0, 
   AND NOT EXISTS (
       SELECT 1 FROM `product_merchant_review_record` r
       WHERE r.`application_id` = a.`id` AND r.`action` = 'LEGACY');
+
+CREATE TABLE IF NOT EXISTS `product_merchant_application_terms` (
+    `id` bigint NOT NULL AUTO_INCREMENT,
+    `tenant_id` bigint NOT NULL DEFAULT 0,
+    `revision` int NOT NULL,
+    `agreement_version` varchar(64) NOT NULL,
+    `agreement_url` varchar(2048) NOT NULL,
+    `privacy_policy_version` varchar(64) NOT NULL,
+    `privacy_policy_url` varchar(2048) NOT NULL,
+    `creator` varchar(64) DEFAULT '',
+    `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updater` varchar(64) DEFAULT '',
+    `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `deleted` bit NOT NULL DEFAULT b'0',
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_merchant_terms_tenant_revision` (`tenant_id`, `revision`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商家入驻协议发布记录';

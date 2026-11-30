@@ -388,3 +388,19 @@ CREATE TABLE IF NOT EXISTS `product_comment` (
     `tenant_id` bigint NOT NULL DEFAULT '0' COMMENT '租户编号',
     PRIMARY KEY (`id`)
 ) COMMENT = '商品评论';
+
+CREATE TABLE IF NOT EXISTS "product_merchant_application_terms" (
+    "id" bigint NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    "tenant_id" bigint NOT NULL DEFAULT 0,
+    "revision" int NOT NULL,
+    "agreement_version" varchar(64) NOT NULL,
+    "agreement_url" varchar(2048) NOT NULL,
+    "privacy_policy_version" varchar(64) NOT NULL,
+    "privacy_policy_url" varchar(2048) NOT NULL,
+    "creator" varchar(64) DEFAULT '',
+    "create_time" datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updater" varchar(64) DEFAULT '',
+    "update_time" datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "deleted" bit NOT NULL DEFAULT false,
+    UNIQUE ("tenant_id", "revision")
+);

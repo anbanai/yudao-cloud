@@ -350,16 +350,9 @@ DELETE FROM `system_menu` WHERE `permission` IN ('product:merchant-qualification
                                                  'product:merchant-qualification:update',
                                                  'product:merchant-qualification:delete',
                                                  'product:merchant-qualification:review');
-INSERT IGNORE INTO `system_menu` (`id`,`name`,`permission`,`type`,`sort`,`parent_id`,`path`,`icon`,`component`,`component_name`,`status`,`visible`,`keep_alive`,`always_show`,`creator`,`create_time`,`updater`,`update_time`,`deleted`)
-VALUES
-(12740,'商家管理','',2,2,209,'merchant','ep:shop','mall/product/merchant/index','ProductMerchant',0,b'1',b'1',b'1','1',NOW(),'1',NOW(),b'0'),
-(12741,'商家查询','product:merchant:query',3,1,12740,'','','','',0,b'1',b'1',b'1','1',NOW(),'1',NOW(),b'0'),
-(12743,'商家更新','product:merchant:update',3,2,12740,'','','','',0,b'1',b'1',b'1','1',NOW(),'1',NOW(),b'0'),
-(12744,'商家审核','product:merchant:review',3,3,12740,'','','','',0,b'1',b'1',b'1','1',NOW(),'1',NOW(),b'0'),
-(12745,'资质查询','product:merchant-qualification:query',3,4,12740,'','','','',0,b'1',b'1',b'1','1',NOW(),'1',NOW(),b'0');
 
 -- 系统管理：商家工作台账号管理菜单及权限按钮。
--- IDs 12749-12752 follow the merchant menu seed range above; path/permission checks keep reruns idempotent.
+-- 商家账号管理沿用 12749-12752，先于自增编号的商家管理菜单初始化。
 INSERT INTO `system_menu` (`id`,`name`,`permission`,`type`,`sort`,`parent_id`,`path`,`icon`,`component`,`component_name`,`status`,`visible`,`keep_alive`,`always_show`,`creator`,`create_time`,`updater`,`update_time`,`deleted`)
 SELECT 12749,'商家账号管理','',2,7,1,'merchant-user','ep:user','system/merchant-user/index','SystemMerchantUser',0,b'1',b'1',b'1','1',NOW(),'1',NOW(),b'0'
 FROM DUAL
@@ -388,6 +381,64 @@ WHERE NOT EXISTS (
     SELECT 1 FROM `system_menu`
     WHERE `id` = 12752 OR `permission` = 'system:merchant-user:update-password'
 );
+
+-- 商家管理菜单和权限按钮支持已有库重复执行。
+START TRANSACTION;
+
+SET @merchant_product_menu_id = NULL;
+SELECT product.`id` INTO @merchant_product_menu_id
+FROM `system_menu` product
+JOIN `system_menu` mall ON mall.`id` = product.`parent_id`
+WHERE mall.`path` = '/mall' AND mall.`parent_id` = 0 AND mall.`deleted` = b'0'
+  AND product.`path` = 'product' AND product.`type` = 1 AND product.`deleted` = b'0'
+ORDER BY product.`id`
+LIMIT 1 FOR UPDATE;
+
+-- 由 MySQL 分配新菜单编号，已有菜单和按钮保留原编号。
+INSERT INTO `system_menu`
+    (`name`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `creator`, `updater`)
+SELECT '商家管理', 2, 2, @merchant_product_menu_id, 'merchant', 'ep:shop',
+       'mall/product/merchant/index', 'ProductMerchant', '1', '1'
+WHERE @merchant_product_menu_id IS NOT NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM `system_menu`
+      WHERE `type` = 2 AND `component` = 'mall/product/merchant/index' AND `deleted` = b'0'
+  );
+
+SET @merchant_admin_menu_id = (
+    SELECT `id` FROM `system_menu`
+    WHERE `type` = 2 AND `component` = 'mall/product/merchant/index' AND `deleted` = b'0'
+    ORDER BY (`parent_id` = @merchant_product_menu_id) DESC, `id`
+    LIMIT 1
+);
+
+UPDATE `system_menu`
+SET `parent_id` = @merchant_product_menu_id, `updater` = '1'
+WHERE `id` = @merchant_admin_menu_id AND @merchant_product_menu_id IS NOT NULL
+  AND `parent_id` <> @merchant_product_menu_id;
+
+UPDATE `system_menu`
+SET `parent_id` = @merchant_admin_menu_id, `updater` = '1'
+WHERE @merchant_product_menu_id IS NOT NULL AND @merchant_admin_menu_id IS NOT NULL
+  AND `type` = 3 AND `deleted` = b'0' AND `parent_id` <> @merchant_admin_menu_id
+  AND `permission` IN ('product:merchant:query', 'product:merchant:update',
+                       'product:merchant:review', 'product:merchant-qualification:query');
+
+INSERT INTO `system_menu` (`name`, `permission`, `type`, `sort`, `parent_id`, `icon`, `creator`, `updater`)
+SELECT button.`name`, button.`permission`, 3, button.`sort`, @merchant_admin_menu_id, '', '1', '1'
+FROM (
+    SELECT '商家查询' AS `name`, 'product:merchant:query' AS `permission`, 1 AS `sort`
+    UNION ALL SELECT '商家更新', 'product:merchant:update', 2
+    UNION ALL SELECT '商家审核', 'product:merchant:review', 3
+    UNION ALL SELECT '资质查询', 'product:merchant-qualification:query', 4
+) button
+WHERE @merchant_product_menu_id IS NOT NULL AND @merchant_admin_menu_id IS NOT NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM `system_menu` existing
+      WHERE existing.`type` = 3 AND existing.`deleted` = b'0' AND existing.`permission` = button.`permission`
+  );
+
+COMMIT;
 
 -- Merchant self-service applications and review history. Existing merchant rows remain unbound.
 ALTER TABLE `product_merchant`

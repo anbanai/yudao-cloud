@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.product.controller.admin.merchant.vo.ProductMerch
 import cn.iocoder.yudao.module.product.controller.admin.merchant.vo.ProductMerchantApplicationQualificationReqVO;
 import cn.iocoder.yudao.module.product.controller.admin.merchant.vo.ProductMerchantApplicationQualificationRespVO;
 import cn.iocoder.yudao.module.product.controller.admin.merchant.vo.ProductMerchantApplicationSubmitReqVO;
+import cn.iocoder.yudao.module.product.controller.admin.merchant.vo.ProductMerchantApplicationTermsRespVO;
 import cn.iocoder.yudao.module.product.controller.admin.merchant.vo.ProductMerchantReviewRecordRespVO;
 import cn.iocoder.yudao.module.product.dal.dataobject.merchant.ProductMerchantApplicationDO;
 import cn.iocoder.yudao.module.product.dal.dataobject.merchant.ProductMerchantApplicationQualificationDO;
@@ -26,7 +27,6 @@ import cn.iocoder.yudao.module.product.dal.mysql.merchant.ProductMerchantReviewR
 import cn.iocoder.yudao.module.product.enums.merchant.ProductMerchantApplicationStatusEnum;
 import cn.iocoder.yudao.module.product.enums.merchant.ProductMerchantQualificationStatusEnum;
 import cn.iocoder.yudao.module.product.enums.merchant.ProductMerchantStatusEnum;
-import cn.iocoder.yudao.module.product.framework.merchant.config.ProductMerchantApplicationProperties;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import cn.iocoder.yudao.module.system.api.merchant.SystemMerchantUserApi;
 import jakarta.annotation.Resource;
@@ -35,6 +35,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -87,7 +88,7 @@ public class ProductMerchantApplicationServiceImpl implements ProductMerchantApp
     @Resource
     private ProductMerchantService merchantService;
     @Resource
-    private ProductMerchantApplicationProperties applicationProperties;
+    private ProductMerchantApplicationTermsService termsService;
     @Autowired(required = false)
     private ObjectProvider<SystemMerchantUserApi> merchantUserApiProvider;
     @Autowired(required = false)
@@ -207,12 +208,8 @@ public class ProductMerchantApplicationServiceImpl implements ProductMerchantApp
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(isolation = Isolation.REPEATABLE_READ, rollbackFor = Exception.class)
     public void submit(Long ownerAccountId, ProductMerchantApplicationSubmitReqVO reqVO, String consentIp) {
-        if (reqVO == null || !Boolean.TRUE.equals(reqVO.getAccepted())
-                || !applicationProperties.matches(reqVO.getAgreementVersion(), reqVO.getPrivacyPolicyVersion())) {
-            throw exception(MERCHANT_APPLICATION_TERMS_INVALID);
-        }
         // Lock in merchant -> application order. Review operations use the same order to prevent
         // a concurrent submit from overwriting an already reviewed state (or deadlocking).
         ProductMerchantDO merchant = merchantMapper.selectByOwnerAccountIdForUpdate(ownerAccountId);
@@ -232,6 +229,15 @@ public class ProductMerchantApplicationServiceImpl implements ProductMerchantApp
         validateApplicationInfo(application);
         validateMerchantNameUnique(merchant.getId(), application.getMerchantName());
         snapshotQualifications(application, businessTypes);
+
+        // InnoDB locks the upper end of this tenant's revision range through commit.
+        ProductMerchantApplicationTermsRespVO terms = termsService.getCurrentForSubmission();
+        boolean hasTerms = Boolean.TRUE.equals(terms.getAvailable());
+        if (hasTerms && (reqVO == null || !Boolean.TRUE.equals(reqVO.getAccepted())
+                || !terms.getAgreementVersion().equals(reqVO.getAgreementVersion())
+                || !terms.getPrivacyPolicyVersion().equals(reqVO.getPrivacyPolicyVersion()))) {
+            throw exception(MERCHANT_APPLICATION_TERMS_INVALID);
+        }
 
         if (TYPE_CHANGE.equals(application.getType())) {
             if (!ProductMerchantStatusEnum.APPROVED.getStatus().equals(merchant.getStatus())
@@ -264,10 +270,15 @@ public class ProductMerchantApplicationServiceImpl implements ProductMerchantApp
         Integer statusFrom = merchant.getStatus();
         Integer statusTo = TYPE_CHANGE.equals(application.getType())
                 ? ProductMerchantStatusEnum.CHANGE_PENDING.getStatus() : ProductMerchantStatusEnum.PENDING.getStatus();
-        applicationMapper.updateById(new ProductMerchantApplicationDO().setId(application.getId())
-                .setStatus(ProductMerchantApplicationStatusEnum.PENDING.getStatus()).setSubmittedTime(now)
-                .setAgreementVersion(reqVO.getAgreementVersion()).setPrivacyPolicyVersion(reqVO.getPrivacyPolicyVersion())
-                .setConsentAccepted(true).setConsentTime(now).setConsentIp(consentIp));
+        ProductMerchantApplicationDO submitted = new ProductMerchantApplicationDO()
+                .setStatus(ProductMerchantApplicationStatusEnum.PENDING.getStatus())
+                .setSubmittedTime(now).setConsentAccepted(hasTerms);
+        applicationMapper.update(submitted, new LambdaUpdateWrapper<ProductMerchantApplicationDO>()
+                .eq(ProductMerchantApplicationDO::getId, application.getId())
+                .set(ProductMerchantApplicationDO::getAgreementVersion, hasTerms ? terms.getAgreementVersion() : null)
+                .set(ProductMerchantApplicationDO::getPrivacyPolicyVersion, hasTerms ? terms.getPrivacyPolicyVersion() : null)
+                .set(ProductMerchantApplicationDO::getConsentTime, hasTerms ? now : null)
+                .set(ProductMerchantApplicationDO::getConsentIp, hasTerms ? consentIp : null));
         reviewRecordMapper.insert(createReviewRecord(application, ownerAccountId, UserTypeEnum.MERCHANT.getValue(),
                 statusFrom, statusTo, null, "SUBMIT", null, now));
     }
