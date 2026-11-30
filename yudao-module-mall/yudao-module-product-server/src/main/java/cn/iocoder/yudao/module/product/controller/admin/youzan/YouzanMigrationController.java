@@ -2,7 +2,6 @@ package cn.iocoder.yudao.module.product.controller.admin.youzan;
 
 import cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
-import cn.iocoder.yudao.module.product.service.youzan.YouzanCatalogService;
 import cn.iocoder.yudao.module.product.service.youzan.YouzanMigrationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -27,7 +26,7 @@ public class YouzanMigrationController {
     @PreAuthorize("@ss.hasPermission('product:youzan:import') and @ss.hasPermission('product:spu:create')")
     @ApiAccessLog(requestEnable = false, responseEnable = false)
     public CommonResult<YouzanMigrationService.Progress> start(@RequestParam UUID batchId,
-            @RequestBody YouzanCatalogService.Options options) throws Exception {
+            @RequestBody YouzanMigrationService.Options options) throws Exception {
         return success(migration.start(batchId, options));
     }
 

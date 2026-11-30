@@ -52,7 +52,7 @@ class YouzanBatchTest {
         db.update("INSERT INTO trade_delivery_express_template VALUES(10,1,1,0),(11,5,1,0),(12,1,1,1),(13,1,9,0)");
         db.execute("CREATE TABLE product_yz_import_batch(batch_id VARCHAR PRIMARY KEY,tenant_id BIGINT, merchant_id BIGINT,operator_id BIGINT,confirmed BOOLEAN DEFAULT FALSE,all_products_published BOOLEAN DEFAULT FALSE,expires_at TIMESTAMP,confirmed_at TIMESTAMP,row_count INT,draft_count INT,payload BLOB)");
         db.execute("CREATE TABLE product_yz_migration_job(batch_id VARCHAR PRIMARY KEY,tenant_id BIGINT,operator_id BIGINT,merchant_id BIGINT,options_json VARCHAR)");
-        db.execute("CREATE TABLE product_yz_migration_task(batch_id VARCHAR,product_key VARCHAR,name VARCHAR,ordinal_no INT,state VARCHAR,image_count INT DEFAULT 0,issues VARCHAR,manually_edited BOOLEAN DEFAULT FALSE,attempt VARCHAR,lease_until TIMESTAMP,PRIMARY KEY(batch_id,product_key))");
+        db.execute("CREATE TABLE product_yz_migration_task(batch_id VARCHAR,product_key VARCHAR,name VARCHAR,ordinal_no INT,state VARCHAR,image_count INT DEFAULT 0,issues VARCHAR,merchant_id BIGINT,brand_id BIGINT,manually_edited BOOLEAN DEFAULT FALSE,attempt VARCHAR,lease_until TIMESTAMP,PRIMARY KEY(batch_id,product_key))");
         db.execute("CREATE TABLE product_yz_migration_catalog_lock(tenant_id BIGINT PRIMARY KEY)");
         db.execute("CREATE TABLE product_yz_import_item(tenant_id BIGINT,batch_id VARCHAR,product_key VARCHAR,payload BLOB NOT NULL,merchant_id BIGINT,spu_id BIGINT,PRIMARY KEY(tenant_id,batch_id,product_key))");
         db.execute("CREATE TABLE product_yz_import_draft(tenant_id BIGINT,merchant_id BIGINT,product_key VARCHAR,sku_key VARCHAR,name VARCHAR,specification VARCHAR,source_price INT,source_stock INT,mapping_hints VARCHAR,mall_sku_id BIGINT,batch_id VARCHAR,PRIMARY KEY(tenant_id,merchant_id,product_key,sku_key))");
@@ -326,8 +326,12 @@ class YouzanBatchTest {
         return spus;
     }
 
-    private final YouzanCatalogService.Options migrationOptions = new YouzanCatalogService.Options(
-            2L, 4L, List.of(2), null, Map.of(), Map.of());
+    private final YouzanMigrationService.Options migrationOptions = new YouzanMigrationService.Options(
+            Map.of("000", new YouzanMigrationService.ProductOptions(2L, 4L),
+                    "Second", new YouzanMigrationService.ProductOptions(3L, 5L)),
+            Map.of("2", new YouzanMigrationService.MerchantOptions(List.of(2), null),
+                    "3", new YouzanMigrationService.MerchantOptions(List.of(2), null)),
+            Map.of(), null, null, List.of(), null, Map.of());
     private final YouzanMediaService media = mock(YouzanMediaService.class);
     private final YouzanCatalogService catalog = mock(YouzanCatalogService.class);
     private final cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService permission =
@@ -342,6 +346,7 @@ class YouzanBatchTest {
         var categories = mock(cn.iocoder.yudao.module.product.service.category.ProductCategoryService.class);
         var brands = mock(cn.iocoder.yudao.module.product.service.brand.ProductBrandService.class);
         when(brands.getBrand(4L)).thenReturn(new cn.iocoder.yudao.module.product.dal.dataobject.brand.ProductBrandDO().setMerchantId(2L));
+        when(brands.getBrand(5L)).thenReturn(new cn.iocoder.yudao.module.product.dal.dataobject.brand.ProductBrandDO().setMerchantId(3L));
         when(permission.hasPermission(anyString())).thenReturn(true);
         var json = new ObjectMapper();
         migration = new YouzanMigrationService(db, json, service, catalog, categories, brands);
@@ -387,6 +392,10 @@ class YouzanBatchTest {
         assertEquals(List.of("DONE", "DONE"), complete.stream().map(YouzanMigrationService.Task::status).toList());
         assertEquals(2, complete.stream().map(YouzanMigrationService.Task::spuId).distinct().count());
         assertEquals(1, complete.get(0).imageCount());
+        assertEquals("2", complete.get(0).merchantId());
+        assertEquals(4L, complete.get(0).brandId());
+        assertEquals("3", complete.get(1).merchantId());
+        assertEquals(5L, complete.get(1).brandId());
         UUID second = newMigrationBatch();
         migration.start(second, migrationOptions);
         worker.tick();
@@ -396,6 +405,23 @@ class YouzanBatchTest {
         verify(media, times(3)).fetch(anyString(), anyString(), anySet());
         verify(spus, times(2)).createUnlistedSpu(any());
         verify(spus, never()).createSpu(any());
+    }
+
+    @Test void migrationRequiresEveryProductMerchantBrandAndMerchantDeliveryConfiguration() throws Exception {
+        installMigration();
+        UUID batch = newMigrationBatch();
+        var wrongBrand = new YouzanMigrationService.Options(
+                Map.of("000", new YouzanMigrationService.ProductOptions(2L, 4L),
+                        "Second", new YouzanMigrationService.ProductOptions(3L, 4L)),
+                migrationOptions.merchants(), Map.of(), null, null, List.of(), null, Map.of());
+        assertThrows(ServiceException.class, () -> migration.start(batch, wrongBrand));
+
+        var missingDelivery = new YouzanMigrationService.Options(
+                migrationOptions.products(), Map.of("2", migrationOptions.merchants().get("2")),
+                Map.of(), null, null, List.of(), null, Map.of());
+        assertThrows(ServiceException.class, () -> migration.start(batch, missingDelivery));
+        assertFalse(migration.progress(batch).started());
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM product_yz_migration_task", Integer.class));
     }
 
     @Test void migrationProtectsManualDraftAndRechecksTenantAndMerchantGrant() throws Exception {
@@ -420,7 +446,7 @@ class YouzanBatchTest {
         assertEquals(images.description(), retained.getDescription());
         verify(catalog, never()).prepare(anyList(), any(), any());
         assertEquals("DRAFT", migration.progress(batch).items().get(0).status());
-        db.update("DELETE FROM product_yz_import_grant WHERE tenant_id=1 AND merchant_id=2 AND operator_id=7");
+        db.update("DELETE FROM product_yz_import_grant WHERE tenant_id=1 AND merchant_id IN (2,3) AND operator_id=7");
         worker.tick();
         assertTrue(migration.progress(batch).items().stream().allMatch(t -> "DRAFT".equals(t.status())));
         assertThrows(AccessDeniedException.class, () -> migration.retry(batch, "Second"));

@@ -286,15 +286,25 @@ public class YouzanImportService {
     public String publish(UUID batchId, String product, long merchant, ProductSpuSaveReqVO form, Map<String, String> mapping) throws Exception {
         DraftSource source = draftSource(batchId, product, true);
         Scope target = scope(merchant, true);
-        var selected = db.queryForList("SELECT merchant_id FROM product_yz_migration_job WHERE batch_id=?",
-                Long.class, batchId.toString());
-        if (!selected.isEmpty() && selected.get(0) != merchant) throw invalid("请使用批次已选择的商家");
+        var selected = db.queryForList("SELECT merchant_id, brand_id FROM product_yz_migration_task WHERE batch_id=? AND product_key=?",
+                batchId.toString(), product);
+        Long assignedMerchant = selected.isEmpty() ? null : (Long) selected.get(0).get("merchant_id");
+        Long assignedBrand = selected.isEmpty() ? null : (Long) selected.get(0).get("brand_id");
+        if (assignedMerchant == null) {
+            var legacy = db.queryForList("SELECT merchant_id FROM product_yz_migration_job WHERE batch_id=?",
+                    Long.class, batchId.toString());
+            assignedMerchant = legacy.isEmpty() ? null : legacy.get(0);
+        }
+        if (assignedMerchant != null && assignedMerchant != merchant) {
+            throw invalid("请使用该商品已选择的商家");
+        }
         ItemDraft item = readItem(source);
         if (item.spuId() != null) {
             if (!item.merchantId().equals(String.valueOf(merchant))) throw invalid("该商品已在其他商家建档");
             return item.spuId();
         }
         if (form.getMerchantId() != null && form.getMerchantId() != merchant) throw invalid("商品与目标商家不匹配");
+        if (assignedBrand != null) form.setBrandId(assignedBrand);
         Long existing = boundProduct(target, source);
         if (existing != null) {
             recordCompletion(source, form, mapping, merchant, existing, 0);

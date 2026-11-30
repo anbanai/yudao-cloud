@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.product.service.category.ProductCategoryService;
 import cn.iocoder.yudao.module.product.service.group.ProductGroupService;
 import cn.iocoder.yudao.module.product.service.property.ProductPropertyService;
 import cn.iocoder.yudao.module.product.service.property.ProductPropertyValueService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -31,20 +32,42 @@ class YouzanCatalogServiceTest {
     private final YouzanMediaService.Assets media = new YouzanMediaService.Assets(
             List.of("cover", "second"), Map.of("001", "red"), "<p>source</p>", 3, List.of());
 
+    @Test
+    void readsLegacySingleMerchantMigrationOptions() throws Exception {
+        var mapper = new ObjectMapper();
+        var options = mapper.readValue("""
+                {"merchantId":"8","brandId":9,"deliveryTypes":[1,2],"deliveryTemplateId":77,
+                 "categoryOverrides":{"茶类":3},"categoryPictures":{"茶类":"/category.png"}}
+                """, YouzanMigrationService.Options.class);
+
+        var productOptions = options.forProduct("legacy-product");
+
+        assertEquals(8L, productOptions.merchantId());
+        assertEquals(9L, productOptions.brandId());
+        assertEquals(List.of(1, 2), productOptions.deliveryTypes());
+        assertEquals(77L, productOptions.deliveryTemplateId());
+        assertEquals(Map.of("茶类", 3L), productOptions.categoryOverrides());
+        assertEquals(Map.of("茶类", "/category.png"), productOptions.categoryPictures());
+    }
+
     private ImportPlan.Item item(String id, String spec, Map<String, String> hints) {
         return new ImportPlan.Item(new ImportPlan.Key("p", id), "茶", spec, 1200, 3, hints);
     }
 
     @Test
     void previewDeduplicatesPathsAndRequiresSelectionForAmbiguousOrDisabledNames() {
-        when(categories.getCategoryList(any())).thenReturn(List.of(category(2, "绿茶", 0), category(3, "绿茶", 1),
-                category(4, "红茶", 1), category(5, "普洱", 0)));
+        when(categories.getCategoryList(any())).thenReturn(List.of(
+                category(1, "茶", 0).setParentId(0L),
+                category(2, "绿茶", 0).setParentId(1L),
+                category(3, "绿茶", 0).setParentId(1L),
+                category(4, "红茶", 0).setParentId(0L),
+                category(5, "普洱", 0).setParentId(0L)));
         var a = item("1", "", Map.of("一级类目", "茶", "三级类目", " 绿茶 "));
         var result = service.preview(List.of(a, a, item("2", "", Map.of("五级类目", "红茶")),
                 item("3", "", Map.of()), item("4", "", Map.of("四级类目", "普洱"))));
         assertEquals(List.of(new YouzanCatalogService.PathChoice("茶 > 绿茶", "绿茶", "CHOOSE", List.of(2L, 3L)),
-                new YouzanCatalogService.PathChoice("红茶", "红茶", "CHOOSE", List.of(4L)),
-                new YouzanCatalogService.PathChoice("待分类", "待分类", "CREATE", List.of()),
+                new YouzanCatalogService.PathChoice("红茶", "红茶", "MATCH", List.of(4L)),
+                new YouzanCatalogService.PathChoice("待分类", "待分类", "CHOOSE", List.of()),
                 new YouzanCatalogService.PathChoice("普洱", "普洱", "MATCH", List.of(5L))), result);
     }
 
@@ -87,16 +110,18 @@ class YouzanCatalogServiceTest {
     }
 
     @Test
-    void createsRootCategoryUsingOperatorImageForAnUncategorizedSingleSku() {
-        when(categories.getCategoryList(any())).thenReturn(List.of(category(3, "待分类", 0).setParentId(12L)));
-        when(categories.createCategory(argThat(c -> c.getName().equals("待分类") && c.getParentId() == 0
-                && c.getStatus() == 0 && c.getPicUrl().equals("manual")))).thenReturn(42L);
-        var selected = new YouzanCatalogService.Options(8, 9, List.of(2), null, Map.of(), Map.of("待分类", "manual"));
-        var result = service.prepare(List.of(item("000", "", Map.of())), selected, media);
-        assertEquals(List.of(), result.issues());
-        assertEquals(false, result.form().getSpecType());
-        assertEquals(42L, result.form().getCategoryId());
-        assertEquals(Map.of("", "000"), result.sourceByProperties());
+    void requiresSelectingAnExistingCategoryForAnUnmatchedSourcePath() {
+        when(categories.getCategoryList(any())).thenReturn(List.of(category(3, "其他", 0).setParentId(0L)));
+        var source = List.of(item("000", "", Map.of()));
+        var result = service.prepare(source, options, media);
+        assertNull(result.form().getCategoryId());
+        assertTrue(String.join(" ", result.issues()).contains("选择已有分类"));
+        verify(categories, never()).createCategory(any());
+
+        when(categories.getCategory(3L)).thenReturn(category(3, "其他", 0).setParentId(0L));
+        var selected = new YouzanCatalogService.Options(8, 9, List.of(2), null, Map.of("待分类", 3L), Map.of());
+        assertEquals(3L, service.prepare(source, selected, media).form().getCategoryId());
+        verify(categories, never()).createCategory(any());
     }
 
     @Test
@@ -136,25 +161,39 @@ class YouzanCatalogServiceTest {
     }
 
     @Test
-    void usesCoverWhenCreatingCategoryAndNeverCreatesAnAmbiguousName() {
-        when(categories.createCategory(argThat(c -> c.getPicUrl().equals("cover") && c.getName().equals("茶类")))).thenReturn(45L);
+    void matchesTheCompleteEnabledCategoryPathAndNeverCreatesCategories() {
+        when(categories.getCategoryList(any())).thenReturn(List.of(
+                category(2, "食品", 0).setParentId(0L),
+                category(3, "茶类", 0).setParentId(2L),
+                category(4, "其他", 0).setParentId(0L)));
         var source = List.of(item("00", "", Map.of("一级类目", "茶类")));
-        assertEquals(45L, service.prepare(source, options, media).form().getCategoryId());
-        when(categories.getCategoryList(any())).thenReturn(List.of(category(2, "茶类", 1)));
+        var unmatched = service.prepare(source, options, media);
+        assertNull(unmatched.form().getCategoryId());
+        assertTrue(String.join(" ", unmatched.issues()).contains("选择已有分类"));
+        assertEquals("MATCH", service.preview(List.of(item("01", "", Map.of("一级类目", "食品", "二级类目", "茶类")))).get(0).action());
+        when(categories.getCategoryList(any())).thenReturn(List.of(
+                category(2, "食品", 0).setParentId(0L),
+                category(3, "茶类", 0).setParentId(2L),
+                category(5, "茶类", 1).setParentId(2L)));
+        var ambiguous = service.preview(List.of(item("02", "", Map.of("一级类目", "食品", "二级类目", "茶类")))).get(0);
+        assertEquals("CHOOSE", ambiguous.action());
+        assertEquals(List.of(3L), ambiguous.candidates());
+        when(categories.getCategoryList(any())).thenReturn(List.of(category(2, "茶类", 1).setParentId(0L)));
         var blocked = service.prepare(source, options, media);
         assertNull(blocked.form().getCategoryId());
         assertFalse(blocked.issues().isEmpty());
-        verify(categories, times(1)).createCategory(any());
+        verify(categories, never()).createCategory(any());
     }
 
     @Test
-    void invalidCategoryImageKeepsUsableProductAndSkuFieldsInTheDraft() {
+    void unmatchedCategoryKeepsUsableProductAndSkuFieldsInTheDraft() {
         when(categories.createCategory(any())).thenThrow(new ServiceException(SPU_IMAGE_INVALID));
         var draft = service.prepare(List.of(item("000", "", Map.of())), options, media);
         assertNull(draft.form().getCategoryId());
-        assertTrue(String.join(" ", draft.issues()).contains("分类图片"));
+        assertTrue(String.join(" ", draft.issues()).contains("选择已有分类"));
         assertEquals("cover", draft.form().getPicUrl());
         assertEquals(Map.of("", "000"), draft.sourceByProperties());
+        verify(categories, never()).createCategory(any());
     }
 
     @Test

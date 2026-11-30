@@ -36,7 +36,8 @@ public class YouzanMigrationWorker {
     private final Validator validator;
     private final SecurityFrameworkService permissions;
 
-    record Claim(UUID batch, String product, long tenant, long operator, YouzanCatalogService.Options options, String attempt) {}
+    record Claim(UUID batch, String product, long tenant, long operator, long merchantId, long brandId,
+                 YouzanMigrationService.Options options, String attempt) {}
     private static final String READY = "(state='QUEUED' OR (state='RUNNING' AND lease_until<CURRENT_TIMESTAMP))";
 
     @Scheduled(fixedDelayString = "${yudao.product.youzan.migration-delay-ms:1000}", scheduler = "youzanMigrationScheduler")
@@ -57,11 +58,16 @@ public class YouzanMigrationWorker {
 
     private Claim claim() {
         var candidates = db.query("""
-                SELECT t.batch_id,t.product_key,j.tenant_id,j.operator_id,j.options_json
+                SELECT t.batch_id,t.product_key,j.tenant_id,j.operator_id,j.options_json,t.merchant_id,t.brand_id
                 FROM product_yz_migration_task t JOIN product_yz_migration_job j ON j.batch_id=t.batch_id
                 WHERE """ + " " + READY + " ORDER BY t.batch_id,t.ordinal_no LIMIT 1",
-                (rs, n) -> new Claim(UUID.fromString(rs.getString(1)), rs.getString(2), rs.getLong(3), rs.getLong(4),
-                        readOptions(rs.getString(5)), UUID.randomUUID().toString()));
+                (rs, n) -> {
+                    var options = readOptions(rs.getString(5));
+                    long merchant = rs.getObject(6) == null ? options.merchantId() : rs.getLong(6);
+                    long brand = rs.getObject(7) == null ? options.brandId() : rs.getLong(7);
+                    return new Claim(UUID.fromString(rs.getString(1)), rs.getString(2), rs.getLong(3), rs.getLong(4),
+                            merchant, brand, options, UUID.randomUUID().toString());
+                });
         if (candidates.isEmpty()) return null;
         var c = candidates.get(0);
         int claimed = db.update("""
@@ -71,8 +77,8 @@ public class YouzanMigrationWorker {
         return claimed == 1 ? c : null;
     }
 
-    private YouzanCatalogService.Options readOptions(String data) {
-        try { return json.readValue(data, YouzanCatalogService.Options.class); }
+    private YouzanMigrationService.Options readOptions(String data) {
+        try { return json.readValue(data, YouzanMigrationService.Options.class); }
         catch (java.io.IOException ex) { throw new IllegalStateException("迁移配置格式错误", ex); }
     }
 
@@ -80,7 +86,7 @@ public class YouzanMigrationWorker {
         try {
             checkPermissions();
             var work = transaction(() -> {
-                if (!owns(c) || batches.reuseMigrationProduct(c.batch, c.product, c.options.merchantId()) != null) return null;
+                if (!owns(c) || batches.reuseMigrationProduct(c.batch, c.product, c.merchantId) != null) return null;
                 return batches.migrationItems(c.batch, c.product);
             });
             if (work == null) return;
@@ -95,7 +101,7 @@ public class YouzanMigrationWorker {
                 if (!owns(c)) return null;
                 checkPermissions();
                 var saved = batches.draft(c.batch, c.product);
-                batches.publish(c.batch, c.product, c.options.merchantId(), saved.form(), saved.sourceByProperties());
+                batches.publish(c.batch, c.product, c.merchantId, saved.form(), saved.sourceByProperties());
                 return null;
             });
         } catch (Exception ex) {
@@ -111,7 +117,8 @@ public class YouzanMigrationWorker {
     private boolean prepare(Claim c, List<ImportPlan.Item> items, YouzanMediaService.Assets assets) throws Exception {
         if (!owns(c)) return false;
         checkPermissions();
-        batches.checkMerchant(c.options.merchantId(), true);
+        batches.checkMerchant(c.merchantId, true);
+        YouzanCatalogService.Options productOptions = c.options.forProduct(c.product);
         var edited = db.queryForObject("SELECT manually_edited FROM product_yz_migration_task WHERE batch_id=? AND product_key=?",
                 Boolean.class, c.batch.toString(), c.product);
         db.queryForObject("SELECT tenant_id FROM product_yz_migration_catalog_lock WHERE tenant_id=? FOR UPDATE", Long.class, c.tenant);
@@ -135,17 +142,18 @@ public class YouzanMigrationWorker {
                     if (sourceSku != null) sku.setPicUrl(assets.skuImages().getOrDefault(sourceSku, form.getPicUrl()));
                 }
             }
-            if (form.getCategoryId() == null) form.setCategoryId(catalog.resolveCategory(items, c.options, form.getPicUrl(), issues));
-            if (form.getBrandId() == null) form.setBrandId(c.options.brandId());
+            if (form.getCategoryId() == null) form.setCategoryId(catalog.resolveCategory(items, productOptions, form.getPicUrl(), issues));
+            if (form.getBrandId() == null) form.setBrandId(c.brandId);
             // Creator-confirmed draft values take precedence. The user can submit the edited draft after review.
             issues.add("已保留手动修改并补充缺失资料，请核对草稿后建为下架商品");
         } else {
-            var prepared = catalog.prepare(items, c.options, assets);
+            var prepared = catalog.prepare(items, productOptions, assets);
             form = prepared.form();
             mapping = prepared.sourceByProperties();
             issues.addAll(prepared.issues());
         }
-        form.setMerchantId(c.options.merchantId());
+        form.setMerchantId(c.merchantId);
+        form.setBrandId(c.brandId);
         validator.validate(form).forEach(v -> issues.add(v.getMessage()));
         batches.storeMigrationDraft(c.batch, c.product, form, mapping);
         boolean ready = issues.isEmpty();

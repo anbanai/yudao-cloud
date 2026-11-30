@@ -1,9 +1,7 @@
 package cn.iocoder.yudao.module.product.service.youzan;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
-import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.product.controller.admin.category.vo.ProductCategoryListReqVO;
-import cn.iocoder.yudao.module.product.controller.admin.category.vo.ProductCategorySaveReqVO;
 import cn.iocoder.yudao.module.product.controller.admin.group.vo.ProductGroupSaveReqVO;
 import cn.iocoder.yudao.module.product.controller.admin.property.vo.property.ProductPropertySaveReqVO;
 import cn.iocoder.yudao.module.product.controller.admin.property.vo.value.ProductPropertyValueSaveReqVO;
@@ -20,6 +18,8 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -27,8 +27,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-
-import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.SPU_IMAGE_INVALID;
 
 @Service
 public class YouzanCatalogService {
@@ -63,28 +61,41 @@ public class YouzanCatalogService {
     public record Prepared(ProductSpuSaveReqVO form, Map<String, String> sourceByProperties, List<String> issues) {}
 
     public List<PathChoice> preview(List<ImportPlan.Item> items) {
-        Map<String, List<ProductCategoryDO>> byName = categories.getCategoryList(new ProductCategoryListReqVO())
-                .stream().collect(Collectors.groupingBy(ProductCategoryDO::getName));
+        List<ProductCategoryDO> existing = categories.getCategoryList(new ProductCategoryListReqVO());
+        Map<Long, ProductCategoryDO> byId = existing.stream().collect(Collectors.toMap(ProductCategoryDO::getId, c -> c));
         Map<String, PathChoice> paths = new LinkedHashMap<>();
         for (var item : items) {
             List<String> levels = CATEGORY_COLUMNS.stream().map(column -> hint(item, column)).filter(s -> !s.isEmpty()).toList();
             String name = levels.isEmpty() ? "待分类" : levels.get(levels.size() - 1);
             String path = levels.isEmpty() ? name : String.join(" > ", levels);
             paths.computeIfAbsent(path, key -> {
-                List<ProductCategoryDO> matches = byName.getOrDefault(name, List.of());
-                if (levels.isEmpty()) {
-                    matches = matches.stream().filter(c -> ProductCategoryDO.PARENT_ID_NULL.equals(c.getParentId())).toList();
-                }
+                List<ProductCategoryDO> allMatches = existing.stream()
+                        .filter(c -> categoryPath(c, byId).equals(path))
+                        .toList();
+                List<ProductCategoryDO> matches = allMatches.stream()
+                        .filter(c -> ENABLED.equals(c.getStatus()))
+                        .toList();
                 String action = "CHOOSE";
-                if (matches.isEmpty()) {
-                    action = "CREATE";
-                } else if (matches.size() == 1 && ENABLED.equals(matches.get(0).getStatus())) {
+                if (allMatches.size() == 1 && matches.size() == 1) {
                     action = "MATCH";
                 }
                 return new PathChoice(path, name, action, matches.stream().map(ProductCategoryDO::getId).sorted().toList());
             });
         }
         return List.copyOf(paths.values());
+    }
+
+    private String categoryPath(ProductCategoryDO category, Map<Long, ProductCategoryDO> byId) {
+        List<String> levels = new ArrayList<>();
+        Set<Long> visited = new HashSet<>();
+        ProductCategoryDO current = category;
+        while (current != null && visited.add(current.getId())) {
+            levels.add(current.getName());
+            Long parentId = current.getParentId();
+            current = parentId == null || ProductCategoryDO.PARENT_ID_NULL.equals(parentId) ? null : byId.get(parentId);
+        }
+        Collections.reverse(levels);
+        return String.join(" > ", levels);
     }
 
     private static String hint(ImportPlan.Item item, String column) {
@@ -148,32 +159,8 @@ public class YouzanCatalogService {
         if (choice.action().equals("MATCH")) {
             return choice.candidates().get(0);
         }
-        if (choice.action().equals("CHOOSE")) {
-            issues.add("同名分类重复或已停用，请手动选择：" + choice.path());
-            return null;
-        }
-        String picture = options.categoryPictures().get(choice.path());
-        if (picture == null || picture.isBlank()) {
-            picture = cover;
-        }
-        if (picture == null || picture.isBlank()) {
-            issues.add("新建分类需要分类图片：" + choice.path());
-            return null;
-        }
-        if (choice.name().length() > 255) {
-            issues.add("分类名称超过 255 个字符：" + choice.path());
-            return null;
-        }
-        try {
-            return categories.createCategory(new ProductCategorySaveReqVO().setParentId(ProductCategoryDO.PARENT_ID_NULL)
-                    .setName(choice.name()).setPicUrl(picture).setSort(0).setStatus(ENABLED));
-        } catch (ServiceException ex) {
-            if (!SPU_IMAGE_INVALID.getCode().equals(ex.getCode())) {
-                throw ex;
-            }
-            issues.add("分类图片无效，请重新选择：" + choice.path());
-            return null;
-        }
+        issues.add("来源分类无唯一匹配，请选择已有分类：" + choice.path());
+        return null;
     }
 
     public Prepared prepare(List<ImportPlan.Item> items, Options options, YouzanMediaService.Assets assets) {
