@@ -1,8 +1,11 @@
 package cn.iocoder.yudao.module.product.service.merchant;
 
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.product.controller.admin.merchant.vo.ProductMerchantApplicationDraftReqVO;
 import cn.iocoder.yudao.module.product.controller.admin.merchant.vo.ProductMerchantApplicationSubmitReqVO;
+import cn.iocoder.yudao.module.product.controller.admin.merchant.vo.ProductMerchantApplicationTermsRespVO;
+import cn.iocoder.yudao.module.product.controller.admin.merchant.vo.ProductMerchantApplicationTermsSaveReqVO;
 import cn.iocoder.yudao.module.product.dal.dataobject.merchant.ProductMerchantApplicationDO;
 import cn.iocoder.yudao.module.product.dal.dataobject.merchant.ProductMerchantApplicationQualificationDO;
 import cn.iocoder.yudao.module.product.dal.dataobject.merchant.ProductMerchantBusinessTypeDO;
@@ -27,8 +30,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.cloud.autoconfigure.RefreshAutoConfiguration;
 import org.springframework.context.annotation.Import;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.TestPropertySource;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.time.LocalDate;
 
@@ -36,6 +41,7 @@ import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.MERCHANT_
 import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.MERCHANT_APPLICATION_REJECT_REASON_REQUIRED;
 import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.MERCHANT_APPLICATION_STATUS_ERROR;
 import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.MERCHANT_APPLICATION_TERMS_INVALID;
+import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.MERCHANT_TERMS_VERSION_REUSED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -45,7 +51,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @Import({ProductMerchantApplicationServiceImpl.class, ProductMerchantServiceImpl.class,
-        ProductMerchantApplicationConfig.class, ProductMerchantBusinessTypeServiceImpl.class, RefreshAutoConfiguration.class})
+        ProductMerchantApplicationConfig.class, ProductMerchantBusinessTypeServiceImpl.class,
+        ProductMerchantApplicationTermsService.class, RefreshAutoConfiguration.class})
 @TestPropertySource(properties = {
         "yudao.product.merchant.application.agreement-version=merchant-agreement-2026-10",
         "yudao.product.merchant.application.agreement-url=/merchant-agreement/merchant-agreement-2026-10.pdf",
@@ -56,6 +63,8 @@ class ProductMerchantApplicationServiceImplTest extends BaseDbUnitTest {
 
     @Resource
     private ProductMerchantApplicationService applicationService;
+    @Resource
+    private ProductMerchantApplicationTermsService termsService;
     @Resource
     private ProductMerchantMapper merchantMapper;
     @Resource
@@ -203,6 +212,96 @@ class ProductMerchantApplicationServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void termsUploadAcceptsPdfAndRejectsRenamedContent() throws Exception {
+        byte[] pdf = "%PDF-1.7".getBytes(StandardCharsets.US_ASCII);
+        when(fileApi.createFile(pdf, "terms.pdf", "merchant-terms", "application/pdf"))
+                .thenReturn("https://files.example.com/terms.pdf");
+
+        assertThat(termsService.uploadPdf(new MockMultipartFile("file", "terms.pdf", "application/pdf", pdf)))
+                .isEqualTo("https://files.example.com/terms.pdf");
+        assertThatThrownBy(() -> termsService.uploadPdf(new MockMultipartFile(
+                "file", "terms.pdf", "application/pdf", new byte[] {1, 2, 3})))
+                .isInstanceOf(cn.iocoder.yudao.framework.common.exception.ServiceException.class);
+    }
+
+    @Test
+    void publishFirstTerms_completesPartialLegacyConfiguration() {
+        String agreementUrl = applicationProperties.getAgreementUrl();
+        applicationProperties.setAgreementUrl(null);
+        try {
+            assertThat(termsService.getCurrent().getAvailable()).isFalse();
+            ProductMerchantApplicationTermsRespVO published = termsService.publish(new ProductMerchantApplicationTermsSaveReqVO()
+                    .setExpectedRevision(0).setAgreementVersion(applicationProperties.getAgreementVersion())
+                    .setAgreementUrl(agreementUrl).setPrivacyPolicyVersion(applicationProperties.getPrivacyPolicyVersion())
+                    .setPrivacyPolicyUrl(applicationProperties.getPrivacyPolicyUrl()));
+            assertThat(published.getAvailable()).isTrue();
+            assertThat(published.getRevision()).isEqualTo(1);
+        } finally {
+            applicationProperties.setAgreementUrl(agreementUrl);
+        }
+    }
+
+    @Test
+    void publishedTermsSupportTenantScopedSubmissionRejectionAndApproval() {
+        Long previousTenant = TenantContextHolder.getTenantId();
+        TenantContextHolder.setTenantId(7L);
+        try {
+            termsService.publish(new ProductMerchantApplicationTermsSaveReqVO().setExpectedRevision(0)
+                    .setAgreementVersion("agreement-v2").setAgreementUrl("https://files.example.com/agreement-v2.pdf")
+                    .setPrivacyPolicyVersion("privacy-v2").setPrivacyPolicyUrl("https://files.example.com/privacy-v2.pdf"));
+            assertThat(termsService.getCurrent().getAgreementVersion()).isEqualTo("agreement-v2");
+            assertThatThrownBy(() -> termsService.publish(new ProductMerchantApplicationTermsSaveReqVO()
+                    .setExpectedRevision(1).setAgreementVersion("merchant-agreement-2026-10")
+                    .setAgreementUrl("https://files.example.com/legacy-replacement.pdf")
+                    .setPrivacyPolicyVersion("privacy-v2").setPrivacyPolicyUrl("https://files.example.com/privacy-v2.pdf")))
+                    .extracting("code").isEqualTo(MERCHANT_TERMS_VERSION_REUSED.getCode());
+            assertThatThrownBy(() -> termsService.publish(new ProductMerchantApplicationTermsSaveReqVO().setExpectedRevision(0)
+                    .setAgreementVersion("stale-v3").setAgreementUrl("https://files.example.com/agreement-v3.pdf")
+                    .setPrivacyPolicyVersion("privacy-v2").setPrivacyPolicyUrl("https://files.example.com/privacy-v2.pdf")))
+                    .extracting("code").isEqualTo(cn.iocoder.yudao.module.product.enums.ErrorCodeConstants
+                            .MERCHANT_TERMS_PUBLISH_CONFLICT.getCode());
+            TenantContextHolder.setTenantId(8L);
+            assertThat(termsService.getCurrent().getAgreementVersion()).isEqualTo("merchant-agreement-2026-10");
+            TenantContextHolder.setTenantId(7L);
+            ProductMerchantDO merchant = createMerchant(1004L, ProductMerchantStatusEnum.DRAFT.getStatus());
+            ProductMerchantBusinessTypeDO businessType = createBusinessType("RETAIL");
+            ProductMerchantApplicationDO application = createApplication(merchant, businessType.getCode(),
+                    "新版协议申请", "INITIAL", ProductMerchantApplicationStatusEnum.DRAFT.getStatus());
+
+            assertThatThrownBy(() -> applicationService.submit(1004L, acceptedConsent(), "198.51.100.23"))
+                    .extracting("code").isEqualTo(MERCHANT_APPLICATION_TERMS_INVALID.getCode());
+            assertThatThrownBy(() -> applicationService.submit(1004L,
+                    new ProductMerchantApplicationSubmitReqVO(), "198.51.100.23"))
+                    .extracting("code").isEqualTo(MERCHANT_APPLICATION_TERMS_INVALID.getCode());
+            applicationService.submit(1004L, acceptedConsent().setAgreementVersion("agreement-v2")
+                    .setPrivacyPolicyVersion("privacy-v2"), "198.51.100.23");
+
+            assertThat(applicationMapper.selectById(application.getId()).getAgreementVersion()).isEqualTo("agreement-v2");
+            applicationService.reject(application.getId(), "请补正店铺名称", 9001L);
+            when(systemMerchantUserApi.bindMerchantId(1004L, merchant.getId())).thenReturn(CommonResult.success(true));
+            when(systemMerchantUserApi.bindApprovedMerchant(any(), any(), any())).thenReturn(CommonResult.success(true));
+            Long correctedId = applicationService.saveDraft(1004L, new ProductMerchantApplicationDraftReqVO()
+                    .setStoreName("补正后的店铺").setBusinessTypes(List.of("RETAIL")).setQualifications(List.of()));
+            applicationService.submit(1004L, acceptedConsent().setAgreementVersion("agreement-v2")
+                    .setPrivacyPolicyVersion("privacy-v2"), "198.51.100.24");
+            applicationService.approve(correctedId, 9001L);
+
+            assertThat(applicationMapper.selectById(correctedId).getVersionNo()).isEqualTo(2);
+            assertThat(merchantMapper.selectById(merchant.getId()).getStatus())
+                    .isEqualTo(ProductMerchantStatusEnum.APPROVED.getStatus());
+            assertThat(reviewRecordMapper.selectListByMerchantId(merchant.getId()))
+                    .extracting("action").containsExactlyInAnyOrder("SUBMIT", "REJECT", "SUBMIT", "APPROVE");
+
+            assertThatThrownBy(() -> termsService.publish(new ProductMerchantApplicationTermsSaveReqVO().setExpectedRevision(1)
+                    .setAgreementVersion("agreement-v2").setAgreementUrl("https://files.example.com/replacement.pdf")
+                    .setPrivacyPolicyVersion("privacy-v2").setPrivacyPolicyUrl("https://files.example.com/privacy-v2.pdf")))
+                    .isInstanceOf(cn.iocoder.yudao.framework.common.exception.ServiceException.class);
+        } finally {
+            TenantContextHolder.setTenantId(previousTenant);
+        }
+    }
+
+    @Test
     void submit_rejectsConsentThatWasNotAccepted() {
         ProductMerchantDO merchant = createMerchant(1005L, ProductMerchantStatusEnum.DRAFT.getStatus());
         ProductMerchantBusinessTypeDO businessType = createBusinessType("RETAIL");
@@ -253,21 +352,31 @@ class ProductMerchantApplicationServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void submit_rejectsTermsWhenDocumentLinksAreNotReadable() {
+    void submitAndApprove_whenTermsAreUnavailable() {
         ProductMerchantDO merchant = createMerchant(1010L, ProductMerchantStatusEnum.DRAFT.getStatus());
         ProductMerchantBusinessTypeDO businessType = createBusinessType("RETAIL");
         ProductMerchantApplicationDO application = createApplication(merchant, businessType.getCode(),
-                "链接不可读的申请", "INITIAL", ProductMerchantApplicationStatusEnum.DRAFT.getStatus());
+                "无协议申请", "INITIAL", ProductMerchantApplicationStatusEnum.DRAFT.getStatus());
 
-        applicationProperties.setAgreementUrl("javascript:alert(1)");
+        String agreementUrl = applicationProperties.getAgreementUrl();
+        applicationProperties.setAgreementUrl(null);
         try {
-            assertThatThrownBy(() -> applicationService.submit(1010L, acceptedConsent(), "198.51.100.27"))
-                    .extracting("code").isEqualTo(MERCHANT_APPLICATION_TERMS_INVALID.getCode());
+            applicationService.submit(1010L, new ProductMerchantApplicationSubmitReqVO(), "198.51.100.27");
         } finally {
-            applicationProperties.setAgreementUrl("/merchant-agreement/merchant-agreement-2026-10.pdf");
+            applicationProperties.setAgreementUrl(agreementUrl);
         }
-        assertThat(applicationMapper.selectById(application.getId()).getStatus())
-                .isEqualTo(ProductMerchantApplicationStatusEnum.DRAFT.getStatus());
+        ProductMerchantApplicationDO submitted = applicationMapper.selectById(application.getId());
+        assertThat(submitted.getStatus()).isEqualTo(ProductMerchantApplicationStatusEnum.PENDING.getStatus());
+        assertThat(submitted.getConsentAccepted()).isFalse();
+        assertThat(submitted.getAgreementVersion()).isNull();
+        assertThat(submitted.getPrivacyPolicyVersion()).isNull();
+        assertThat(submitted.getConsentTime()).isNull();
+        assertThat(submitted.getConsentIp()).isNull();
+
+        when(systemMerchantUserApi.bindApprovedMerchant(any(), any(), any())).thenReturn(CommonResult.success(true));
+        applicationService.approve(application.getId(), 9001L);
+        assertThat(merchantMapper.selectById(merchant.getId()).getStatus())
+                .isEqualTo(ProductMerchantStatusEnum.APPROVED.getStatus());
     }
 
     @Test

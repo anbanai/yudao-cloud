@@ -22,22 +22,18 @@ public class ProductMerchantApplicationProperties {
                 && StringUtils.hasText(privacyPolicyVersion) && isReadableUrl(privacyPolicyUrl);
     }
 
-    public boolean matches(String submittedAgreementVersion, String submittedPrivacyPolicyVersion) {
-        return isConfigured() && agreementVersion.equals(submittedAgreementVersion)
-                && privacyPolicyVersion.equals(submittedPrivacyPolicyVersion);
-    }
-
-    private boolean isReadableUrl(String value) {
+    public static boolean isReadableUrl(String value) {
         if (!StringUtils.hasText(value)) {
             return false;
         }
         String url = value.trim();
-        if (url.startsWith("/") && !url.startsWith("//") && !url.contains("\\")) {
-            return true;
-        }
         try {
             URI uri = URI.create(url);
-            return "https".equalsIgnoreCase(uri.getScheme()) && StringUtils.hasText(uri.getHost());
+            if (url.startsWith("/") && !url.startsWith("//")) {
+                return uri.getRawAuthority() == null;
+            }
+            return "https".equalsIgnoreCase(uri.getScheme()) && StringUtils.hasText(uri.getHost())
+                    && uri.getRawUserInfo() == null;
         } catch (IllegalArgumentException ignored) {
             return false;
         }
