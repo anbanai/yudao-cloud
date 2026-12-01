@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS `trade_logistics_account` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='顺丰开放平台账号';
 
 CREATE TABLE IF NOT EXISTS `trade_merchant_logistics_config` (
+  `delegate_enabled` bit(1) NOT NULL DEFAULT 0 COMMENT '允许平台使用本店顺丰配置代发',
   `id` bigint NOT NULL AUTO_INCREMENT,
   `tenant_id` bigint NOT NULL DEFAULT 0,
   `merchant_id` bigint NOT NULL COMMENT '商家编号',
@@ -68,6 +69,7 @@ CREATE TABLE IF NOT EXISTS `trade_logistics_waybill` (
   `order_id` bigint NOT NULL,
   `sub_order_id` bigint DEFAULT NULL COMMENT '商家履约订单编号',
   `merchant_id` bigint DEFAULT NULL COMMENT '商家编号快照',
+  `sf_delegate_merchant_id` bigint DEFAULT NULL COMMENT '本运单顺丰代发商家',
   `order_no` varchar(64) NOT NULL,
   `account_id` bigint NOT NULL,
   `logistics_id` bigint NOT NULL,
@@ -207,6 +209,8 @@ BEGIN
   END IF;
 END$$
 DELIMITER ;
+CALL `tmp_sf_add_column`('trade_merchant_logistics_config', 'delegate_enabled', 'bit(1) NOT NULL DEFAULT 0');
+CALL `tmp_sf_add_column`('trade_logistics_waybill', 'sf_delegate_merchant_id', 'bigint');
 CALL `tmp_sf_add_column`('trade_merchant_logistics_config', 'service_code', 'varchar(32)');
 CALL `tmp_sf_add_column`('trade_merchant_logistics_config', 'default_weight_kg', 'decimal(10,3)');
 CALL `tmp_sf_add_column`('trade_merchant_logistics_config', 'paper_width_mm', 'int');

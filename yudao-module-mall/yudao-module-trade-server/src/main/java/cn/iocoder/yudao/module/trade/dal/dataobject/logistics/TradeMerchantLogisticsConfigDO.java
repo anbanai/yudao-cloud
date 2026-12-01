@@ -23,6 +23,7 @@ public class TradeMerchantLogisticsConfigDO extends TenantBaseDO {
     @TableField(typeHandler = EncryptTypeHandler.class)
     private String monthlyCard;
     private String serviceCode;
+    private Boolean delegateEnabled;
     private BigDecimal defaultWeightKg;
     private Integer paperWidthMm;
     private Integer paperHeightMm;

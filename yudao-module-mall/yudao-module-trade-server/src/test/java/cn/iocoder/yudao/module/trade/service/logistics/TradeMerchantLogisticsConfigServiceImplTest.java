@@ -1,9 +1,10 @@
 package cn.iocoder.yudao.module.trade.service.logistics;
 
-import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsAccountDO;
-import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsAccountMapper;
+import cn.iocoder.yudao.module.product.api.merchant.ProductMerchantApi;
 import cn.iocoder.yudao.module.trade.controller.merchant.logistics.vo.MerchantSfLogisticsConfigSaveReqVO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsAccountDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeMerchantLogisticsConfigDO;
+import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsAccountMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeMerchantLogisticsConfigMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,9 +13,12 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
 
+import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -26,12 +30,14 @@ class TradeMerchantLogisticsConfigServiceImplTest {
     private TradeMerchantLogisticsConfigMapper configMapper;
     @Mock
     private TradeLogisticsAccountMapper accountMapper;
+    @Mock
+    private ProductMerchantApi productMerchantApi;
     private final SfLabelTemplateResolver templates = new SfLabelTemplateResolver("");
     private TradeMerchantLogisticsConfigServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new TradeMerchantLogisticsConfigServiceImpl(configMapper, accountMapper, templates);
+        service = new TradeMerchantLogisticsConfigServiceImpl(configMapper, accountMapper, templates, productMerchantApi);
     }
 
     @Test
@@ -41,6 +47,7 @@ class TradeMerchantLogisticsConfigServiceImplTest {
             context.registerBean("tradeMerchantLogisticsConfigMapper", TradeMerchantLogisticsConfigMapper.class,
                     () -> configMapper);
             context.registerBean(TradeLogisticsAccountMapper.class, () -> accountMapper);
+            context.registerBean(ProductMerchantApi.class, () -> productMerchantApi);
             context.registerBean(SfLabelTemplateResolver.class, () -> templates);
             context.register(TradeMerchantLogisticsConfigServiceImpl.class);
             context.refresh();
@@ -50,6 +57,30 @@ class TradeMerchantLogisticsConfigServiceImplTest {
             assertThat(context.getBean(TradeMerchantLogisticsConfigService.class).get(12L).getMonthlyCardMasked())
                     .isEqualTo("****6789");
         }
+    }
+
+    @Test
+    void listsOnlyAvailableOptedInMerchants() {
+        when(configMapper.selectDelegateMerchantIds()).thenReturn(List.of(), List.of(12L, 13L));
+        assertThat(service.getDelegateMerchants()).isEmpty();
+        when(productMerchantApi.getAvailableNames(List.of(12L, 13L))).thenReturn(success(Map.of(13L, "新店")));
+        assertThat(service.getDelegateMerchants()).containsExactlyEntriesOf(Map.of(13L, "新店"));
+    }
+
+    @Test
+    void storeCanEnableAndRevokeDelegationAndAvailabilityIsCheckedAtCreation() {
+        var config = new TradeMerchantLogisticsConfigDO().setId(3L).setMerchantId(12L).setMonthlyCard("card")
+                .setServiceCode("2").setDefaultWeightKg(BigDecimal.ONE).setPaperWidthMm(76).setPaperHeightMm(130)
+                .setDpi(203).setSenderName("仓库").setSenderPhone("123").setSenderProvince("四川")
+                .setSenderCity("成都").setSenderAddress("一号");
+        when(configMapper.selectByMerchantIdForUpdate(12L)).thenReturn(config);
+        service.saveForMerchant(12L, new MerchantSfLogisticsConfigSaveReqVO().setDelegateEnabled(true));
+        service.saveForMerchant(12L, new MerchantSfLogisticsConfigSaveReqVO().setSenderName("新仓库"));
+        when(productMerchantApi.validateMerchantAvailable(12L)).thenReturn(success(true), success(false));
+        assertThat(service.getRequiredDelegateShippingConfig(12L)).isSameAs(config);
+        assertThatThrownBy(() -> service.getRequiredDelegateShippingConfig(12L)).hasMessageContaining("不可经营");
+        service.saveForMerchant(12L, new MerchantSfLogisticsConfigSaveReqVO().setDelegateEnabled(false));
+        assertThatThrownBy(() -> service.getRequiredDelegateShippingConfig(12L)).hasMessageContaining("已关闭");
     }
 
     @Test

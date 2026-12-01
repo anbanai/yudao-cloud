@@ -16,6 +16,7 @@ public class MerchantSfLogisticsConfigSaveReqVO {
     private String monthlyCard;
     @Pattern(regexp = "[12]", message = "寄件产品仅支持顺丰特快或顺丰标快")
     private String serviceCode;
+    private Boolean delegateEnabled;
     @Positive @Digits(integer = 7, fraction = 3)
     private BigDecimal defaultWeightKg;
     private Integer paperWidthMm;

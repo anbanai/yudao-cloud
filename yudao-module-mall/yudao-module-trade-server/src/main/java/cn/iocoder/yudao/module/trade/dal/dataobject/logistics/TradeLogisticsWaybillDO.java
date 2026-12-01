@@ -28,6 +28,8 @@ public class TradeLogisticsWaybillDO extends TenantBaseDO {
     @TableField(insertStrategy = FieldStrategy.NEVER, updateStrategy = FieldStrategy.NEVER)
     private Long activeOrderId;
     private String orderNo;
+    /** 实际使用月结卡与打印设备的代发商家，空表示履约商家自发。 */
+    private Long sfDelegateMerchantId;
     private Long accountId;
     private Long logisticsId;
     private Long requestedDeviceId;

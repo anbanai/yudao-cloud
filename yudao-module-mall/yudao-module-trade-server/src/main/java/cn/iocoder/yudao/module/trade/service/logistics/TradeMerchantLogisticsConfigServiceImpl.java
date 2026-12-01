@@ -4,6 +4,7 @@ import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.bean.copier.CopyOptions;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.module.product.api.merchant.ProductMerchantApi;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.TradeMerchantLogisticsConfigRespVO;
 import cn.iocoder.yudao.module.trade.controller.merchant.logistics.vo.MerchantSfLogisticsConfigRespVO;
 import cn.iocoder.yudao.module.trade.controller.merchant.logistics.vo.MerchantSfLogisticsConfigSaveReqVO;
@@ -14,6 +15,8 @@ import cn.iocoder.yudao.module.trade.enums.logistics.SfLabelSpec;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.TRADE_MERCHANT_MONTHLY_CARD_NOT_CONFIGURED;
@@ -26,6 +29,28 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
     private final TradeMerchantLogisticsConfigMapper configMapper;
     private final TradeLogisticsAccountMapper accountMapper;
     private final SfLabelTemplateResolver templates;
+    private final ProductMerchantApi productMerchantApi;
+
+    @Override
+    public Map<Long, String> getDelegateMerchants() {
+        var ids = configMapper.selectDelegateMerchantIds();
+        return ids.isEmpty() ? Map.of() : productMerchantApi.getAvailableNames(ids).getCheckedData();
+    }
+
+    @Override
+    public TradeMerchantLogisticsConfigDO getRequiredDelegateShippingConfig(Long merchantId) {
+        var config = configMapper.selectByMerchantIdForUpdate(merchantId);
+        if (config == null || !Boolean.TRUE.equals(config.getDelegateEnabled())) {
+            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "所选店铺已关闭平台代发，请重新选择寄件店铺");
+        }
+        if (!Boolean.TRUE.equals(productMerchantApi.validateMerchantAvailable(merchantId).getCheckedData())) {
+            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "所选代发店铺不可经营");
+        }
+        if (StrUtil.isBlank(config.getMonthlyCard())) {
+            throw exception(TRADE_MERCHANT_MONTHLY_CARD_NOT_CONFIGURED, merchantId);
+        }
+        return validateShipping(config);
+    }
 
     @Override
     public TradeMerchantLogisticsConfigRespVO get(Long merchantId) {
@@ -45,7 +70,7 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
 
     private TradeMerchantLogisticsConfigDO forDisplay(Long merchantId) {
         TradeMerchantLogisticsConfigDO config = configMapper.selectByMerchantId(merchantId);
-        return config == null ? new TradeMerchantLogisticsConfigDO().setMerchantId(merchantId) : config;
+        return config == null ? new TradeMerchantLogisticsConfigDO().setMerchantId(merchantId).setDelegateEnabled(false) : config;
     }
 
     @Override
@@ -79,7 +104,10 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
 
     @Override
     public TradeMerchantLogisticsConfigDO getRequiredShippingConfig(Long merchantId) {
-        TradeMerchantLogisticsConfigDO config = requireBilledConfig(merchantId);
+        return validateShipping(requireBilledConfig(merchantId));
+    }
+
+    private TradeMerchantLogisticsConfigDO validateShipping(TradeMerchantLogisticsConfigDO config) {
         requireProduct(config);
         requireWeight(config);
         if (!hasSender(config)) {

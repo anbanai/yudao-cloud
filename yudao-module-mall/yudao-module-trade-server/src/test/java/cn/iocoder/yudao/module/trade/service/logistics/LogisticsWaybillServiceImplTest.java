@@ -147,6 +147,64 @@ class LogisticsWaybillServiceImplTest {
     }
 
     @Test
+    void authorizedDelegateSuppliesCardAndDeviceForOriginalSubOrder() {
+        when(orderMapper.selectByIdForUpdate(10L)).thenReturn(undeliveredOrder());
+        when(orderSubMapper.selectById(20L)).thenReturn(TradeOrderSubDO.builder().id(20L).orderId(10L)
+                .merchantId(31L).status(10).refundStatus(0).build());
+        when(merchantLogisticsConfigService.getRequiredDelegateShippingConfig(30L)).thenReturn(
+                new TradeMerchantLogisticsConfigDO().setMonthlyCard("CARD-30").setServiceCode("2")
+                        .setSenderName("A 仓").setDefaultWeightKg(BigDecimal.ONE)
+                        .setPaperWidthMm(76).setPaperHeightMm(130).setDpi(203));
+        when(accountMapper.selectDefaultEnabled()).thenReturn(account());
+        when(deviceMapper.selectDefaultEnabled(30L)).thenReturn(readyDevice());
+        when(sfClient.createWaybill(any(), any())).thenThrow(new SfApiException("TIMEOUT", "timeout", true, null));
+
+        var result = service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L)
+                .setSubOrderId(20L).setSfDelegateMerchantId(30L));
+
+        assertThat(result.getMerchantId()).isEqualTo(31L);
+        assertThat(result.getSfDelegateMerchantId()).isEqualTo(30L);
+        assertThat(result.getSubOrderId()).isEqualTo(20L);
+        verify(waybillMapper).insert(argThat((TradeLogisticsWaybillDO w) -> w.getRequestedDeviceId().equals(2L)
+                && JsonUtils.parseTree(w.getCreateRequestSnapshot()).path("monthlyCard").asText().equals("CARD-30")));
+    }
+
+    @Test
+    void createRefusesClosedDelegateBeforeCallingCarrier() {
+        when(orderMapper.selectByIdForUpdate(10L)).thenReturn(undeliveredOrder());
+        when(merchantLogisticsConfigService.getRequiredDelegateShippingConfig(99L))
+                .thenThrow(new IllegalStateException("已关闭平台代发"));
+        assertThatThrownBy(() -> service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L)
+                .setSubOrderId(20L).setSfDelegateMerchantId(99L))).hasMessageContaining("已关闭平台代发");
+        verifyNoInteractions(deviceMapper, sfClient);
+    }
+
+    @Test
+    void selfShippingCannotReuseAnotherStoresCardForUncertainWaybill() {
+        when(orderMapper.selectByIdForUpdate(10L)).thenReturn(undeliveredOrder());
+        when(waybillMapper.selectByOrderIdForUpdate(10L, 20L)).thenReturn(
+                pendingWaybill("UNKNOWN").setSfDelegateMerchantId(31L));
+        assertThatThrownBy(() -> service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L)
+                .setSubOrderId(20L))).hasMessageContaining("原运单");
+        verifyNoInteractions(sfClient);
+    }
+
+    @Test
+    void failedDelegatedTaskRetriesOnDelegatePrinterAfterAssignmentIsCleared() {
+        when(orderMapper.selectByIdForUpdate(10L)).thenReturn(undeliveredOrder());
+        when(waybillMapper.selectByOrderIdForUpdate(10L, 20L)).thenReturn(
+                pendingWaybill("CREATED").setSfDelegateMerchantId(31L));
+        when(taskMapper.selectLatestByWaybillIdForUpdate(3L)).thenReturn(
+                new TradeLogisticsPrintTaskDO().setStatus("FAILED"));
+        when(deviceMapper.selectDefaultEnabled(31L)).thenReturn(readyDevice().setMerchantId(31L));
+        service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(20L)
+                .setSfDelegateMerchantId(31L));
+        verify(taskMapper).insert(argThat((TradeLogisticsPrintTaskDO t) -> t.getMerchantId().equals(31L)
+                && t.getWaybillId().equals(3L)));
+        verifyNoInteractions(sfClient);
+    }
+
+    @Test
     void siblingSubOrdersUseTheirOwnMerchantSettingsAndDevices() {
         TradeOrderDO order = new TradeOrderDO().setId(10L).setNo("T10").setStatus(10).setDeliveryType(1)
                 .setRefundStatus(TradeOrderRefundStatusEnum.NONE.getStatus());
@@ -180,7 +238,7 @@ class LogisticsWaybillServiceImplTest {
 
     @Test
     void createWaybill_retriesRejectedRequestWithUpdatedMerchantSettings() {
-        var waybill = pendingWaybill("FAILED").setCreationRejected(true);
+        var waybill = pendingWaybill("FAILED").setCreationRejected(true).setSfDelegateMerchantId(31L);
         when(waybillMapper.selectByOrderIdForUpdate(10L, 20L)).thenReturn(waybill);
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(undeliveredOrder());
         when(deviceMapper.selectDefaultEnabled(30L)).thenReturn(readyDevice());
@@ -188,6 +246,8 @@ class LogisticsWaybillServiceImplTest {
         when(accountMapper.selectById(1L)).thenReturn(account);
         when(sfClient.createWaybill(eq(account), any())).thenAnswer(invocation -> {
             assertThat(waybill.getStatus()).isEqualTo("CREATING");
+            assertThat(waybill.getSfDelegateMerchantId()).isNull();
+            verify(waybillMapper).updateDelegateMerchant(3L, null);
             return new SfLogisticsClient.WaybillResult("original", "SF-1", JsonUtils.parseTree("{}"));
         });
         when(fileApi.isPrivateMasterSupported()).thenReturn(cn.iocoder.yudao.framework.common.pojo.CommonResult.success(true));

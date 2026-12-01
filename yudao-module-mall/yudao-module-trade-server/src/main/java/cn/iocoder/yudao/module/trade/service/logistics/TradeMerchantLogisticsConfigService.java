@@ -5,7 +5,13 @@ import cn.iocoder.yudao.module.trade.controller.merchant.logistics.vo.MerchantSf
 import cn.iocoder.yudao.module.trade.controller.merchant.logistics.vo.MerchantSfLogisticsConfigSaveReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeMerchantLogisticsConfigDO;
 
+import java.util.Map;
+
 public interface TradeMerchantLogisticsConfigService {
+
+    Map<Long, String> getDelegateMerchants();
+
+    TradeMerchantLogisticsConfigDO getRequiredDelegateShippingConfig(Long merchantId);
 
     TradeMerchantLogisticsConfigRespVO get(Long merchantId);
 

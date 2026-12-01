@@ -11,6 +11,8 @@ import cn.iocoder.yudao.module.product.dal.dataobject.merchant.ProductMerchantDO
 import cn.iocoder.yudao.module.product.enums.merchant.ProductMerchantStatusEnum;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.List;
+
 @Mapper
 public interface ProductMerchantMapper extends BaseMapperX<ProductMerchantDO> {
 
@@ -53,6 +55,16 @@ public interface ProductMerchantMapper extends BaseMapperX<ProductMerchantDO> {
                 .eq(ProductMerchantDO::getStatus, ProductMerchantStatusEnum.APPROVED.getStatus())
                 .orderByDesc(ProductMerchantDO::getId);
         return TenantUtils.executeIgnore(() -> selectPage(pageParam, query));
+    }
+
+    default List<ProductMerchantDO> selectAvailableNames(List<Long> ids) {
+        if (ids.isEmpty()) return List.of();
+        return TenantUtils.executeIgnore(() -> selectList(new LambdaQueryWrapperX<ProductMerchantDO>()
+                .select(ProductMerchantDO::getId, ProductMerchantDO::getName, ProductMerchantDO::getStoreName)
+                .in(ProductMerchantDO::getId, ids)
+                .in(ProductMerchantDO::getTenantId, 0L, TenantContextHolder.getRequiredTenantId())
+                .eq(ProductMerchantDO::getStatus, ProductMerchantStatusEnum.APPROVED.getStatus())
+                .apply(SELLER_PREDICATE)));
     }
 
     default ProductMerchantDO selectForCatalog(Long id, Long tenantId) {

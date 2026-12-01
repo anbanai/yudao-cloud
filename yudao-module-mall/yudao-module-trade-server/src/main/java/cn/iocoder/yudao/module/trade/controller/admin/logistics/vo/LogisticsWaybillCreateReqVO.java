@@ -9,6 +9,8 @@ public class LogisticsWaybillCreateReqVO {
     /** 商家履约订单编号。 */
     @NotNull
     private Long subOrderId;
+    /** 实际使用月结卡与打印设备的代发商家，空表示履约商家自发。 */
+    private Long sfDelegateMerchantId;
     private Long accountId;
     private Long deviceId;
 }

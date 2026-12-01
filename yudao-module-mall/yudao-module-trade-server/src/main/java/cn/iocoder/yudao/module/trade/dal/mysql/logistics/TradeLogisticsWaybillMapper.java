@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsWaybillDO;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
 
 import java.util.Collection;
@@ -11,6 +12,12 @@ import java.util.List;
 
 @Mapper
 public interface TradeLogisticsWaybillMapper extends BaseMapperX<TradeLogisticsWaybillDO> {
+
+    default void updateDelegateMerchant(Long id, Long merchantId) {
+        update(null, new LambdaUpdateWrapper<TradeLogisticsWaybillDO>()
+                .eq(TradeLogisticsWaybillDO::getId, id)
+                .set(TradeLogisticsWaybillDO::getSfDelegateMerchantId, merchantId));
+    }
 
     default TradeLogisticsWaybillDO selectByIdForUpdate(Long id) {
         return selectOne(new LambdaQueryWrapperX<TradeLogisticsWaybillDO>()
