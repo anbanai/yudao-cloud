@@ -44,7 +44,6 @@ class YouzanBatchTest {
         var ds = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
         db = new JdbcTemplate(ds);
         tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
-        db.execute("CREATE TABLE product_yz_import_grant(tenant_id BIGINT,merchant_id BIGINT,operator_id BIGINT)");
         db.execute("CREATE TABLE product_merchant(id BIGINT,tenant_id BIGINT,deleted INT,name VARCHAR,store_name VARCHAR,status INT,owner_account_id BIGINT)");
         db.execute("CREATE TABLE product_spu(id BIGINT,merchant_id BIGINT,tenant_id BIGINT,deleted INT)");
         db.execute("CREATE TABLE product_sku(id BIGINT,spu_id BIGINT,tenant_id BIGINT,price INT,stock INT,deleted INT)");
@@ -57,7 +56,6 @@ class YouzanBatchTest {
         db.execute("CREATE TABLE product_yz_import_item(tenant_id BIGINT,batch_id VARCHAR,product_key VARCHAR,payload BLOB NOT NULL,merchant_id BIGINT,spu_id BIGINT,PRIMARY KEY(tenant_id,batch_id,product_key))");
         db.execute("CREATE TABLE product_yz_import_draft(tenant_id BIGINT,merchant_id BIGINT,product_key VARCHAR,sku_key VARCHAR,name VARCHAR,specification VARCHAR,source_price INT,source_stock INT,mapping_hints VARCHAR,mall_sku_id BIGINT,batch_id VARCHAR,PRIMARY KEY(tenant_id,merchant_id,product_key,sku_key))");
         db.update("INSERT INTO product_merchant VALUES (2,1,0,'一号商家','一号店',20,NULL),(3,1,0,'二号商家',NULL,20,NULL),(2,5,0,'其他租户',NULL,20,NULL)");
-        db.update("INSERT INTO product_yz_import_grant VALUES(1,2,7),(1,2,8),(1,3,7),(5,2,7)");
         initializeServices();
     }
 
@@ -73,41 +71,31 @@ class YouzanBatchTest {
 
     @AfterEach void cleanup() { TenantContextHolder.clear(); SecurityContextHolder.clearContext(); }
 
-    @Test void listsOnlyAvailableMerchantsGrantedToTheCurrentOperator() {
-        db.update("INSERT INTO product_merchant VALUES (4,1,1,'已删除',NULL,20,NULL),(5,1,0,'已冻结',NULL,40,NULL)");
-        db.update("INSERT INTO product_yz_import_grant VALUES (1,4,8),(1,5,8),(1,6,8)");
-        login(1, 8);
-        assertEquals(List.of(new YouzanImportService.MerchantOption("2", "一号店")),
-                service.listAuthorizedMerchants());
-        login(5, 7);
-        assertEquals(List.of(new YouzanImportService.MerchantOption("2", "其他租户")),
-                service.listAuthorizedMerchants());
+    @Test void listsAllApprovedSellersInTheOperatorsTenant() {
         login(1, 99);
-        assertEquals(List.of(), service.listAuthorizedMerchants());
+        assertEquals(List.of(new YouzanImportService.MerchantOption("2", "一号店"),
+                        new YouzanImportService.MerchantOption("3", "二号商家")),
+                service.listImportableMerchants());
+        login(5, 99);
+        assertEquals(List.of(new YouzanImportService.MerchantOption("2", "其他租户")),
+                service.listImportableMerchants());
     }
 
-    @Test void rejectsLegacyPlatformMerchantEvenWithAnImportGrant() throws Exception {
-        db.update("INSERT INTO product_merchant VALUES (1,0,0,'平台自营商家','平台自营',20,NULL)");
-        db.update("INSERT INTO product_yz_import_grant VALUES (1,1,7)");
-        assertFalse(service.listAuthorizedMerchants().stream().anyMatch(option -> option.id().equals("1")));
-        var workbook = file("Sheet1", false);
-        assertThrows(AccessDeniedException.class, () -> service.preview(1L, workbook));
-    }
-
-    @Test void importRejectsGrantsToOtherTenantsAndNonPlatformGlobalMerchants() throws Exception {
+    @Test void excludesUnavailableMerchantsFromSelectionAndImport() throws Exception {
         db.update("""
                 INSERT INTO product_merchant VALUES
                     (4,5,0,'其他租户',NULL,20,NULL),
-                    (5,0,0,'其他全局商家',NULL,20,NULL),
-                    (6,0,0,'平台自营商家',NULL,20,89),
-                    (7,0,0,'平台自营商家',NULL,40,NULL),
-                    (8,0,1,'平台自营商家',NULL,20,NULL)
+                    (5,0,0,'全局商家',NULL,20,NULL),
+                    (6,1,0,'平台自营商家',NULL,20,NULL),
+                    (7,1,0,'历史商家','平台自营',20,NULL),
+                    (8,1,1,'已删除',NULL,20,NULL),
+                    (9,1,0,'已冻结',NULL,40,NULL),
+                    (10,1,0,'待审核',NULL,10,NULL)
                 """);
-        db.update("INSERT INTO product_yz_import_grant VALUES (1,4,8),(1,5,8),(1,6,8),(1,7,8),(1,8,8)");
-        login(1, 8);
-        assertEquals(List.of(new YouzanImportService.MerchantOption("2", "一号店")), service.listAuthorizedMerchants());
+        assertEquals(List.of("2", "3"), service.listImportableMerchants().stream()
+                .map(YouzanImportService.MerchantOption::id).toList());
         var workbook = file("Sheet1", false);
-        for (long merchant = 4; merchant <= 8; merchant++) {
+        for (long merchant = 4; merchant <= 11; merchant++) {
             long deniedMerchant = merchant;
             assertThrows(AccessDeniedException.class, () -> service.preview(deniedMerchant, workbook));
         }
@@ -293,7 +281,8 @@ class YouzanBatchTest {
         assertEquals(List.of(id.toString()), service.pending(null));
         assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM product_spu", Integer.class));
         assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM product_yz_import_draft", Integer.class));
-        assertThrows(AccessDeniedException.class, () -> publish(id, "P", 2, singleSkuForm(), "S1"));
+        installSyntheticCatalog();
+        assertEquals("201", publish(id, "P", 2, singleSkuForm(), "S1"));
         for (int[] other : List.of(new int[]{1, 8}, new int[]{5, 99})) {
             login(other[0], other[1]);
             assertTrue(service.pending(null).isEmpty());
@@ -445,7 +434,7 @@ class YouzanBatchTest {
         assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM product_yz_migration_task", Integer.class));
     }
 
-    @Test void migrationProtectsManualDraftAndRechecksTenantAndMerchantGrant() throws Exception {
+    @Test void migrationProtectsManualDraftAndRechecksTenantAndMerchantStatus() throws Exception {
         var spus = installMigration();
         UUID batch = newMigrationBatch();
         migration.start(batch, migrationOptions);
@@ -467,7 +456,7 @@ class YouzanBatchTest {
         assertEquals(images.description(), retained.getDescription());
         verify(catalog, never()).prepare(anyList(), any(), any());
         assertEquals("DRAFT", migration.progress(batch).items().get(0).status());
-        db.update("DELETE FROM product_yz_import_grant WHERE tenant_id=1 AND merchant_id IN (2,3) AND operator_id=7");
+        db.update("UPDATE product_merchant SET status=40 WHERE tenant_id=1 AND id IN (2,3)");
         worker.tick();
         assertTrue(migration.progress(batch).items().stream().allMatch(t -> "DRAFT".equals(t.status())));
         assertThrows(AccessDeniedException.class, () -> migration.retry(batch, "Second"));

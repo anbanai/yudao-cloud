@@ -62,12 +62,11 @@ CREATE TABLE product_merchant(id BIGINT,tenant_id BIGINT,deleted INT,name VARCHA
 CREATE TABLE product_spu(id BIGINT PRIMARY KEY,merchant_id BIGINT,tenant_id BIGINT,deleted INT);
 CREATE TABLE product_sku(id BIGINT PRIMARY KEY,spu_id BIGINT,tenant_id BIGINT,price INT,stock INT,deleted INT);
 INSERT INTO product_merchant VALUES(2,1,0,'Synthetic',NULL,20,NULL);
-INSERT INTO product_yz_import_grant VALUES(1,2,7);
 INSERT INTO trade_delivery_express_template(id,name,sort,charge_mode,tenant_id,deleted) VALUES(10,'Synthetic',0,1,1,0),(11,'Other tenant',0,1,5,0),(12,'Deleted',0,1,1,1),(13,'Unsupported',0,9,1,0);
 CREATE USER 'product_fixture'@'%' IDENTIFIED BY '$CMP186_PRODUCT_PASSWORD';
 GRANT LOCK TABLES ON cmp186_ephemeral.* TO 'product_fixture'@'%';
 SQL
-for table in product_merchant trade_delivery_express_template product_yz_import_grant; do root -e "GRANT SELECT ON cmp186_ephemeral.$table TO 'product_fixture'@'%'"; done
+for table in product_merchant trade_delivery_express_template; do root -e "GRANT SELECT ON cmp186_ephemeral.$table TO 'product_fixture'@'%'"; done
 for table in product_yz_import_batch product_yz_import_draft product_yz_import_item product_yz_migration_job product_yz_migration_task product_yz_migration_catalog_lock product_spu product_sku; do root -e "GRANT SELECT,INSERT,UPDATE ON cmp186_ephemeral.$table TO 'product_fixture'@'%'"; done
 if app -e 'UPDATE trade_delivery_express_template SET name=name WHERE id=10' > "$work/denied" 2>&1; then exit 1; fi
 grep -q 'ERROR 1142' "$work/denied"
@@ -85,8 +84,8 @@ report="$mod/target/surefire-reports/TEST-cn.iocoder.yudao.module.product.servic
 rm -f "$report"
 mvn -B -ntp "$@" -pl "$mod" -am -Dflatten.skip=true -Dtest=YouzanBatchTest#invalidDeliveryKeepsDraftUntilExpressTemplateIsValid -Dsurefire.failIfNoSpecifiedTests=false "-DargLine=-javaagent:$BYTE_BUDDY_AGENT -Djava.io.tmpdir=$work" test
 node -e 'const xml=require("fs").readFileSync(process.argv[1],"utf8").match(/<testsuite\b[^>]*>/)?.[0]||"";for(const [k,v] of Object.entries({tests:1,errors:0,skipped:0,failures:0}))if(!xml.includes(` ${k}="${v}"`))throw Error(k)' "$report"
-root -e "UPDATE system_menu SET status=1,visible=0 WHERE permission IN ('product:youzan:import','member:youzan-import:query','member:youzan-import:import') OR component='member/youzan-import/index'; DELETE FROM product_yz_import_grant WHERE tenant_id=1 AND merchant_id=2 AND operator_id=7;"
-test "$(app -e 'SELECT COUNT(*) FROM product_yz_import_grant')" = 0
+root -e "UPDATE system_menu SET status=1,visible=0 WHERE permission IN ('product:youzan:import','member:youzan-import:query','member:youzan-import:import') OR component='member/youzan-import/index';"
+test "$(root -e "SELECT COUNT(*) FROM system_menu WHERE permission='product:youzan:import' AND status=0")" = 0
 test "$(app -e 'SELECT COUNT(*) FROM product_yz_import_draft WHERE mall_sku_id=202')" = 1
 test "$(app -e 'SELECT CONCAT(price,CHAR(58),stock) FROM product_sku WHERE id=202')" = 825:7
 test "$(root -e 'SELECT show_in_detail+0 FROM product_brand')" = 1

@@ -25,8 +25,8 @@ public class YouzanImportController {
     public YouzanImportController(YouzanImportService service) { this.service = service; }
 
     @GetMapping("/merchants")
-    public CommonResult<List<YouzanImportService.MerchantOption>> getAuthorizedMerchants() {
-        return success(service.listAuthorizedMerchants());
+    public CommonResult<List<YouzanImportService.MerchantOption>> getImportableMerchants() {
+        return success(service.listImportableMerchants());
     }
 
     @GetMapping("/template")

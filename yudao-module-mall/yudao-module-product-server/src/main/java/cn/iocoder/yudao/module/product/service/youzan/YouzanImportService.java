@@ -22,11 +22,10 @@ import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeC
 
 @Service
 public class YouzanImportService {
-    private static final String AUTHORIZED_MERCHANTS = """
+    private static final String IMPORTABLE_MERCHANTS = """
             SELECT m.id, COALESCE(NULLIF(TRIM(m.store_name), ''), m.name) AS name
-            FROM product_yz_import_grant g
-            JOIN product_merchant m ON m.id = g.merchant_id AND m.tenant_id = g.tenant_id
-            WHERE g.tenant_id = ? AND g.operator_id = ? AND m.deleted = 0 AND m.status = ?
+            FROM product_merchant m
+            WHERE m.tenant_id = ? AND m.deleted = 0 AND m.status = ?
               AND %s
             """.formatted(SELLER_NAME_FILTER.formatted("m."));
 
@@ -47,10 +46,10 @@ public class YouzanImportService {
     public record Batch(String batchId, String merchantId, boolean confirmed, List<ResultLine> lines, List<String> unusedColumns) {}
     public record MerchantOption(String id, String name) {}
 
-    public List<MerchantOption> listAuthorizedMerchants() {
-        return db.query(AUTHORIZED_MERCHANTS + "ORDER BY m.id",
+    public List<MerchantOption> listImportableMerchants() {
+        return db.query(IMPORTABLE_MERCHANTS + "ORDER BY m.id",
                 (rs, rowNum) -> new MerchantOption(rs.getString("id"), rs.getString("name")),
-                TenantContextHolder.getRequiredTenantId(), SecurityFrameworkUtils.getLoginUserId(),
+                TenantContextHolder.getRequiredTenantId(),
                 ProductMerchantStatusEnum.APPROVED.getStatus());
     }
 
@@ -84,10 +83,10 @@ public class YouzanImportService {
     private Scope scope(Long merchant, boolean lock) {
         long tenant = TenantContextHolder.getRequiredTenantId();
         Long operator = SecurityFrameworkUtils.getLoginUserId();
-        if (operator == null || (merchant != null && db.query(AUTHORIZED_MERCHANTS + "AND m.id = ?" + (lock ? " FOR UPDATE" : ""),
-                (rs, rowNum) -> rs.getLong("id"), tenant, operator,
+        if (operator == null || (merchant != null && db.query(IMPORTABLE_MERCHANTS + "AND m.id = ?" + (lock ? " FOR UPDATE" : ""),
+                (rs, rowNum) -> rs.getLong("id"), tenant,
                 ProductMerchantStatusEnum.APPROVED.getStatus(), merchant).isEmpty())) {
-            throw new AccessDeniedException("商家不可用或当前账号没有该商家的商品导入授权");
+            throw new AccessDeniedException("当前租户下没有可用于导入的目标商家");
         }
         return new Scope(tenant, merchant, operator);
     }
