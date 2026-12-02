@@ -13,6 +13,15 @@ class YouzanImportTest {
                 cents("12.34"), index, Map.of("状态", "仓库中", "预售提示", "待确认"));
     }
 
+    @Test
+    void groupOnlyChangesInHistoricalSourceAreDuplicates() {
+        var key = new Key("P", "S");
+        var previous = new Item(key, "茶", "", 100, 1, Map.of("商品分组", "旧分组", "一级类目", "茶"));
+        var current = new Item(key, "茶", "", 100, 1, Map.of("一级类目", "茶"));
+        assertEquals("DUPLICATE", ImportPlan.evaluate(List.of(new Row(2, current, null)),
+                ignored -> new Existing(previous, 1L, 100, 1)).get(0).action());
+    }
+
     @Test void fiveProductsNineSkusKeepTextIdsAndZeroStock() {
         List<Row> rows = new ArrayList<>();
         for (int index = 0; index < 9; index++) rows.add(new Row(index + 2, item(index), null));

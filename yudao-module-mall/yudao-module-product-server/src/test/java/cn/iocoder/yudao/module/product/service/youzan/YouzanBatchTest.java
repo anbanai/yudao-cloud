@@ -261,6 +261,29 @@ class YouzanBatchTest {
         });
     }
 
+    @Test void reopensUnassignedPreviewWithLegacyGroupOnlyConflict() throws Exception {
+        UUID id = UUID.fromString(singleSku(null, "S1").batchId());
+        var cipher = new PreviewCipher(Base64.getEncoder().encodeToString(new byte[32]));
+        String aad = "product-yz:1:1:null:7:" + id;
+        var json = new ObjectMapper();
+        var snapshot = json.createObjectNode();
+        snapshot.putArray("unusedColumns");
+        var lines = snapshot.putArray("lines");
+        for (String group : List.of("新品", "活动")) {
+            var row = lines.addObject().put("action", "CONFLICT").putObject("row");
+            row.put("number", lines.size() + 1);
+            var item = row.putObject("item").put("name", "茶").put("specification", "").put("cents", 100).put("stock", 1);
+            item.putObject("key").put("product", "P").put("sku", "S1");
+            item.putObject("hints").put("商品分组", group);
+        }
+        db.update("UPDATE product_yz_import_batch SET payload=? WHERE batch_id=?",
+                cipher.seal(aad, json.writeValueAsBytes(snapshot)), id.toString());
+
+        assertEquals(List.of("PENDING", "DUPLICATE"), service.confirm(null, id).lines().stream()
+                .map(YouzanImportService.ResultLine::action).toList());
+        assertTrue(service.pending(null).contains(id.toString()));
+    }
+
     @Test void legacyUnassignedItemsCanBeEditedWithoutAMerchantAndReopenedAfterExpiry() throws Exception {
         login(1, 99);
         UUID id = UUID.fromString(singleSku(null, "S1").batchId());
@@ -274,7 +297,8 @@ class YouzanBatchTest {
         assertThrows(ServiceException.class, () -> service.saveDraft(id, "P", partial, Map.of("", "wrong SKU")));
         assertThrows(ServiceException.class, () -> service.saveDraft(id, "P", singleSkuForm(), Map.of()));
         service.saveDraft(id, "P", partial, Map.of());
-        var saved = service.saveDraft(id, "P", partial.setDescription("草稿详情"), Map.of("", "S1"));
+        var saved = service.saveDraft(id, "P", partial.setDescription("草稿详情").setGroupIds(List.of(98L)), Map.of("", "S1"));
+        assertNull(saved.form().getGroupIds());
         assertEquals(saved, service.draft(id, "P"));
         assertNull(saved.merchantId());
         assertEquals(confirmed, service.result(null, id));
@@ -784,7 +808,7 @@ class YouzanBatchTest {
         var sku = new ProductSkuSaveReqVO().setPrice(999).setStock(999);
         var form = new ProductSpuSaveReqVO().setName("合成茶").setMerchantId(2L).setCategoryId(3L).setBrandId(4L)
                 .setPicUrl("/synthetic/cover.png").setDeliveryTypes(List.of(1)).setDeliveryTemplateId(10L).setIsPreSale(true).setSpecType(false)
-                .setSkus(List.of(sku)).setSalesCount(999).setVirtualSalesCount(999).setBrowseCount(999);
+                .setGroupIds(List.of(99L)).setSkus(List.of(sku)).setSalesCount(999).setVirtualSalesCount(999).setBrowseCount(999);
         Map<String,String> mapping = Map.of("", "008");
         assertThrows(ServiceException.class, () -> tx.execute(status -> service.supplement(2, id, "004", mapping, form)));
         verifyNoInteractions(spus, skus);
@@ -803,6 +827,9 @@ class YouzanBatchTest {
         assertEquals(1008, sku.getPrice());
         assertEquals(8, sku.getStock());
         assertEquals(0, form.getSalesCount());
+        assertNull(form.getGroupIds());
+        assertEquals("", form.getKeyword());
+        assertEquals("", form.getIntroduction());
         assertEquals(0, form.getBrowseCount());
         assertEquals(0, form.getVirtualSalesCount());
         assertEquals(202L, db.queryForObject("SELECT mall_sku_id FROM product_yz_import_draft WHERE sku_key='008'", Long.class));

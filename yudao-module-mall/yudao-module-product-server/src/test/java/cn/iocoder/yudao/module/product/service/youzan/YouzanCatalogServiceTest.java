@@ -3,10 +3,7 @@ package cn.iocoder.yudao.module.product.service.youzan;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.product.controller.admin.property.vo.value.ProductPropertyValueSaveReqVO;
 import cn.iocoder.yudao.module.product.dal.dataobject.category.ProductCategoryDO;
-import cn.iocoder.yudao.module.product.dal.dataobject.group.ProductGroupDO;
-import cn.iocoder.yudao.module.product.dal.mysql.group.ProductGroupMapper;
 import cn.iocoder.yudao.module.product.service.category.ProductCategoryService;
-import cn.iocoder.yudao.module.product.service.group.ProductGroupService;
 import cn.iocoder.yudao.module.product.service.property.ProductPropertyService;
 import cn.iocoder.yudao.module.product.service.property.ProductPropertyValueService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -23,11 +20,9 @@ import static org.mockito.Mockito.*;
 class YouzanCatalogServiceTest {
 
     private final ProductCategoryService categories = mock(ProductCategoryService.class);
-    private final ProductGroupMapper groupMapper = mock(ProductGroupMapper.class);
-    private final ProductGroupService groups = mock(ProductGroupService.class);
     private final ProductPropertyService properties = mock(ProductPropertyService.class);
     private final ProductPropertyValueService values = mock(ProductPropertyValueService.class);
-    private final YouzanCatalogService service = new YouzanCatalogService(categories, groupMapper, groups, properties, values);
+    private final YouzanCatalogService service = new YouzanCatalogService(categories, properties, values);
     private final YouzanCatalogService.Options options = new YouzanCatalogService.Options(8, 9, List.of(1), 77L, Map.of(), Map.of());
     private final YouzanMediaService.Assets media = new YouzanMediaService.Assets(
             List.of("cover", "second"), Map.of("001", "red"), "<p>source</p>", 3, List.of());
@@ -72,10 +67,8 @@ class YouzanCatalogServiceTest {
     }
 
     @Test
-    void preservesSkuIdsAndMultiDimensionValuesAndUnionsSemicolonSeparatedGroups() {
+    void preservesSkuIdsAndMultiDimensionValuesWithoutImportingGroups() {
         when(categories.getCategoryList(any())).thenReturn(List.of(category(3, "茶类", 0)));
-        when(groupMapper.selectByName("礼品/热卖+红茶")).thenReturn(new ProductGroupDO().setId(4L).setStatus(0));
-        when(groups.createGroup(argThat(g -> g.getName().equals("新品")))).thenReturn(5L);
         when(properties.createProperty(argThat(p -> p != null && p.getName().equals("款式")))).thenReturn(11L);
         when(properties.createProperty(argThat(p -> p.getName().equals("尺寸")))).thenReturn(2L);
         when(values.createPropertyValue(any())).thenAnswer(call -> {
@@ -88,11 +81,14 @@ class YouzanCatalogServiceTest {
         assertEquals(List.of(), result.issues());
         var form = result.form();
         assertEquals("茶", form.getName());
+        assertEquals(0, form.getBuyLimit());
+        assertEquals("ALL", form.getBuyLimitLevel());
+        assertEquals(java.math.BigDecimal.ZERO, form.getPointDiscountRate());
         assertEquals(8L, form.getMerchantId());
         assertEquals(9L, form.getBrandId());
         assertEquals(77L, form.getDeliveryTemplateId());
         assertEquals(3L, form.getCategoryId());
-        assertEquals(List.of(4L, 5L), form.getGroupIds());
+        assertNull(form.getGroupIds());
         assertEquals(List.of("cover", "second"), form.getSliderPicUrls());
         assertEquals("<p>source</p>", form.getDescription());
         assertTrue(form.getSpecType());
@@ -125,9 +121,8 @@ class YouzanCatalogServiceTest {
     }
 
     @Test
-    void honorsCurrentEnabledPathOverrideAndReportsDisabledGroupAndMissingData() {
+    void honorsCurrentEnabledPathOverrideAndReportsMissingData() {
         when(categories.getCategory(7L)).thenReturn(category(7, "自选分类", 0));
-        when(groupMapper.selectByName("旧")).thenReturn(new ProductGroupDO().setId(6L).setStatus(1));
         var item = new ImportPlan.Item(new ImportPlan.Key("p", "s"), "茶", "", null, null,
                 Map.of("一级类目", "茶类", "商品分组", "旧", "售卖方式", "全款预售"));
         var selected = new YouzanCatalogService.Options(8, 9, List.of(2), null, Map.of("茶类", 7L), Map.of());
@@ -138,10 +133,9 @@ class YouzanCatalogServiceTest {
         assertNull(result.form().getSkus().get(0).getPrice());
         assertNull(result.form().getSkus().get(0).getStock());
         String issues = String.join(" ", result.issues());
-        for (String fragment : List.of("停用", "价格", "库存", "封面", "详情", "预售", "第2张转存失败")) {
+        for (String fragment : List.of("价格", "库存", "封面", "详情", "预售", "第2张转存失败")) {
             assertTrue(issues.contains(fragment), issues);
         }
-        assertEquals(List.of("旧"), service.disabledGroups(List.of(item)));
     }
 
     @Test

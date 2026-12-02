@@ -12,6 +12,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
+import java.util.List;
+
 @FeignClient(name = ApiConstants.NAME) // TODO 芋艿：fallbackFactory =
 @Tag(name = "RPC 服务 - 会员等级")
 public interface MemberLevelApi {
@@ -22,6 +24,10 @@ public interface MemberLevelApi {
     @Operation(summary = "获得会员等级")
     @Parameter(name = "id", description = "编号", required = true, example = "1024")
     CommonResult<MemberLevelRespDTO> getMemberLevel(@RequestParam("id") Long id);
+
+    @GetMapping(PREFIX + "/list-enabled-level-values")
+    @Operation(summary = "获得启用的会员等级数值")
+    CommonResult<List<Integer>> getEnabledLevelValues();
 
     @PostMapping(PREFIX + "/add")
     @Operation(summary = "增加会员经验")

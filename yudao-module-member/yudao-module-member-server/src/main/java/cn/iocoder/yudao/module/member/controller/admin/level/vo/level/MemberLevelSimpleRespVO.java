@@ -15,6 +15,9 @@ public class MemberLevelSimpleRespVO {
     @Schema(description = "等级名称", example = "芋艿")
     private String name;
 
+    @Schema(description = "等级数值", example = "1")
+    private Integer level;
+
     @Schema(description = "等级图标", example = "https://www.iocoder.cn/yudao.jpg")
     private String icon;
 

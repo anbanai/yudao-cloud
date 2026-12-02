@@ -2,25 +2,21 @@ package cn.iocoder.yudao.module.product.service.youzan;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.module.product.controller.admin.category.vo.ProductCategoryListReqVO;
-import cn.iocoder.yudao.module.product.controller.admin.group.vo.ProductGroupSaveReqVO;
 import cn.iocoder.yudao.module.product.controller.admin.property.vo.property.ProductPropertySaveReqVO;
 import cn.iocoder.yudao.module.product.controller.admin.property.vo.value.ProductPropertyValueSaveReqVO;
 import cn.iocoder.yudao.module.product.controller.admin.spu.vo.ProductSkuSaveReqVO;
 import cn.iocoder.yudao.module.product.controller.admin.spu.vo.ProductSpuSaveReqVO;
 import cn.iocoder.yudao.module.product.dal.dataobject.category.ProductCategoryDO;
-import cn.iocoder.yudao.module.product.dal.dataobject.group.ProductGroupDO;
-import cn.iocoder.yudao.module.product.dal.mysql.group.ProductGroupMapper;
 import cn.iocoder.yudao.module.product.service.category.ProductCategoryService;
-import cn.iocoder.yudao.module.product.service.group.ProductGroupService;
 import cn.iocoder.yudao.module.product.service.property.ProductPropertyService;
 import cn.iocoder.yudao.module.product.service.property.ProductPropertyValueService;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -35,16 +31,12 @@ public class YouzanCatalogService {
     private static final Integer ENABLED = CommonStatusEnum.ENABLE.getStatus();
 
     private final ProductCategoryService categories;
-    private final ProductGroupMapper groupMapper;
-    private final ProductGroupService groups;
     private final ProductPropertyService properties;
     private final ProductPropertyValueService values;
 
-    public YouzanCatalogService(ProductCategoryService categories, ProductGroupMapper groupMapper, ProductGroupService groups,
+    public YouzanCatalogService(ProductCategoryService categories,
                                 ProductPropertyService properties, ProductPropertyValueService values) {
         this.categories = categories;
-        this.groupMapper = groupMapper;
-        this.groups = groups;
         this.properties = properties;
         this.values = values;
     }
@@ -102,40 +94,6 @@ public class YouzanCatalogService {
         return item.hints().getOrDefault(column, "").strip();
     }
 
-    private static Set<String> groupNames(List<ImportPlan.Item> items) {
-        Set<String> names = new LinkedHashSet<>();
-        for (var item : items) {
-            Arrays.stream(hint(item, "商品分组").split(";")).map(String::strip).filter(s -> !s.isEmpty()).forEach(names::add);
-        }
-        return names;
-    }
-
-    public List<String> disabledGroups(List<ImportPlan.Item> items) {
-        return groupNames(items).stream().filter(name -> {
-            ProductGroupDO group = groupMapper.selectByName(name);
-            return group != null && !ENABLED.equals(group.getStatus());
-        }).toList();
-    }
-
-    private List<Long> resolveGroups(List<ImportPlan.Item> items, Set<String> issues) {
-        Set<Long> ids = new LinkedHashSet<>();
-        for (String name : groupNames(items)) {
-            if (name.length() > 64) {
-                issues.add("分组名称超过 64 个字符：" + name);
-                continue;
-            }
-            ProductGroupDO group = groupMapper.selectByName(name);
-            if (group == null) {
-                ids.add(groups.createGroup(new ProductGroupSaveReqVO().setName(name).setSort(0).setStatus(ENABLED)));
-            } else if (ENABLED.equals(group.getStatus())) {
-                ids.add(group.getId());
-            } else {
-                issues.add("分组已停用：" + name);
-            }
-        }
-        return List.copyOf(ids);
-    }
-
     Long resolveCategory(List<ImportPlan.Item> items, Options options, String cover, Set<String> issues) {
         var choices = preview(items);
         // 有赞同一商品的多行规格通常重复类目；空白行沿用该商品其他行给出的类目。
@@ -186,6 +144,7 @@ public class YouzanCatalogService {
                 .setMerchantId(options.merchantId()).setBrandId(options.brandId())
                 .setPicUrl(cover).setSliderPicUrls(assets.gallery()).setDescription(assets.description())
                 .setDeliveryTypes(options.deliveryTypes()).setDeliveryTemplateId(options.deliveryTemplateId())
+                .setBuyLimit(0).setBuyLimitLevel("ALL").setPointDiscountRate(BigDecimal.ZERO)
                 .setIsPreSale(presale).setSort(0).setGiveIntegral(0).setSubCommissionType(false)
                 .setVirtualSalesCount(0).setSalesCount(0).setBrowseCount(0).setSpecType(multi);
         if (items.isEmpty()) {
@@ -193,7 +152,6 @@ public class YouzanCatalogService {
         } else {
             form.setCategoryId(resolveCategory(items, options, cover, issues));
         }
-        form.setGroupIds(resolveGroups(items, issues));
         Map<String, String> sourceByProperties = prepareSkus(items, form, assets.skuImages(), issues);
         return new Prepared(form, sourceByProperties, List.copyOf(issues));
     }

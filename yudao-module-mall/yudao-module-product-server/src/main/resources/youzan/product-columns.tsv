@@ -9,7 +9,7 @@ code	商品条码
 code	规格条码
 hint	商品类型
 hint	售卖方式
-hint	商品分组
+ignore	商品分组
 ignore	分享描述
 ignore	商品卖点
 price	价格（元）

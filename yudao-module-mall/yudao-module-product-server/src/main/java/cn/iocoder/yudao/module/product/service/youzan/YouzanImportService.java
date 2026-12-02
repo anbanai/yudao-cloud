@@ -148,7 +148,13 @@ public class YouzanImportService {
     }
 
     private Snapshot decode(Scope scope, String id, Stored stored) throws Exception {
-        return json.readValue(new PreviewCipher(encodedKey).open(scope.aad(id), stored.bytes), Snapshot.class);
+        Snapshot snapshot = json.readValue(new PreviewCipher(encodedKey).open(scope.aad(id), stored.bytes), Snapshot.class);
+        // 未分配商家的预览只比较上传行。旧快照可能因现已忽略的分组而记录冲突。
+        if (scope.merchant == null && !snapshot.unusedColumns().contains("商品分组")) {
+            List<Row> rows = snapshot.lines().stream().map(Line::row).toList();
+            return new Snapshot(evaluate(rows, key -> null), YouzanWorkbook.unused());
+        }
+        return snapshot;
     }
 
     private Stored stored(String id, boolean lock) {
@@ -222,7 +228,12 @@ public class YouzanImportService {
     }
 
     public record ItemDraft(ProductSpuSaveReqVO form, Map<String, String> sourceByProperties, String merchantId, String spuId) {}
-    private record ItemPayload(ProductSpuSaveReqVO form, Map<String, String> sourceByProperties) {}
+    private record ItemPayload(ProductSpuSaveReqVO form, Map<String, String> sourceByProperties) {
+        private ItemPayload {
+            // 草稿读写共用此载荷，兼容历史草稿和旧客户端传来的分组。
+            if (form != null) form.setGroupIds(null);
+        }
+    }
     private record DraftSource(Scope owner, String id, String product, List<Line> lines, long productCount) {
         String aad() { return owner.aad(id) + ":item:" + product; }
     }
@@ -442,6 +453,9 @@ public class YouzanImportService {
         if (totalStock > Integer.MAX_VALUE) throw invalid("商品总库存超过商城上限");
         validateDelivery(scope, form);
         form.setSalesCount(0); form.setBrowseCount(0); form.setVirtualSalesCount(0);
+        form.setGroupIds(null);
+        form.setKeyword(Objects.toString(form.getKeyword(), ""));
+        form.setIntroduction(Objects.toString(form.getIntroduction(), ""));
         Long spu = spus.createUnlistedSpu(form);
         var created = skus.getSkuListBySpuId(spu);
         if (created.size() != keys.size()) throw invalid("规格绑定失败");

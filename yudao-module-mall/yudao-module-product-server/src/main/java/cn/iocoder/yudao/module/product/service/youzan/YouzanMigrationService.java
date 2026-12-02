@@ -72,7 +72,7 @@ public class YouzanMigrationService {
                 .map(c -> new Category(c.getId(), c.getName(), c.getParentId())).toList();
         Map<String, String> products = new LinkedHashMap<>();
         items.forEach(item -> products.putIfAbsent(item.key().product(), item.name()));
-        return new Preview(catalog.preview(items), catalog.disabledGroups(items), enabled,
+        return new Preview(catalog.preview(items), List.of(), enabled,
                 products.entrySet().stream().map(entry -> new Product(entry.getKey(), entry.getValue())).toList());
     }
 

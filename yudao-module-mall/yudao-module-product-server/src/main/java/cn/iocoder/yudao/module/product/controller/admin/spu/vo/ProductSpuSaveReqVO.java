@@ -85,7 +85,7 @@ public class ProductSpuSaveReqVO {
     @Schema(description = "累计限购数，0 表示不限购")
     private Integer buyLimit;
 
-    @Schema(description = "限购等级：ALL/L0/L1/L2/L3")
+    @Schema(description = "限购等级：ALL 表示全部，L 加会员等级数值表示仅该等级可购买")
     private String buyLimitLevel;
 
     @Schema(description = "积分抵扣比例，范围 0..1")

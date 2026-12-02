@@ -56,19 +56,30 @@ class ProductSpuTopLevelRulesTest {
     }
 
     @Test
+    void acceptsConfiguredTierBeyondL3AndRejectsUnconfiguredTier() throws Exception {
+        when(levels.getEnabledLevelValues()).thenReturn(
+                cn.iocoder.yudao.framework.common.pojo.CommonResult.success(List.of(12)));
+        ProductSpuSaveReqVO req = new ProductSpuSaveReqVO().setBuyLimitLevel("L12");
+        validate(req);
+        req.setBuyLimitLevel("L2");
+        assertThatThrownBy(() -> validate(req)).hasCauseInstanceOf(
+                cn.iocoder.yudao.framework.common.exception.ServiceException.class);
+    }
+
+    @Test
     void matchedTagsUseTheSmallestPositiveLimitAndExactTierEligibility() {
         ProductSpuDO spu = new ProductSpuDO();
         spu.setId(7L); spu.setStatus(ProductSpuStatusEnum.ENABLE.getStatus()); spu.setBuyLimit(10);
-        spu.setBuyLimitLevel("L2"); spu.setIsPreSale(true); spu.setDeliveryDays(5);
+        spu.setBuyLimitLevel("L6"); spu.setIsPreSale(true); spu.setDeliveryDays(5);
         spu.setMarketingConfig(new HashMap<String, Object>() {{
                     put("userGroups", Arrays.asList("8", "9"));
                     put("userGroupPurchaseLimits", new LinkedHashMap<String, Integer>() {{ put("8", 4); put("9", 2); }});
                 }});
         when(mapper.selectById(7L)).thenReturn(spu);
-        MemberUserRespDTO user = new MemberUserRespDTO(); user.setId(22L); user.setLevelId(2L); user.setTagIds(Arrays.asList(8L, 9L));
+        MemberUserRespDTO user = new MemberUserRespDTO(); user.setId(22L); user.setLevelId(91L); user.setTagIds(Arrays.asList(8L, 9L));
         when(users.getUser(22L)).thenReturn(cn.iocoder.yudao.framework.common.pojo.CommonResult.success(user));
-        MemberLevelRespDTO level = new MemberLevelRespDTO(); level.setId(2L); level.setLevel(2);
-        when(levels.getMemberLevel(2L)).thenReturn(cn.iocoder.yudao.framework.common.pojo.CommonResult.success(level));
+        MemberLevelRespDTO level = new MemberLevelRespDTO(); level.setId(91L); level.setLevel(6);
+        when(levels.getMemberLevel(91L)).thenReturn(cn.iocoder.yudao.framework.common.pojo.CommonResult.success(level));
 
         ProductSpuAccessRespDTO allowed = service.checkAccess(7L, 22L, 2);
         ProductSpuAccessRespDTO denied = service.checkAccess(7L, 22L, 3);
@@ -77,6 +88,8 @@ class ProductSpuTopLevelRulesTest {
         assertThat(allowed.getEffectiveBuyLimit()).isEqualTo(2);
         assertThat(allowed.getDeliveryDays()).isEqualTo(5);
         assertThat(denied.getPurchasable()).isFalse();
+        level.setLevel(5);
+        assertThat(service.checkAccess(7L, 22L, 1).getPurchasable()).isFalse();
     }
 
     @Test
@@ -109,9 +122,9 @@ class ProductSpuTopLevelRulesTest {
     }
 
     private void validate(ProductSpuSaveReqVO req) throws Exception {
-        Method method = ProductSpuServiceImpl.class.getDeclaredMethod("validateProductRules", ProductSpuSaveReqVO.class);
+        Method method = ProductSpuServiceImpl.class.getDeclaredMethod("validateProductRules", ProductSpuSaveReqVO.class, String.class);
         method.setAccessible(true);
-        method.invoke(service, req);
+        method.invoke(service, req, null);
     }
 
     private ProductSpuSaveReqVO request(Boolean presale, Integer days, Integer limit, BigDecimal ratio) {

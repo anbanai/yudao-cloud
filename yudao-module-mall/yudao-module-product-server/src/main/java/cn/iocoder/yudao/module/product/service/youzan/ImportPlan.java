@@ -8,7 +8,15 @@ public final class ImportPlan {
     private ImportPlan() {}
 
     public record Key(String product, String sku) {}
-    public record Item(Key key, String name, String specification, Integer cents, Integer stock, Map<String,String> hints) {}
+    public record Item(Key key, String name, String specification, Integer cents, Integer stock, Map<String,String> hints) {
+        public Item {
+            // 旧批次和绑定记录仍可能携带来源分组，重导时也按相同字段比较。
+            if (hints != null && hints.containsKey("商品分组")) {
+                hints = new LinkedHashMap<>(hints);
+                hints.remove("商品分组");
+            }
+        }
+    }
     public record Row(int number, Item item, String error) {}
     public record Existing(Item source, Long mallSku, Integer price, Integer stock) {}
     public record Line(Row row, String action, Existing before) {}

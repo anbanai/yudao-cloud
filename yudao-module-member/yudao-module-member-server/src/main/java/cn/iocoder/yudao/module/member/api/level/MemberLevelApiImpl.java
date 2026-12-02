@@ -5,10 +5,12 @@ import cn.iocoder.yudao.module.member.api.level.dto.MemberLevelRespDTO;
 import cn.iocoder.yudao.module.member.convert.level.MemberLevelConvert;
 import cn.iocoder.yudao.module.member.enums.MemberExperienceBizTypeEnum;
 import cn.iocoder.yudao.module.member.service.level.MemberLevelService;
+import cn.iocoder.yudao.module.member.dal.dataobject.level.MemberLevelDO;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.annotation.Resource;
+import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
@@ -29,6 +31,11 @@ public class MemberLevelApiImpl implements MemberLevelApi {
     @Override
     public CommonResult<MemberLevelRespDTO> getMemberLevel(Long id) {
         return success(MemberLevelConvert.INSTANCE.convert02(memberLevelService.getLevel(id)));
+    }
+
+    @Override
+    public CommonResult<List<Integer>> getEnabledLevelValues() {
+        return success(memberLevelService.getEnableLevelList().stream().map(MemberLevelDO::getLevel).toList());
     }
 
     @Override

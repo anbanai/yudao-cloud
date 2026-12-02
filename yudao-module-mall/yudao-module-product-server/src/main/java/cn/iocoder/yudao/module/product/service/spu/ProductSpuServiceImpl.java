@@ -96,7 +96,7 @@ public class ProductSpuServiceImpl implements ProductSpuService {
         categoryService.validateCategory(createReqVO.getCategoryId());
         brandService.validateProductBrand(createReqVO.getBrandId());
         validateMerchantAndBrand(createReqVO.getMerchantId(), createReqVO.getBrandId());
-        validateProductRules(createReqVO);
+        validateProductRules(createReqVO, null);
         // 校验 SKU
         List<ProductSkuSaveReqVO> skuSaveReqList = createReqVO.getSkus();
         productSkuService.validateSkuList(skuSaveReqList, createReqVO.getSpecType());
@@ -128,7 +128,7 @@ public class ProductSpuServiceImpl implements ProductSpuService {
         categoryService.validateCategory(categoryId);
         brandService.validateProductBrand(updateReqVO.getBrandId());
         validateMerchantAndBrand(updateReqVO.getMerchantId(), updateReqVO.getBrandId());
-        validateProductRules(updateReqVO);
+        validateProductRules(updateReqVO, spu.getBuyLimitLevel());
         // 校验SKU
         List<ProductSkuSaveReqVO> skuSaveReqList = updateReqVO.getSkus();
         productSkuService.validateSkuList(skuSaveReqList, updateReqVO.getSpecType());
@@ -167,7 +167,7 @@ public class ProductSpuServiceImpl implements ProductSpuService {
         if (spu.getPointDiscountRate() == null) spu.setPointDiscountRate(BigDecimal.ZERO);
     }
 
-    private void validateProductRules(cn.iocoder.yudao.module.product.controller.admin.spu.vo.ProductSpuSaveReqVO req) {
+    private void validateProductRules(ProductSpuSaveReqVO req, String previousLevel) {
         Boolean presale = req.getIsPreSale();
         Integer days = req.getDeliveryDays();
         if (Boolean.TRUE.equals(presale)) {
@@ -176,7 +176,10 @@ public class ProductSpuServiceImpl implements ProductSpuService {
             throw exception(SPU_MARKETING_CONFIG_INVALID, "现货不能设置预售周期");
         }
         if (req.getBuyLimit() != null && req.getBuyLimit() < 0) throw exception(SPU_MARKETING_CONFIG_INVALID, "限购数不能小于 0");
-        if (req.getBuyLimitLevel() != null && !Arrays.asList("ALL", "L0", "L1", "L2", "L3").contains(req.getBuyLimitLevel())) {
+        String levelRule = req.getBuyLimitLevel();
+        if (levelRule != null && !"ALL".equals(levelRule) && !levelRule.equals(previousLevel)
+                && memberLevelApi.getEnabledLevelValues().getCheckedData().stream()
+                        .noneMatch(level -> levelRule.equals("L" + level))) {
             throw exception(SPU_MARKETING_CONFIG_INVALID, "限购等级无效");
         }
         BigDecimal ratio = req.getPointDiscountRate();

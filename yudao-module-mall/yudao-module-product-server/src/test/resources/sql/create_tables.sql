@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS `product_spu` (
     `is_pre_sale` bit DEFAULT FALSE,
     `delivery_days` int DEFAULT NULL,
     `buy_limit` int NOT NULL DEFAULT 0,
-    `buy_limit_level` varchar(8) NOT NULL DEFAULT 'ALL',
+    `buy_limit_level` varchar(11) NOT NULL DEFAULT 'ALL',
     `point_discount_rate` decimal(4,3) DEFAULT NULL,
     `marketing_config` varchar(2000) DEFAULT NULL,
     "creator" varchar(64) DEFAULT '',
