@@ -234,9 +234,9 @@ public class MemberLevelServiceImpl implements MemberLevelService {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY, rollbackFor = Exception.class)
-    public void restoreHigherLevel(Long userId, Long snapshotLevelId) {
+    public String restoreHigherLevel(Long userId, Long snapshotLevelId) {
         if (snapshotLevelId == null) {
-            return;
+            return null;
         }
         MemberUserDO user = memberUserService.getUserForUpdate(userId);
         if (user == null) {
@@ -251,7 +251,7 @@ public class MemberLevelServiceImpl implements MemberLevelService {
             throw exception(LEVEL_NOT_EXISTS);
         }
         if (current != null && current.getLevel() >= restored.getLevel()) {
-            return;
+            return null;
         }
         if (memberUserMapper.updateById(new MemberUserDO().setId(userId).setLevelId(snapshotLevelId)
                 .setRecoveredFloorLevelId(snapshotLevelId)) != 1) {
@@ -260,6 +260,7 @@ public class MemberLevelServiceImpl implements MemberLevelService {
         MemberLevelRecordDO record = MemberLevelRecordConvert.INSTANCE.copyTo(restored, new MemberLevelRecordDO());
         memberLevelRecordService.createLevelRecord(record.setUserId(userId).setExperience(0)
                 .setUserExperience(user.getExperience()).setDescription("有赞旧等级恢复"));
+        return restored.getName();
     }
 
     @Override

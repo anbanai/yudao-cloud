@@ -107,6 +107,7 @@ class WeixinClaimIdentityServiceTest {
                     .thenThrow(new IllegalStateException("private-provider-details"));
         }
         var error = assertThrows(ServiceException.class, () -> service.verifiedMobile("one-time-code"));
+        assertEquals(1_004_013_002, error.getCode());
         assertFalse(error.getMessage().contains("private-provider-details"));
         assertNull(error.getCause());
         verify(users).getUser(3L);

@@ -97,8 +97,8 @@ class RecoveredPointCreditTest extends BaseDbUnitTest {
             for (var attempt : java.util.List.of(first, second)) {
                 try { granted += attempt.get(10, TimeUnit.SECONDS); }
                 catch (ExecutionException conflict) {
-                    assertInstanceOf(IllegalStateException.class, conflict.getCause());
-                    assertEquals("待领快照已有恢复积分流水", conflict.getCause().getMessage());
+                    var error = assertInstanceOf(cn.iocoder.yudao.framework.common.exception.ServiceException.class, conflict.getCause());
+                    assertEquals(1_004_013_001, error.getCode());
                     rejected++;
                 }
             }

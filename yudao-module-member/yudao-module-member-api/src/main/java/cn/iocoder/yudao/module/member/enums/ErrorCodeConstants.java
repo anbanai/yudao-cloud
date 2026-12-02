@@ -56,4 +56,9 @@ public interface ErrorCodeConstants {
     ErrorCode GROUP_NOT_EXISTS = new ErrorCode(1_004_012_000, "用户分组不存在");
     ErrorCode GROUP_HAS_USER = new ErrorCode(1_004_012_001, "用户分组下存在用户，无法删除");
 
+    // ========== 旧资产恢复 1-004-013-000 ==========
+    ErrorCode CLAIM_MOBILE_MISMATCH = new ErrorCode(1_004_013_000, "请使用原会员手机号登录并授权");
+    ErrorCode CLAIM_REVIEW_REQUIRED = new ErrorCode(1_004_013_001, "旧资产领取记录需核对，请联系客服");
+    ErrorCode CLAIM_PHONE_AUTH_FAILED = new ErrorCode(1_004_013_002, "未能核实微信手机号，请重新授权中国大陆手机号");
+
 }

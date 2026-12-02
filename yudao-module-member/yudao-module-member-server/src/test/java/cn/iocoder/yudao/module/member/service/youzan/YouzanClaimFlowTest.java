@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.member.service.youzan;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
@@ -26,6 +27,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.file.*;
 import java.util.List;
 import java.util.concurrent.*;
+import static cn.iocoder.yudao.module.member.enums.ErrorCodeConstants.CLAIM_REVIEW_REQUIRED;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -76,6 +78,7 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
             jdbc.execute("alter table member_youzan_point_snapshot alter column merchant_id drop not null");
             jdbc.execute("alter table member_youzan_point_snapshot add column if not exists claimed_user_id bigint");
             jdbc.execute("alter table member_youzan_point_snapshot add column if not exists claimed_at timestamp");
+            jdbc.execute("alter table member_youzan_point_snapshot add column if not exists claimed_upgrade_name varchar(64)");
         }
         jdbc.execute("create table if not exists member_point_record(id bigint auto_increment primary key,user_id bigint,biz_type int,biz_id varchar(64),point int,total_point int,title varchar(64),description varchar(255),status int,effective_time timestamp,point_calculate_price int,point_give_base int,point_give_multiplier int,creator varchar(64),updater varchar(64),create_time timestamp,update_time timestamp,deleted boolean default false,tenant_id bigint default 1)");
         jdbc.execute("create table if not exists member_level_record(id bigint auto_increment primary key,user_id bigint,level_id bigint,level int,discount_percent int,experience int,user_experience int,remark varchar(255),description varchar(255),creator varchar(64),updater varchar(64),create_time timestamp,update_time timestamp,deleted boolean default false,tenant_id bigint default 1)");
@@ -130,8 +133,8 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
         var history = jdbc.queryForList("select * from member_point_record order by id");
         var accounts = jdbc.queryForList("select * from member_user order by id");
         var snapshot = jdbc.queryForList("select * from member_youzan_point_snapshot");
-        var error = assertThrows(IllegalStateException.class, () -> claims.recover(11L, MOBILE));
-        assertEquals("待领快照已有恢复积分流水", error.getMessage());
+        var error = assertThrows(ServiceException.class, () -> claims.recover(11L, MOBILE));
+        assertEquals(CLAIM_REVIEW_REQUIRED.getCode(), error.getCode());
         assertEquals(history, jdbc.queryForList("select * from member_point_record order by id"));
         assertEquals(accounts, jdbc.queryForList("select * from member_user order by id"));
         assertEquals(snapshot, jdbc.queryForList("select * from member_youzan_point_snapshot"));
@@ -153,9 +156,9 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
 
     @Test void cleanZeroPointSnapshotRestoresOnlyLevelAndRetriesReadOnly() {
         jdbc.update("update member_youzan_point_snapshot set legacy_points=0");
-        assertEquals(new YouzanAssetClaimService.Result("RESTORED", 0), claims.recover(11L, MOBILE));
+        assertEquals(new YouzanAssetClaimService.Result("RESTORED", 0, 0, "L3"), claims.recover(11L, MOBILE));
         var receipt = jdbc.queryForList("select * from member_youzan_point_snapshot");
-        assertEquals(new YouzanAssetClaimService.Result("ALREADY_RESTORED", 0), claims.recover(11L, MOBILE));
+        assertEquals(new YouzanAssetClaimService.Result("ALREADY_RESTORED", 0, 0, "L3"), claims.recover(11L, MOBILE));
         assertEquals(receipt, jdbc.queryForList("select * from member_youzan_point_snapshot"));
         assertEquals(1, scalar("select count(*) from member_user where id=11 and point=30 and experience=120 and level_id=103 and recovered_floor_level_id=103"));
         assertEquals(1, scalar("select count(*) from member_level_record"));
@@ -167,8 +170,32 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
         addHistory(12, 2, 3, 100, snapshotId());
         addHistory(12, 1, 2, 100, snapshotId());
         addHistory(12, 1, 3, 100, "unrelated");
-        assertEquals(new YouzanAssetClaimService.Result("RESTORED", 100), claims.recover(11L, MOBILE));
+        assertEquals(new YouzanAssetClaimService.Result("RESTORED", 100, 100, "L3"), claims.recover(11L, MOBILE));
         assertPaid();
+    }
+
+    @Test void receiptShowsUpgradedLevelAndPreviouslyRecoveredPoints() {
+        var first = claims.recover(11L, MOBILE);
+        assertEquals("L3", first.upgradedLevelName());
+        jdbc.update("update member_youzan_point_snapshot set deleted=1");
+        var repeat = claims.recover(11L, MOBILE);
+        assertEquals("ALREADY_RESTORED", repeat.status());
+        assertEquals("L3", repeat.upgradedLevelName());
+        assertEquals(100, repeat.recoveredPoint());
+        assertEquals(0, repeat.addedPoint());
+    }
+
+    @Test void keepsHigherLevelAndReportsOnlyCreditedPoints() {
+        jdbc.update("update member_user set level_id=105 where id=11");
+        assertEquals(new YouzanAssetClaimService.Result("RESTORED", 100, 100, null), claims.recover(11L, MOBILE));
+        assertEquals(105, scalar("select level_id from member_user where id=11"));
+    }
+
+    @Test void incompatibleBoundMobileDoesNotPay() {
+        jdbc.update("update member_user set mobile='13800000002' where id=11");
+        var error = assertThrows(ServiceException.class, () -> claims.recover(11L, MOBILE));
+        assertEquals(1_004_013_000, error.getCode());
+        assertEquals(0, scalar("select count(*) from member_point_record"));
     }
 
     @Test void authorizedEndpointPaysOnce() {
@@ -236,9 +263,9 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
         java.util.function.LongFunction<Future<Boolean>> submit = id -> pool.submit(() -> {
             ready.countDown();
             if (!fire.await(5, TimeUnit.SECONDS)) throw new AssertionError("start timed out");
-            try { return inTenant(id, MOBILE).equals(new YouzanAssetClaimService.Result("RESTORED", 100)); }
-            catch (cn.iocoder.yudao.framework.common.exception.ServiceException e) {
-                assertEquals(403, e.getCode());
+            try { return inTenant(id, MOBILE).equals(new YouzanAssetClaimService.Result("RESTORED", 100, 100, "L3")); }
+            catch (ServiceException e) {
+                assertEquals(CLAIM_REVIEW_REQUIRED.getCode(), e.getCode());
                 return false;
             }
         });
@@ -277,8 +304,8 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
         try {
             var a = submit.apply(11L); var b = submit.apply(12L);
             assertTrue(ready.await(5, TimeUnit.SECONDS)); fire.countDown();
-            assertEquals(new YouzanAssetClaimService.Result("RESTORED", 100), a.get(15, TimeUnit.SECONDS));
-            assertEquals(new YouzanAssetClaimService.Result("RESTORED", 70), b.get(15, TimeUnit.SECONDS));
+            assertEquals(new YouzanAssetClaimService.Result("RESTORED", 100, 100, "L3"), a.get(15, TimeUnit.SECONDS));
+            assertEquals(new YouzanAssetClaimService.Result("RESTORED", 70, 70, "L3"), b.get(15, TimeUnit.SECONDS));
             assertEquals(130, scalar("select point from member_user where id=11"));
             assertEquals(110, scalar("select point from member_user where id=12"));
             assertEquals(2, scalar("select count(distinct claimed_user_id) from member_youzan_point_snapshot where restore_status=1 and claimed_at is not null"));
@@ -310,7 +337,7 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
             when(weixin.verifiedMobile("authorized")).thenReturn(MOBILE);
             var request = new AppMemberUserUpdateMobileByWeixinReqVO();
             request.setCode("authorized");
-            assertEquals(new YouzanAssetClaimService.Result("RESTORED", 25), endpoint.recover(request).getCheckedData());
+            assertEquals(new YouzanAssetClaimService.Result("RESTORED", 25, 25, "L3"), endpoint.recover(request).getCheckedData());
             assertEquals("ALREADY_RESTORED", endpoint.recover(request).getCheckedData().status());
         }
         assertEquals(55, scalar("SELECT point FROM member_user WHERE id=11"));
@@ -329,7 +356,7 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
 
     @Test void equivalentDirectAndHistoricalRowsPayOnlyOnceEvenAfterTheSourceChanges() {
         addDirectCopy();
-        assertEquals(new YouzanAssetClaimService.Result("RESTORED", 100), claims.recover(11L, MOBILE));
+        assertEquals(new YouzanAssetClaimService.Result("RESTORED", 100, 100, "L3"), claims.recover(11L, MOBILE));
         jdbc.update("UPDATE member_youzan_point_snapshot SET merchant_id=8, deleted=1 WHERE merchant_id=9");
         assertEquals("ALREADY_RESTORED", claims.recover(11L, MOBILE).status());
         assertEquals(130, scalar("SELECT point FROM member_user WHERE id=11"));
@@ -339,11 +366,11 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
     @Test void conflictingDirectAndLegacySnapshotsOrUnreceiptedCreditsBlockPayment() {
         addDirectCopy();
         jdbc.update("UPDATE member_youzan_point_snapshot SET legacy_points=200 WHERE merchant_id IS NULL");
-        assertThrows(IllegalStateException.class, () -> claims.recover(11L, MOBILE));
+        assertThrows(ServiceException.class, () -> claims.recover(11L, MOBILE));
         String id = jdbc.queryForObject("SELECT id FROM member_youzan_point_snapshot WHERE merchant_id=9", String.class);
         jdbc.update("UPDATE member_youzan_point_snapshot SET merchant_id=8, deleted=1 WHERE merchant_id=9");
         addHistory(12, 1, 3, 25, id);
-        assertThrows(IllegalStateException.class, () -> claims.recover(11L, MOBILE));
+        assertThrows(ServiceException.class, () -> claims.recover(11L, MOBILE));
         assertEquals(30, scalar("SELECT point FROM member_user WHERE id=11"));
         assertEquals(0, scalar("SELECT COUNT(*) FROM member_youzan_point_snapshot WHERE restore_status=1"));
     }

@@ -20,6 +20,7 @@ import java.time.LocalDateTime;
 
 import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.FORBIDDEN;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.member.enums.ErrorCodeConstants.CLAIM_PHONE_AUTH_FAILED;
 
 @Service
 @RequiredArgsConstructor
@@ -62,14 +63,18 @@ public class WeixinClaimIdentityService {
             if (binding == null || !userId.equals(binding.getUserId()) || !sessions.matches(tenant, userId, token, binding.getOpenid())) {
                 throw exception(FORBIDDEN);
             }
+        } catch (RuntimeException ignored) {
+            throw exception(FORBIDDEN);
+        }
+        try {
             var phone = weixin.exchangeWxMaPhoneNumber(MEMBER, phoneCode).getCheckedData();
             if (phone != null && "86".equals(phone.getCountryCode()) && phone.getPurePhoneNumber() != null
                     && phone.getPurePhoneNumber().matches("1[3-9][0-9]{9}")) {
                 return phone.getPurePhoneNumber();
             }
         } catch (RuntimeException ignored) {
-            throw exception(FORBIDDEN);
+            throw exception(CLAIM_PHONE_AUTH_FAILED);
         }
-        throw exception(FORBIDDEN);
+        throw exception(CLAIM_PHONE_AUTH_FAILED);
     }
 }

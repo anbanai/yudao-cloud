@@ -20,6 +20,8 @@ import java.util.Objects;
 
 import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.FORBIDDEN;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.member.enums.ErrorCodeConstants.CLAIM_MOBILE_MISMATCH;
+import static cn.iocoder.yudao.module.member.enums.ErrorCodeConstants.CLAIM_REVIEW_REQUIRED;
 
 @Service
 @RequiredArgsConstructor
@@ -31,7 +33,7 @@ public class YouzanAssetClaimService {
     private final MemberLevelService levels;
     private final MemberPointRecordMapper records;
 
-    public record Result(String status, int addedPoint) { }
+    public record Result(String status, int addedPoint, int recoveredPoint, String upgradedLevelName) { }
 
     @Transactional(rollbackFor = Exception.class)
     public Result recover(Long userId, String verifiedMobile) {
@@ -42,44 +44,51 @@ public class YouzanAssetClaimService {
         if (TenantContextHolder.isIgnore() || userId == null || mobile == null || !StringUtils.hasText(secret)) throw exception(FORBIDDEN);
         String hash = YouzanCustomerImportRules.keyedHash(mobile, secret);
         MemberUserDO user = users.selectByIdForUpdate(userId);
-        if (user == null || !tenant.equals(user.getTenantId()) || !CommonStatusEnum.isEnable(user.getStatus())
-                || (StringUtils.hasText(user.getMobile()) && !mobile.equals(user.getMobile()))) throw exception(FORBIDDEN);
+        if (user == null || !tenant.equals(user.getTenantId()) || !CommonStatusEnum.isEnable(user.getStatus())) throw exception(FORBIDDEN);
+        if (StringUtils.hasText(user.getMobile()) && !mobile.equals(user.getMobile())) {
+            throw exception(CLAIM_MOBILE_MISMATCH);
+        }
         var matches = snapshots.lockByMobile(hash);
         var eligible = matches.stream().filter(snapshot -> !snapshot.deleted()
                 && (snapshot.merchantId() == null || Objects.equals(source, snapshot.merchantId()) && source > 0)).toList();
-        if (eligible.isEmpty()) return new Result("NOT_FOUND", 0);
+        String encryptedMobile = EncryptTypeHandler.encrypt(mobile);
+        Result receipt = null;
+        for (var row : matches) {
+            if (row.status() == 1 && row.dated() && userId.equals(row.claimant())) {
+                if (!encryptedMobile.equals(row.encryptedMobile()) || receipt != null || row.points() < 0) {
+                    throw exception(CLAIM_REVIEW_REQUIRED);
+                }
+                receipt = new Result("ALREADY_RESTORED", 0, row.points(), row.upgradedLevelName());
+            }
+        }
+        if (eligible.isEmpty()) return receipt != null ? receipt : new Result("NOT_FOUND", 0, 0, null);
 
         var snapshot = eligible.get(0);
-        String encryptedMobile = EncryptTypeHandler.encrypt(mobile);
         if (eligible.stream().anyMatch(row -> !Objects.equals(row.fingerprint(), snapshot.fingerprint())
                 || row.points() != snapshot.points() || !Objects.equals(row.levelId(), snapshot.levelId()))) {
-            throw new IllegalStateException("手机号匹配的来源资产不一致，请核对后再领取");
+            throw exception(CLAIM_REVIEW_REQUIRED);
         }
-        boolean alreadyClaimed = false;
         for (var row : matches) {
-            if (!encryptedMobile.equals(row.encryptedMobile())) throw exception(FORBIDDEN);
-            if (row.status() == 1 && row.dated() && userId.equals(row.claimant())) {
-                alreadyClaimed = true;
-                continue;
-            }
-            if (row.status() != 0 || row.dated() || row.claimant() != null || row.points() < 0) throw exception(FORBIDDEN);
+            if (!encryptedMobile.equals(row.encryptedMobile())) throw exception(CLAIM_REVIEW_REQUIRED);
+            if (row.status() == 1 && row.dated() && userId.equals(row.claimant())) continue;
+            if (row.status() != 0 || row.dated() || row.claimant() != null || row.points() < 0) throw exception(CLAIM_REVIEW_REQUIRED);
             // Old receipts and even soft-deleted snapshots remain evidence of a prior payment.
             if (row.id() != snapshot.id() && records.findHistoricalRecovery(tenant, Long.toString(row.id())) != null) {
-                throw new IllegalStateException("待领快照已有恢复积分流水");
+                throw exception(CLAIM_REVIEW_REQUIRED);
             }
         }
-        if (alreadyClaimed) return new Result("ALREADY_RESTORED", 0);
+        if (receipt != null) return receipt;
         int addedPoint = points.credit(userId, snapshot.id(), snapshot.points());
         if (!StringUtils.hasText(user.getMobile())) {
-            if (users.selectByMobile(mobile) != null) throw exception(FORBIDDEN);
+            if (users.selectByMobile(mobile) != null) throw exception(CLAIM_MOBILE_MISMATCH);
             try {
                 if (users.updateById(new MemberUserDO().setId(userId).setMobile(mobile)) != 1) throw exception(FORBIDDEN);
             } catch (org.springframework.dao.DuplicateKeyException conflict) {
-                throw exception(FORBIDDEN);
+                throw exception(CLAIM_MOBILE_MISMATCH);
             }
         }
-        levels.restoreHigherLevel(userId, snapshot.levelId());
-        snapshots.markClaimed(snapshot.id(), hash, userId);
-        return new Result("RESTORED", addedPoint);
+        String upgradedLevelName = levels.restoreHigherLevel(userId, snapshot.levelId());
+        snapshots.markClaimed(snapshot.id(), hash, userId, upgradedLevelName);
+        return new Result("RESTORED", addedPoint, addedPoint, upgradedLevelName);
     }
 }

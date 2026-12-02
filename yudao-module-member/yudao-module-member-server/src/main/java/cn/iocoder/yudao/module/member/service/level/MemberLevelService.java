@@ -89,7 +89,8 @@ public interface MemberLevelService {
      */
     void updateUserLevel(MemberUserUpdateLevelReqVO updateReqVO);
 
-    void restoreHigherLevel(Long userId, Long snapshotLevelId);
+    /** 返回本次提升后的等级名称，保留当前等级时返回 null。 */
+    String restoreHigherLevel(Long userId, Long snapshotLevelId);
 
     /**
      * 增加会员经验

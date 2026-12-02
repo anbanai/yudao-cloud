@@ -16,6 +16,9 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.member.enums.ErrorCodeConstants.CLAIM_REVIEW_REQUIRED;
+
 @Service
 @RequiredArgsConstructor
 public class RecoveredPointCreditService {
@@ -31,7 +34,7 @@ public class RecoveredPointCreditService {
         if (user == null) throw new IllegalStateException("领取账户不存在");
         String bizId = Long.toString(snapshotId);
         if (records.findHistoricalRecovery(user.getTenantId(), bizId) != null) {
-            throw new IllegalStateException("待领快照已有恢复积分流水");
+            throw exception(CLAIM_REVIEW_REQUIRED);
         }
         if (amount == 0) return 0;
         int before = Objects.requireNonNullElse(user.getPoint(), 0);
