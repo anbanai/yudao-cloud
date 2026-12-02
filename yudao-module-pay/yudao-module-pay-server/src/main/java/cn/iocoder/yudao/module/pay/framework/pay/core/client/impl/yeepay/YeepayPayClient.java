@@ -60,6 +60,8 @@ import static cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString
 public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
 
     private static final String PRE_PAY_PATH = "/rest/v1.0/aggpay/pre-pay";
+    private static final String COMBINE_ORDER_PATH = "/rest/v1.0/trade/order";
+    private static final String COMBINE_ORDER_QUERY_PATH = "/rest/v1.0/trade/order/combine-query";
     private static final String PAY_QUERY_PATH = "/rest/v1.0/trade/order/query";
     private static final String REFUND_PATH = "/rest/v1.0/trade/refund";
     private static final String REFUND_QUERY_PATH = "/rest/v1.0/trade/refund/query";
@@ -141,9 +143,12 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
 
     @Override
     protected PayOrderRespDTO doUnifiedOrder(PayOrderUnifiedReqDTO reqDTO) {
-        config.validateFullAmountDivideGuarantee();
-        requireMerchantSnapshot(reqDTO.getParentMerchantNo(), reqDTO.getCollectionMerchantNo());
+        String token = extra(reqDTO, "token");
+        if (StrUtil.isBlank(token)) {
+            throw new IllegalArgumentException("易宝合单交易 token 不能为空");
+        }
         Map<String, Object> params = new LinkedHashMap<>();
+        params.put("token", token);
         params.put("payWay", "MINI_PROGRAM");
         params.put("channel", "WECHAT");
         params.put("scene", "ONLINE");
@@ -156,22 +161,11 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
         params.put("expiredTime", reqDTO.getExpireTime().format(YEEPAY_DATETIME_FORMATTER));
         params.put("notifyUrl", callbackUrl(config.getPaymentNotifyUrl(), reqDTO.getNotifyUrl()));
         params.put("csUrl", callbackUrl(config.getClearingNotifyUrl(), null));
-        params.put("fundProcessType", config.getFundProcessType());
+        params.put("fundProcessType", YeepayPayClientConfig.FUND_PROCESS_TYPE_DELAY_SETTLE);
         params.put("parentMerchantNo", reqDTO.getParentMerchantNo());
-        params.put("merchantNo", reqDTO.getCollectionMerchantNo());
         if (StrUtil.isNotBlank(config.getFeeSubsidyInfo())) {
             params.put("feeSubsidyInfo", config.getFeeSubsidyInfo());
         }
-        // The official aggregate-pay contract requires divideDetail whenever the order is
-        // marked for settlement/division. DELAY_SETTLE still sends the immutable snapshot here;
-        // /divide/apply is the later execution request after payment/clearing, not a replacement
-        // for the pre-pay declaration.
-        String divideDetail = extra(reqDTO, "divideDetail");
-        if (StrUtil.isBlank(divideDetail)) {
-            throw new IllegalArgumentException("需要分账的聚合支付必须提供 divideDetail");
-        }
-        params.put("divideDetail", divideDetail);
-
         Map<String, Object> response = post(PRE_PAY_PATH, params);
         if (!isSuccess(response)) {
             return PayOrderRespDTO.closedOf(text(response, "code"), text(response, "message", "msg"),
@@ -193,6 +187,43 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
         result.setChannelOrderNo(channelOrderNo);
         result.setChannelUserId(text(response, "userId", "openId"));
         return result;
+    }
+
+    /** 创建平台商合单交易订单。网络结果不明时，使用原主单号查询原订单。 */
+    public Map<String, Object> createCombineOrder(String orderId, String parentMerchantNo, Integer price,
+                                                   String notifyUrl, String csUrl, String subOrderDetail) {
+        if (StrUtil.isBlank(orderId) || StrUtil.isBlank(parentMerchantNo)
+                || StrUtil.isBlank(subOrderDetail)) {
+            throw new IllegalArgumentException("易宝合单交易下单缺少主单号、平台商编或子单明细");
+        }
+        List<?> subOrders;
+        try {
+            subOrders = JsonUtils.parseArray(subOrderDetail, Object.class);
+        } catch (RuntimeException invalid) {
+            throw new IllegalArgumentException("易宝合单子单明细必须是 JSON 数组", invalid);
+        }
+        if (subOrders == null || subOrders.isEmpty() || subOrders.size() > 30) {
+            throw new IllegalArgumentException("易宝合单子单数量必须为 1 至 30 个");
+        }
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("orderId", orderId);
+        params.put("parentMerchantNo", parentMerchantNo);
+        params.put("orderAmount", money(price));
+        params.put("notifyUrl", notifyUrl);
+        params.put("csUrl", csUrl);
+        params.put("subOrderDetail", subOrderDetail);
+        try {
+            return post(COMBINE_ORDER_PATH, params);
+        } catch (RuntimeException unknown) {
+            Map<String, Object> query = new LinkedHashMap<>();
+            query.put("orderId", orderId);
+            query.put("parentMerchantNo", parentMerchantNo);
+            Map<String, Object> response = query(COMBINE_ORDER_QUERY_PATH, query);
+            if (isSuccess(response) && StrUtil.isNotBlank(text(response, "token"))) {
+                return response;
+            }
+            throw unknown;
+        }
     }
 
     /**
