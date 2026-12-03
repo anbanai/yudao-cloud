@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.product.controller.admin.spu.vo;
 
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
 import jakarta.validation.constraints.NotNull;
 import org.junit.jupiter.api.Test;
 
@@ -8,11 +10,14 @@ import java.lang.reflect.ParameterizedType;
 import java.util.Arrays;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 class ProductSpuSaveReqVOTest {
+
+    private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 
     @Test
     void testGroupIdsIsOptionalWithoutChangingRequiredCategory() throws NoSuchFieldException {
@@ -29,6 +34,18 @@ class ProductSpuSaveReqVOTest {
 
         Field responseGroupIdsField = ProductSpuRespVO.class.getDeclaredField("groupIds");
         assertEquals(List.class, responseGroupIdsField.getType());
+    }
+
+    @Test
+    void testDescriptionMayBeEmpty() {
+        var request = new ProductSpuSaveReqVO().setDescription("");
+
+        assertFalse(validator.validate(request).stream()
+                .anyMatch(violation -> violation.getPropertyPath().toString().equals("description")));
+
+        request.setDescription(null);
+        assertFalse(validator.validate(request).stream()
+                .anyMatch(violation -> violation.getPropertyPath().toString().equals("description")));
     }
 
 }

@@ -25,8 +25,7 @@ public class ProductSpuSaveReqVO {
     @Schema(description = "商品简介", requiredMode = Schema.RequiredMode.REQUIRED, example = "清凉小短袖简介")
     private String introduction;
 
-    @Schema(description = "商品详情", requiredMode = Schema.RequiredMode.REQUIRED, example = "清凉小短袖详情")
-    @NotEmpty(message = "商品详情不能为空")
+    @Schema(description = "商品详情", example = "清凉小短袖详情")
     private String description;
 
     @Schema(description = "商品分类编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
