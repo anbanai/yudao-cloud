@@ -127,6 +127,13 @@ class MemberYouzanImportServiceTest {
             service.preview(workbook(false), 9L);
             saved.get().setExpiresAt(LocalDateTime.now().minusSeconds(1));
             assertThrows(IllegalStateException.class, () -> service.confirm(12L));
+            when(levels.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                    MemberLevelDO.builder().id(1L).name("合成等级1").build(),
+                    MemberLevelDO.builder().id(2L).name("合成等级1").build()));
+            var ambiguous = service.preview(workbook(false), 9L);
+            assertEquals(0, ambiguous.validCount());
+            assertNull(ambiguous.rows().get(0).levelName());
+            assertTrue(ambiguous.rows().get(0).outcome().contains("启用等级"));
         } finally { TenantContextHolder.clear(); }
     }
 }

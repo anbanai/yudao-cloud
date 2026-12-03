@@ -69,10 +69,12 @@ public class MemberYouzanImportService {
     private Map<String, Long> enabledLevels(boolean lock) {
         var levels = levelMapper.selectList(new LambdaQueryWrapper<MemberLevelDO>().eq(MemberLevelDO::getStatus, 0).orderByAsc(MemberLevelDO::getId).last(lock, "FOR UPDATE"));
         Map<String, Long> byName = new HashMap<>();
-        if (levels.size() == 5) {
-            for (var level : levels) byName.put(level.getName(), level.getId());
+        for (MemberLevelDO level : levels) {
+            String name = level.getName();
+            // A duplicate name in historical data cannot identify a unique level.
+            byName.put(name, byName.containsKey(name) ? null : level.getId());
         }
-        return byName.size() == 5 ? byName : Map.of();
+        return byName;
     }
 
     private String observed(MemberYouzanPointSnapshotDO snapshot) {
@@ -116,7 +118,7 @@ public class MemberYouzanImportService {
             String level = get(row, 8);
             Long mappedLevelId = level == null || level.isBlank() ? null : levels.get(level);
             if (error == null && conflicts.contains(YouzanCustomerImportRules.normalizeMobile(mobile))) error = "同一手机号的资产记录冲突，整组跳过";
-            if (error == null && level != null && !level.isBlank() && mappedLevelId == null) error = "免费等级未匹配当前五档配置";
+            if (error == null && level != null && !level.isBlank() && mappedLevelId == null) error = "免费等级未匹配到唯一的启用等级";
             if (error == null && get(row, 7) != null && !get(row, 7).isBlank() && parseNonNegativeInteger(get(row, 7)) == null) error = "成长值必须为非负整数";
             String outcome = "待导入快照";
             YouzanCustomerImportRules.SnapshotDisposition disposition = error == null

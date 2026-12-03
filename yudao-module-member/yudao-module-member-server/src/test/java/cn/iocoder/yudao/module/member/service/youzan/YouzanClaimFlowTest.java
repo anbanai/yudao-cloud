@@ -14,6 +14,8 @@ import cn.iocoder.yudao.module.member.service.user.MemberUserService;
 import jakarta.annotation.Resource;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.*;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -319,6 +321,7 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
     @Test void verifiedDirectMobileRecoversWithoutConfiguredSource() throws Exception {
         jdbc.update("UPDATE member_user SET tenant_id=2 WHERE id=11");
         jdbc.update("UPDATE member_level SET tenant_id=2");
+        jdbc.update("UPDATE member_level SET status=1 WHERE level=5");
         TenantContextHolder.setTenantId(2L);
         try (var workbook = new XSSFWorkbook(); var bytes = new ByteArrayOutputStream(); var security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(2L);
@@ -354,6 +357,51 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
                 """);
     }
 
+    @Test void recoveryEntryRequiresReceiptForCurrentTenantUserAndPhone() {
+        var account = users.selectById(11L);
+        account.setMobile(MOBILE);
+        assertFalse(claims.hasCompletedRecovery(account));
+        claims.recover(11L, MOBILE);
+        assertTrue(claims.hasCompletedRecovery(account));
+        addDirectCopy();
+        assertTrue(claims.hasCompletedRecovery(account));
+        jdbc.update("UPDATE member_youzan_point_snapshot SET legacy_points=200 WHERE merchant_id IS NULL");
+        assertFalse(claims.hasCompletedRecovery(account));
+        jdbc.update("UPDATE member_youzan_point_snapshot SET deleted=1 WHERE merchant_id IS NULL");
+        assertTrue(claims.hasCompletedRecovery(account));
+        account.setMobile("13800000098");
+        assertFalse(claims.hasCompletedRecovery(account));
+        account.setMobile(MOBILE).setId(12L);
+        assertFalse(claims.hasCompletedRecovery(account));
+        account.setId(11L);
+        TenantContextHolder.setTenantId(2L);
+        assertFalse(claims.hasCompletedRecovery(account));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "UPDATE member_youzan_point_snapshot SET legacy_points=200 WHERE merchant_id IS NULL",
+            "UPDATE member_youzan_point_snapshot SET restore_status=1, claimed_user_id=12, claimed_at=CURRENT_TIMESTAMP WHERE merchant_id IS NULL",
+            "UPDATE member_youzan_point_snapshot SET encrypted_mobile='invalid' WHERE merchant_id=9",
+            "UPDATE member_youzan_point_snapshot SET legacy_points=-1 WHERE merchant_id=9",
+            "UPDATE member_point_record SET user_id=12 WHERE biz_type=3",
+            "UPDATE member_point_record SET point=0 WHERE biz_type=3",
+            "DELETE FROM member_point_record WHERE biz_type=3",
+            "INSERT INTO member_point_record (user_id, tenant_id, biz_type, biz_id, point, total_point, title) SELECT 11,1,3,CONCAT('',id),25,155,'fixture' FROM member_youzan_point_snapshot WHERE merchant_id IS NULL"
+    })
+    void inconsistentArchivedReceiptRequiresReviewInOverviewAndClaim(String breakReceipt) {
+        claims.recover(11L, MOBILE);
+        addDirectCopy();
+        jdbc.update("UPDATE member_youzan_point_snapshot SET deleted=1 WHERE merchant_id=9");
+        jdbc.update(breakReceipt);
+        var account = users.selectById(11L);
+        assertFalse(claims.hasCompletedRecovery(account));
+        var error = assertThrows(ServiceException.class, () -> claims.recover(11L, MOBILE));
+        assertEquals(CLAIM_REVIEW_REQUIRED.getCode(), error.getCode());
+        assertEquals(130, scalar("SELECT point FROM member_user WHERE id=11"));
+        assertEquals(1, scalar("SELECT COUNT(*) FROM member_point_batch"));
+    }
+
     @Test void equivalentDirectAndHistoricalRowsPayOnlyOnceEvenAfterTheSourceChanges() {
         addDirectCopy();
         assertEquals(new YouzanAssetClaimService.Result("RESTORED", 100, 100, "L3"), claims.recover(11L, MOBILE));
@@ -373,6 +421,15 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
         assertThrows(ServiceException.class, () -> claims.recover(11L, MOBILE));
         assertEquals(30, scalar("SELECT point FROM member_user WHERE id=11"));
         assertEquals(0, scalar("SELECT COUNT(*) FROM member_youzan_point_snapshot WHERE restore_status=1"));
+    }
+
+    @Test void otherMembersArchivedReceiptOutsideSourceIsInvisible() {
+        claims.recover(11L, MOBILE);
+        jdbc.update("UPDATE member_youzan_point_snapshot SET merchant_id=8 WHERE merchant_id=9");
+        secondAccount();
+        assertEquals("NOT_FOUND", claims.recover(12L, MOBILE).status());
+        assertEquals("ALREADY_RESTORED", claims.recover(11L, MOBILE).status());
+        assertEquals(1, scalar("SELECT COUNT(*) FROM member_point_record"));
     }
 
     @Test void deniedAndWrongSourceCannotBindOrPay() {

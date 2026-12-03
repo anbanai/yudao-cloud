@@ -6,9 +6,9 @@ import cn.iocoder.yudao.module.member.controller.app.benefits.vo.AppMemberBenefi
 import cn.iocoder.yudao.module.member.controller.app.benefits.vo.AppMemberBenefitsOverviewRespVO;
 import cn.iocoder.yudao.module.member.dal.dataobject.level.MemberLevelDO;
 import cn.iocoder.yudao.module.member.dal.dataobject.user.MemberUserDO;
-import cn.iocoder.yudao.module.member.service.config.MemberConfigService;
 import cn.iocoder.yudao.module.member.service.level.MemberLevelService;
 import cn.iocoder.yudao.module.member.service.user.MemberUserService;
+import cn.iocoder.yudao.module.member.service.youzan.YouzanAssetClaimService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.validation.annotation.Validated;
@@ -36,7 +36,7 @@ public class AppMemberBenefitsController {
     @Resource
     private MemberLevelService levelService;
     @Resource
-    private MemberConfigService configService;
+    private YouzanAssetClaimService claimService;
 
     @GetMapping("/overview")
     @Operation(summary = "获得当前会员等级和权益")
@@ -44,6 +44,7 @@ public class AppMemberBenefitsController {
         MemberUserDO user = userService.getUser(getLoginUserId());
         MemberLevelDO level = levelService.getLevel(user.getLevelId());
         AppMemberBenefitsOverviewRespVO result = buildOverview(user, level);
+        result.setYouzanAssetsRecovered(claimService.hasCompletedRecovery(user));
         return success(result);
     }
 
@@ -68,9 +69,8 @@ public class AppMemberBenefitsController {
                 .sorted(Comparator.comparing(MemberLevelDO::getLevel))
                 .map(this::buildLevelBenefits)
                 .collect(Collectors.toList()));
-        if (configService.getConfig() != null) {
-            Integer pointGive = configService.getConfig().getPointTradeGivePoint();
-            result.setPointTradeGiveMultiplier(pointGive == null ? 1000 : pointGive * 10);
+        if (level != null && level.getPointTradeGiveMultiplier() != null) {
+            result.setPointTradeGiveMultiplier(level.getPointTradeGiveMultiplier());
         }
         return result;
     }

@@ -23,10 +23,10 @@ import java.util.Set;
 public interface MemberPointRecordMapper extends BaseMapperX<MemberPointRecordDO> {
 
     @Select("""
-            SELECT id FROM member_point_record
+            SELECT id, user_id, point, status, deleted FROM member_point_record
             WHERE tenant_id = #{tenantId} AND youzan_recovery_source = #{bizId}
             """)
-    Long findHistoricalRecovery(@Param("tenantId") long tenantId, @Param("bizId") String bizId);
+    MemberPointRecordDO findHistoricalRecovery(@Param("tenantId") long tenantId, @Param("bizId") String bizId);
 
     default MemberPointRecordDO selectByUserIdAndBizTypeAndBizId(Long userId, Integer bizType, String bizId) {
         List<MemberPointRecordDO> records = selectList(new LambdaQueryWrapperX<MemberPointRecordDO>()

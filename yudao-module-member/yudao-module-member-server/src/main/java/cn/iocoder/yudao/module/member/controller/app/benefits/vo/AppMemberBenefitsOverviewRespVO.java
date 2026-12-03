@@ -13,6 +13,8 @@ public class AppMemberBenefitsOverviewRespVO {
     private Integer point;
     private Integer experience;
     private Integer nextExperience;
+    @Schema(description = "当前会员绑定手机号的旧资产已恢复")
+    private boolean youzanAssetsRecovered;
     private Integer pointTradeGiveMultiplier = 1000;
     private List<AppMemberBenefitRespVO> benefits;
     private List<AppMemberBenefitsLevelRespVO> levels;

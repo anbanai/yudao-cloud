@@ -19,14 +19,14 @@ public class YouzanClaimStore {
     public record Snapshot(long id, Long merchantId, int points, Long levelId, int status, Long claimant,
                            boolean dated, String encryptedMobile, String fingerprint, boolean deleted, String upgradedLevelName) { }
 
-    public List<Snapshot> lockByMobile(String mobileHash) {
+    public List<Snapshot> findByMobile(String mobileHash, boolean lock) {
         return jdbc.query("""
                 SELECT id, merchant_id, legacy_points, mapped_level_id, restore_status, claimed_user_id,
                        claimed_at, encrypted_mobile, snapshot_hash, deleted, claimed_upgrade_name
                 FROM member_youzan_point_snapshot
                 WHERE tenant_id = ? AND mobile_hash = ?
-                ORDER BY id FOR UPDATE
-                """, (row, index) -> new Snapshot(row.getLong("id"), row.getObject("merchant_id", Long.class),
+                ORDER BY id
+                """ + (lock ? " FOR UPDATE" : ""), (row, index) -> new Snapshot(row.getLong("id"), row.getObject("merchant_id", Long.class),
                 row.getInt("legacy_points"), row.getObject("mapped_level_id", Long.class), row.getInt("restore_status"),
                 row.getObject("claimed_user_id", Long.class), row.getTimestamp("claimed_at") != null,
                 row.getString("encrypted_mobile"), row.getString("snapshot_hash"), row.getBoolean("deleted"),
