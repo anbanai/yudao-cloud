@@ -133,9 +133,22 @@ class YouzanCatalogServiceTest {
         assertNull(result.form().getSkus().get(0).getPrice());
         assertNull(result.form().getSkus().get(0).getStock());
         String issues = String.join(" ", result.issues());
-        for (String fragment : List.of("价格", "库存", "封面", "详情", "预售", "第2张转存失败")) {
+        for (String fragment : List.of("价格", "库存", "封面", "预售", "第2张转存失败")) {
             assertTrue(issues.contains(fragment), issues);
         }
+        assertFalse(issues.contains("缺少商品详情"), issues);
+    }
+
+    @Test
+    void allowsEmptyDescriptionWhenPreparingImport() {
+        when(categories.getCategory(7L)).thenReturn(category(7, "自选分类", 0));
+        var selected = new YouzanCatalogService.Options(8, 9, List.of(2), null, Map.of("茶类", 7L), Map.of());
+        var assets = new YouzanMediaService.Assets(List.of("cover"), Map.of(), "", 0, List.of());
+
+        var prepared = service.prepare(List.of(item("s1", "", Map.of("一级类目", "茶类"))), selected, assets);
+
+        assertTrue(prepared.issues().isEmpty());
+        assertEquals("", prepared.form().getDescription());
     }
 
     @Test

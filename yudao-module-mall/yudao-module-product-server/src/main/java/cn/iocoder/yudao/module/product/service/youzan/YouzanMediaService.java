@@ -112,10 +112,6 @@ public class YouzanMediaService {
                 "strong", "em", "b", "i", "u", "ol", "ul", "li", "table", "tbody", "tr", "td", "th", "img")
                 .addAttributes("img", "src")).clean(fragment);
         clean.outputSettings().prettyPrint(false);
-        if (clean.body().text().isBlank() && clean.selectFirst("img") == null) {
-            transfer.issues.add("商品详情：公开商品缺少可迁移的图文详情");
-            return "";
-        }
         return clean.body().html();
     }
 

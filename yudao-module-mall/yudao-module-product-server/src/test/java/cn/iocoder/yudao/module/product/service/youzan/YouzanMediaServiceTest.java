@@ -88,6 +88,14 @@ class YouzanMediaServiceTest {
     }
 
     @Test
+    void testMissingDescriptionIsAllowed() throws Exception {
+        var assets = new Fixture(GLOBAL, "[]").fetch(Set.of("71", "72"));
+
+        assertTrue(assets.description().isEmpty());
+        assertTrue(assets.issues().isEmpty());
+    }
+
+    @Test
     void testStorageFailureIdentifiesReferencedSkuAndRetainsOtherImages() throws Exception {
         Fixture fixture = new Fixture(GLOBAL.replace("\"imgUrl\":\"" + COVER, "\"imgUrl\":\"" + DETAIL),
                 "[{\"type\":\"rich_text\",\"content\":\"详情文字\"}]");

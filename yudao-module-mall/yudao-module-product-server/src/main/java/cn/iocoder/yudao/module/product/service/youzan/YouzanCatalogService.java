@@ -131,9 +131,6 @@ public class YouzanCatalogService {
         if (cover == null) {
             issues.add("缺少商品封面和轮播图");
         }
-        if (assets.description() == null || assets.description().isBlank()) {
-            issues.add("缺少商品详情");
-        }
         boolean presale = items.stream().anyMatch(YouzanCatalogService::isPresale);
         if (presale) {
             issues.add("请补充预售商品发货周期");
