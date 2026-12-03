@@ -137,9 +137,9 @@ public class LogisticsPrintBridgeServiceImpl implements LogisticsPrintBridgeServ
         }
         String fileUrl = fileApi.presignGetUrl(task.getLabelFileId(), LABEL_URL_EXPIRATION_SECONDS).getCheckedData();
         validateTemporaryHttpsUrl(fileUrl);
+        // Leave printer selection to PrintBridge so each job uses the workstation's current system default.
         return new PrintBridgeTaskRespVO().setType("print").setRequestId(task.getRequestId())
                 .setJobId(task.getJobId()).setFormat(task.getFormat()).setFileUrl(fileUrl)
-                .setPrinterName(device.getPrinterName())
                 .setCopies(task.getCopies()).setPaper(new PrintBridgeTaskRespVO.Paper()
                         .setWidthMm(task.getPaperWidthMm()).setHeightMm(task.getPaperHeightMm()));
     }

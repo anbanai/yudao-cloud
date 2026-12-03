@@ -197,7 +197,7 @@ class LogisticsPrintBridgeServiceImplTest {
     }
 
     @Test
-    void pull_includesConfiguredPrinterName() {
+    void pull_usesWorkstationCurrentDefaultPrinter() {
         TradeLogisticsPrintDeviceDO device = new TradeLogisticsPrintDeviceDO()
                 .setId(1L).setTenantId(9L).setStatus(0).setPrinterName("Deli GS050DY");
         TradeLogisticsPrintTaskDO task = new TradeLogisticsPrintTaskDO().setId(2L).setDeviceId(1L)
@@ -211,7 +211,7 @@ class LogisticsPrintBridgeServiceImplTest {
 
         var response = service.pull(device, "仓库电脑");
 
-        assertThat(response.getPrinterName()).isEqualTo("Deli GS050DY");
+        assertThat(response.getPrinterName()).isNull();
     }
 
     @Test

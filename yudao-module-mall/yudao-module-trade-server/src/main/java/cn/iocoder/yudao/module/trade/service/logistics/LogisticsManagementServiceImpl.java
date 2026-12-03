@@ -97,7 +97,7 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
     @Transactional(rollbackFor = Exception.class)
     public LogisticsPrintDeviceRespVO saveDevice(Long merchantId, LogisticsPrintDeviceSaveReqVO request) {
         TradeLogisticsPrintDeviceDO device = requireOwnedDevice(merchantId, request.getId());
-        device.setPrinterName(StrUtil.blankToDefault(request.getPrinterName(), device.getPrinterName()))
+        device.setPrinterName(null)
                 .setDefaultFlag(Boolean.TRUE.equals(request.getDefaultFlag()) && Integer.valueOf(0).equals(request.getStatus()))
                 .setStatus(request.getStatus());
         if (Boolean.TRUE.equals(device.getDefaultFlag())) deviceMapper.clearDefault(merchantId, device.getId());
@@ -142,7 +142,7 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
     @SneakyThrows
     public LogisticsPrintTaskRespVO createTestPrint(Long merchantId, Long deviceId, int paperWidthMm, int paperHeightMm) {
         TradeLogisticsPrintDeviceDO device = requireOwnedDevice(merchantId, deviceId);
-        if (!Integer.valueOf(0).equals(device.getStatus()) || isPending(device) || StrUtil.isBlank(device.getPrinterName())) {
+        if (!Integer.valueOf(0).equals(device.getStatus()) || isPending(device)) {
             throw exception(LOGISTICS_DEVICE_NOT_READY);
         }
         SfLabelSpec spec = SfLabelSpec.of(paperWidthMm, paperHeightMm, 203);
@@ -195,8 +195,7 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
     private LogisticsPrintDeviceRespVO toDeviceResp(TradeLogisticsPrintDeviceDO device) {
         return new LogisticsPrintDeviceRespVO().setId(device.getId()).setMerchantId(device.getMerchantId()).setDeviceCode(device.getDeviceCode())
                 .setDeviceName(device.getDeviceName()).setDefaultFlag(device.getDefaultFlag()).setStatus(device.getStatus())
-                .setVersion(device.getVersion()).setLastPollTime(device.getLastPollTime())
-                .setPrinterName(device.getPrinterName()).setPending(isPending(device))
+                .setVersion(device.getVersion()).setLastPollTime(device.getLastPollTime()).setPending(isPending(device))
                 .setEnrollmentExpiresTime(isPending(device)
                         && device.getTokenCreatedTime() != null
                         ? device.getTokenCreatedTime().plusMinutes(ENROLLMENT_TTL_MINUTES) : null);

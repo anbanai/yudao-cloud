@@ -194,14 +194,16 @@ class LogisticsManagementServiceImplTest {
     }
 
     @Test
-    void changingDefaultPrinterOnlyClearsDefaultsForThisMerchant() {
-        var device = new TradeLogisticsPrintDeviceDO().setId(7L).setMerchantId(41L);
+    void saveDeviceClearsLegacyPrinterNameWhenUpdatingWorkstationSettings() {
+        var device = new TradeLogisticsPrintDeviceDO().setId(7L).setMerchantId(41L)
+                .setPrinterName("Old printer");
         when(deviceMapper.selectByIdAndMerchantId(7L, 41L)).thenReturn(device);
         var request = new LogisticsPrintDeviceSaveReqVO().setId(7L).setPrinterName("Packing").setDefaultFlag(true);
 
         var response = service.saveDevice(41L, request);
 
-        assertThat(response.getPrinterName()).isEqualTo("Packing");
+        assertThat(response.getPrinterName()).isNull();
+        assertThat(device.getPrinterName()).isNull();
         verify(deviceMapper).clearDefault(41L, 7L);
         verify(deviceMapper).updateSettings(device);
     }
@@ -220,7 +222,7 @@ class LogisticsManagementServiceImplTest {
                         eq("trade/logistics/9/41/diagnostics"), eq("image/png"));
 
         when(deviceMapper.selectByIdAndMerchantId(7L, 41L)).thenReturn(new TradeLogisticsPrintDeviceDO()
-                .setId(7L).setStatus(0).setPrinterName("Printer"));
+                .setId(7L).setStatus(0));
         TenantContextHolder.setTenantId(9L);
         LogisticsPrintTaskRespVO response;
         try {

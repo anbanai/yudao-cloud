@@ -494,17 +494,20 @@ class LogisticsWaybillServiceImplTest {
     }
 
     @Test
-    void createWaybill_deviceWithoutPrinterIsRejectedBeforeCallingSf() {
+    void createWaybill_deviceWithoutSavedPrinterUsesWorkstationDefault() {
         TradeOrderDO order = new TradeOrderDO().setId(10L).setNo("T10").setStatus(10).setDeliveryType(1)
                 .setRefundStatus(TradeOrderRefundStatusEnum.NONE.getStatus());
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(order);
         when(accountMapper.selectDefaultEnabled()).thenReturn(account());
         when(deviceMapper.selectDefaultEnabled(30L)).thenReturn(new TradeLogisticsPrintDeviceDO()
                 .setId(2L).setDeviceCode("device-1").setStatus(0));
+        when(sfClient.createWaybill(any(), any()))
+                .thenThrow(new SfApiException("REJECTED", "rejected", false, null));
 
-        assertThatThrownBy(() -> service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(20L)))
-                .hasMessageContaining("未选择打印机");
-        verifyNoInteractions(sfClient);
+        var result = service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(20L));
+
+        assertThat(result.getStatus()).isEqualTo(LogisticsWaybillStatusEnum.FAILED.name());
+        verify(sfClient).createWaybill(any(), any());
     }
 
     @Test
@@ -642,6 +645,6 @@ class LogisticsWaybillServiceImplTest {
 
     private TradeLogisticsPrintDeviceDO readyDevice() {
         return new TradeLogisticsPrintDeviceDO().setMerchantId(30L).setId(2L).setDeviceCode("device-1")
-                .setDeviceName("仓库电脑").setPrinterName("Deli GS050DY").setStatus(0);
+                .setDeviceName("仓库电脑").setStatus(0);
     }
 }

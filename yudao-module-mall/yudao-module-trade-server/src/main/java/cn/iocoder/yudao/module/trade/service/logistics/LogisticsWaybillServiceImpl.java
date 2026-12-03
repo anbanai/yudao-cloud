@@ -514,7 +514,7 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
         TradeLogisticsPrintDeviceDO device = deviceId == null ? deviceMapper.selectDefaultEnabled(merchantId)
                 : deviceMapper.selectByIdAndMerchantId(deviceId, merchantId);
         if (deviceId == null && device == null) {
-            throw exception(LOGISTICS_CONFIGURATION_INVALID, "请在商家顺丰发货设置中绑定默认打印设备");
+            throw exception(LOGISTICS_CONFIGURATION_INVALID, "请先为寄件商家连接顺丰打印工作站");
         }
         return requireReadyDevice(device);
     }
@@ -531,7 +531,7 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
 
     private boolean isReadyDevice(TradeLogisticsPrintDeviceDO device) {
         return Integer.valueOf(0).equals(device.getStatus()) && StrUtil.isBlank(device.getEnrollmentKey())
-                && !StrUtil.startWith(device.getDeviceCode(), "pending-") && StrUtil.isNotBlank(device.getPrinterName());
+                && !StrUtil.startWith(device.getDeviceCode(), "pending-");
     }
 
     private LogisticsWaybillRespVO toResp(TradeLogisticsWaybillDO waybill, TradeLogisticsPrintTaskDO task) {
