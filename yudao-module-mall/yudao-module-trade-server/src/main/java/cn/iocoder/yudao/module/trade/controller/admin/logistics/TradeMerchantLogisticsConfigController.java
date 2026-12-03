@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
@@ -36,5 +37,12 @@ public class TradeMerchantLogisticsConfigController {
     @PreAuthorize("@ss.hasAnyPermissions('trade:logistics:merchant-config:query', 'trade:logistics:sf-waybill:create', 'trade:order:update')")
     public CommonResult<TradeMerchantLogisticsConfigRespVO> get(@RequestParam Long merchantId) {
         return success(configService.get(merchantId));
+    }
+
+    @GetMapping("/supported-paper-specs")
+    @Operation(summary = "查询商家可用的顺丰面单规格")
+    @PreAuthorize("@ss.hasPermission('trade:logistics:device:update')")
+    public CommonResult<List<String>> getSupportedPaperSpecs() {
+        return success(configService.getSupportedPaperSpecs());
     }
 }

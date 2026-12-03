@@ -44,7 +44,8 @@ public class ProductMerchantController {
     @Operation(summary = "获得商品和品牌可选的商家分页")
     @PreAuthorize("@ss.hasAnyPermissions('product:merchant:query', "
             + "'product:spu:query', 'product:spu:create', 'product:spu:update', "
-            + "'product:brand:query', 'product:brand:create', 'product:brand:update')")
+            + "'product:brand:query', 'product:brand:create', 'product:brand:update', "
+            + "'trade:logistics:device:update')")
     public CommonResult<PageResult<ProductMerchantSimpleRespVO>> getSelectableMerchantPage(@Valid PageParam pageParam) {
         return success(ProductMerchantConvert.INSTANCE.convertSimplePage(merchantService.getSelectableMerchantPage(pageParam)));
     }

@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -57,6 +58,11 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
         TradeMerchantLogisticsConfigDO config = forDisplay(merchantId);
         return BeanUtils.toBean(config, TradeMerchantLogisticsConfigRespVO.class)
                 .setMonthlyCardMasked(mask(config.getMonthlyCard())).setConfigured(configured(config));
+    }
+
+    @Override
+    public List<String> getSupportedPaperSpecs() {
+        return templates.supportedPaperSpecs(accountMapper.selectDefaultEnabled());
     }
 
     @Override
