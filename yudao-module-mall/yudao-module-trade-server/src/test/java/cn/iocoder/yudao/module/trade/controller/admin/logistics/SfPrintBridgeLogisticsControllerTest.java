@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsWaybillBatchCreateReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsWaybillCreateReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsWaybillRespVO;
+import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsPrintDeviceRespVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderSubMapper;
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderStatusEnum;
@@ -11,6 +12,7 @@ import cn.iocoder.yudao.module.trade.enums.order.TradeOrderRefundStatusEnum;
 import cn.iocoder.yudao.module.trade.service.logistics.LogisticsManagementService;
 import cn.iocoder.yudao.module.trade.service.logistics.LogisticsWaybillService;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
@@ -23,6 +25,24 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class SfPrintBridgeLogisticsControllerTest {
+
+    @Test
+    void enrollDeviceDelegatesToSelectedMerchantAndPreventsCredentialCaching() {
+        LogisticsManagementService managementService = mock(LogisticsManagementService.class);
+        SfPrintBridgeLogisticsController controller = new SfPrintBridgeLogisticsController();
+        ReflectionTestUtils.setField(controller, "managementService", managementService);
+        ReflectionTestUtils.setField(controller, "waybillService", mock(LogisticsWaybillService.class));
+        ReflectionTestUtils.setField(controller, "orderSubMapper", mock(TradeOrderSubMapper.class));
+        when(managementService.enrollDevice(41L)).thenReturn(new LogisticsPrintDeviceRespVO()
+                .setMerchantId(41L).setConfigFile("encrypted-config"));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        var result = controller.enrollDevice(41L, response);
+
+        assertThat(result.getData().getConfigFile()).isEqualTo("encrypted-config");
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+        verify(managementService).enrollDevice(41L);
+    }
 
     @Test
     void batchCreateWaybillContinuesAfterSingleBusinessFailure() {

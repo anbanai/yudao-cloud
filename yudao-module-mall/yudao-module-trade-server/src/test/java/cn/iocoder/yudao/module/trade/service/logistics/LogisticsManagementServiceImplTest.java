@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.trade.service.logistics;
 
 import cn.iocoder.yudao.module.infra.api.file.FileApi;
 import cn.iocoder.yudao.module.infra.api.file.dto.FileCreateRespDTO;
+import cn.iocoder.yudao.module.infra.api.config.ConfigApi;
+import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.SfLogisticsAccountSaveReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsPrintDeviceDO;
@@ -46,6 +48,7 @@ class LogisticsManagementServiceImplTest {
     @Mock private FileApi fileApi;
     @Mock private TradeLogisticsPrintTaskMapper taskMapper;
     @Mock private PrintBridgeConfigFileGenerator configFileGenerator;
+    @Mock private ConfigApi configApi;
     private LogisticsManagementServiceImpl service;
 
     @BeforeEach
@@ -57,6 +60,7 @@ class LogisticsManagementServiceImplTest {
         ReflectionTestUtils.setField(service, "fileApi", fileApi);
         ReflectionTestUtils.setField(service, "taskMapper", taskMapper);
         ReflectionTestUtils.setField(service, "configFileGenerator", configFileGenerator);
+        ReflectionTestUtils.setField(service, "configApi", configApi);
         ReflectionTestUtils.setField(service, "printBridgeTaskEndpoint",
                 "https://api.example.test/internal-api/trade/logistics/printbridge/tasks");
         ReflectionTestUtils.setField(service, "printBridgeMerchantOrigin", "https://admin.example.test");
@@ -151,6 +155,22 @@ class LogisticsManagementServiceImplTest {
                 eq("https://api.example.test/internal-api/trade/logistics/printbridge/tasks"),
                 eq("https://admin.example.test"), any(), eq(captor.getValue().getDeviceCode()),
                 eq(captor.getValue().getDeviceName()));
+    }
+
+    @Test
+    void enrollDeviceUsesPlatformConfigurationBeforeEnvironmentFallback() {
+        when(configApi.getConfigValueByKey("trade.logistics.printbridge.task-endpoint"))
+                .thenReturn(CommonResult.success("https://platform.example.test/tasks"));
+        when(configApi.getConfigValueByKey("trade.logistics.printbridge.merchant-origin"))
+                .thenReturn(CommonResult.success("https://merchant.example.test"));
+        when(deviceMapper.selectPendingEnrollmentForUpdate(41L)).thenReturn(null);
+        when(deviceMapper.selectDefaultEnabled(41L)).thenReturn(null);
+        when(configFileGenerator.generate(any(), any(), any(), any(), any())).thenReturn("encrypted-config");
+
+        service.enrollDevice(41L);
+
+        verify(configFileGenerator).generate(eq("https://platform.example.test/tasks"),
+                eq("https://merchant.example.test"), any(), any(), any());
     }
 
     @Test

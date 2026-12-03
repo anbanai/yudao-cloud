@@ -3,7 +3,7 @@ package cn.iocoder.yudao.module.trade.controller.merchant.logistics;
 import cn.iocoder.yudao.module.trade.framework.merchant.MerchantSecurityService;
 import cn.iocoder.yudao.module.trade.service.logistics.LogisticsManagementService;
 import org.junit.jupiter.api.Test;
-import org.springframework.mock.web.MockHttpServletResponse;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -13,15 +13,14 @@ import static org.mockito.Mockito.when;
 class MerchantSfPrintDeviceControllerTest {
 
     @Test
-    void enrollDeviceUsesLoggedInMerchantAndPreventsCredentialCaching() {
+    void merchantPrintDeviceControllerOnlyExposesReadOnlyStatus() {
         var security = mock(MerchantSecurityService.class);
         var management = mock(LogisticsManagementService.class);
         when(security.requireOperatingMerchantId()).thenReturn(41L);
-        var response = new MockHttpServletResponse();
+        when(management.getMerchantDevices(41L)).thenReturn(List.of());
 
-        new MerchantSfPrintDeviceController(security, management).enrollDevice(response);
+        assertThat(new MerchantSfPrintDeviceController(security, management).getDevices().getData()).isEmpty();
 
-        assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
-        verify(management).enrollDevice(41L);
+        verify(management).getMerchantDevices(41L);
     }
 }

@@ -2,8 +2,10 @@ package cn.iocoder.yudao.module.trade.service.logistics;
 
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
+import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.infra.api.config.ConfigApi;
 import cn.iocoder.yudao.module.infra.api.file.FileApi;
 import cn.iocoder.yudao.module.infra.api.file.dto.FileCreateRespDTO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.*;
@@ -39,6 +41,14 @@ import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.*;
 @Service
 public class LogisticsManagementServiceImpl implements LogisticsManagementService {
 
+    private record PrintBridgeConfiguration(String taskEndpoint, String merchantOrigin) {
+    }
+
+    private static final String PRINTBRIDGE_TASK_ENDPOINT_CONFIG_KEY =
+            "trade.logistics.printbridge.task-endpoint";
+    private static final String PRINTBRIDGE_MERCHANT_ORIGIN_CONFIG_KEY =
+            "trade.logistics.printbridge.merchant-origin";
+
     private static final String ACTIVE_ENROLLMENT_KEY = "ACTIVE";
     private static final int ENROLLMENT_TTL_MINUTES = 10;
 
@@ -48,6 +58,7 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
     @Resource private FileApi fileApi;
     @Resource private TradeLogisticsPrintTaskMapper taskMapper;
     @Resource private PrintBridgeConfigFileGenerator configFileGenerator;
+    @Resource private ConfigApi configApi;
     @Value("${yudao.trade.logistics.printbridge.task-endpoint:}")
     private String printBridgeTaskEndpoint;
     @Value("${yudao.trade.logistics.printbridge.merchant-origin:}")
@@ -108,7 +119,7 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
     @Override
     @Transactional(rollbackFor = Exception.class)
     public LogisticsPrintDeviceRespVO enrollDevice(Long merchantId) {
-        validatePrintBridgeConfiguration();
+        PrintBridgeConfiguration configuration = resolvePrintBridgeConfiguration();
         LocalDateTime now = LocalDateTime.now();
         TradeLogisticsPrintDeviceDO device = deviceMapper.selectPendingEnrollmentForUpdate(merchantId);
         if (device != null && device.getTokenCreatedTime() != null
@@ -133,8 +144,8 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
                     .setTokenHash(LogisticsTokenUtils.hash(token)).setTokenCreatedTime(now);
             deviceMapper.updateById(device);
         }
-        String configFile = configFileGenerator.generate(printBridgeTaskEndpoint, printBridgeMerchantOrigin, token,
-                deviceCode, deviceName);
+        String configFile = configFileGenerator.generate(configuration.taskEndpoint(),
+                configuration.merchantOrigin(), token, deviceCode, deviceName);
         return toDeviceResp(device).setPending(true).setConfigFile(configFile);
     }
 
@@ -241,14 +252,31 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
         }
     }
 
-    private void validatePrintBridgeConfiguration() {
-        if (StrUtil.isBlank(printBridgeTaskEndpoint)) {
-            throw exception(LOGISTICS_CONFIGURATION_INVALID, "缺少 PRINTBRIDGE_TASK_ENDPOINT");
+    private PrintBridgeConfiguration resolvePrintBridgeConfiguration() {
+        String taskEndpoint = getPlatformConfig(PRINTBRIDGE_TASK_ENDPOINT_CONFIG_KEY, printBridgeTaskEndpoint);
+        String merchantOrigin = getPlatformConfig(PRINTBRIDGE_MERCHANT_ORIGIN_CONFIG_KEY, printBridgeMerchantOrigin);
+        if (StrUtil.isBlank(taskEndpoint)) {
+            throw exception(LOGISTICS_CONFIGURATION_INVALID,
+                    "平台未配置 PrintBridge 任务接口地址（PRINTBRIDGE_TASK_ENDPOINT），请到系统管理 → 参数配置设置 "
+                            + PRINTBRIDGE_TASK_ENDPOINT_CONFIG_KEY);
         }
-        if (StrUtil.isBlank(printBridgeMerchantOrigin)) {
-            throw exception(LOGISTICS_CONFIGURATION_INVALID, "缺少 PRINTBRIDGE_MERCHANT_ORIGIN");
+        if (StrUtil.isBlank(merchantOrigin)) {
+            throw exception(LOGISTICS_CONFIGURATION_INVALID,
+                    "平台未配置 PrintBridge 来源地址（PRINTBRIDGE_MERCHANT_ORIGIN），请到系统管理 → 参数配置设置 "
+                            + PRINTBRIDGE_MERCHANT_ORIGIN_CONFIG_KEY);
         }
-        validateHttpsEndpoint(printBridgeTaskEndpoint, "PRINTBRIDGE_TASK_ENDPOINT");
-        validateOrigin(printBridgeMerchantOrigin);
+        validateHttpsEndpoint(taskEndpoint, PRINTBRIDGE_TASK_ENDPOINT_CONFIG_KEY);
+        validateOrigin(merchantOrigin);
+        return new PrintBridgeConfiguration(taskEndpoint, merchantOrigin);
+    }
+
+    private String getPlatformConfig(String key, String environmentValue) {
+        if (configApi != null) {
+            CommonResult<String> result = configApi.getConfigValueByKey(key);
+            if (result != null && StrUtil.isNotBlank(result.getData())) {
+                return result.getData();
+            }
+        }
+        return environmentValue;
     }
 }

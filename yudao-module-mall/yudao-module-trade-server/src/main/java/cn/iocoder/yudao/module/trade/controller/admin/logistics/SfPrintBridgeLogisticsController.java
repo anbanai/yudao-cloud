@@ -12,7 +12,9 @@ import cn.iocoder.yudao.module.trade.enums.order.TradeOrderStatusEnum;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -47,6 +49,24 @@ public class SfPrintBridgeLogisticsController {
     @PreAuthorize("@ss.hasPermission('trade:logistics:device:query')")
     public CommonResult<List<LogisticsPrintDeviceRespVO>> getDevices() {
         return success(managementService.getDevices());
+    }
+
+    @PostMapping("/devices/enroll")
+    @ApiAccessLog(requestEnable = false)
+    @PreAuthorize("@ss.hasPermission('trade:logistics:device:update')")
+    public CommonResult<LogisticsPrintDeviceRespVO> enrollDevice(@RequestParam Long merchantId,
+                                                                 HttpServletResponse response) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        return success(managementService.enrollDevice(merchantId));
+    }
+
+    @PostMapping("/devices/{id}/test-print")
+    @PreAuthorize("@ss.hasPermission('trade:logistics:device:update')")
+    public CommonResult<LogisticsPrintTaskRespVO> testPrint(@PathVariable("id") Long id,
+                                                            @RequestParam Long merchantId,
+                                                            @Valid @RequestBody LogisticsDiagnosticPayloadReqVO request) {
+        return success(managementService.createTestPrint(merchantId, id, request.getPaperWidthMm(),
+                request.getPaperHeightMm()));
     }
 
     @PostMapping("/waybills/create")
