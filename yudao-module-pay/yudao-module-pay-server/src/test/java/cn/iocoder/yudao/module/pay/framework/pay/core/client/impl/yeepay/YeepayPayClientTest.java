@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
@@ -7,8 +10,11 @@ import okhttp3.mockwebserver.RecordedRequest;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.test.util.ReflectionTestUtils;
 import com.yeepay.yop.sdk.service.common.YopClient;
+import com.yeepay.yop.sdk.service.common.response.YopResponse;
+import cn.iocoder.yudao.module.pay.framework.pay.core.client.dto.order.PayOrderUnifiedReqDTO;
 
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -33,6 +39,72 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class YeepayPayClientTest {
+
+    @Test
+    void logsCombineOrderAndPrepayParametersAndResults() {
+        YeepayPayClient client = newClient();
+        YopClient sdk = mock(YopClient.class);
+        YopResponse created = new YopResponse();
+        created.setResult(Map.of("code", "OPR00000", "token", "test-token"));
+        YopResponse declined = new YopResponse();
+        declined.getMetadata().setYopRequestId("test-request-id");
+        declined.setResult(Map.of("code", "00012", "message", "产品未开通"));
+        when(sdk.request(any())).thenReturn(created, declined);
+        ReflectionTestUtils.setField(client, "yopClient", sdk);
+
+        Logger logger = (Logger) LoggerFactory.getLogger(YeepayPayClient.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            client.createCombineOrder("MAIN-1", "PARENT-1", 98, null, null, "[{}]");
+            PayOrderUnifiedReqDTO prepay = new PayOrderUnifiedReqDTO();
+            prepay.setOutTradeNo("PAY-1");
+            prepay.setChannelExtras(Map.of("token", "test-token", "openId", "test-openid"));
+            assertEquals("00012", client.doUnifiedOrder(prepay).getChannelErrorCode());
+
+            List<String> messages = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+            assertTrue(messages.stream().anyMatch(line -> line.contains("orderNo=MAIN-1")
+                    && line.contains("params=") && line.contains("PARENT-1") && line.contains("0.98")));
+            assertTrue(messages.stream().anyMatch(line -> line.contains("orderNo=MAIN-1")
+                    && line.contains("result=") && line.contains("OPR00000")));
+            assertTrue(messages.stream().anyMatch(line -> line.contains("orderNo=PAY-1")
+                    && line.contains("params=") && line.contains("MINI_PROGRAM") && line.contains("WECHAT")));
+            assertTrue(messages.stream().anyMatch(line -> line.contains("orderNo=PAY-1")
+                    && line.contains("test-request-id") && line.contains("00012") && line.contains("产品未开通")));
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+    }
+
+    @Test
+    void createCombineOrder_logsOriginalSubmissionAndRecoveryFailures() {
+        YeepayPayClientConfig config = config(keyPair()).setMaxRetries(0);
+        YeepayPayClient client = new YeepayPayClient(7L, config);
+        client.init();
+        YopClient sdk = mock(YopClient.class);
+        when(sdk.request(any())).thenThrow(new IllegalStateException("synthetic-create-error"),
+                new IllegalArgumentException("synthetic-query-error"));
+        ReflectionTestUtils.setField(client, "yopClient", sdk);
+        Logger logger = (Logger) LoggerFactory.getLogger(YeepayPayClient.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            assertThrows(RuntimeException.class, () -> client.createCombineOrder(
+                    "P-1", "PARENT-1", 1234, null, null, "[{}]"));
+
+            List<String> messages = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+            assertTrue(messages.stream().anyMatch(message -> message.contains("POST /rest/v1.0/trade/order")
+                    && message.contains("P-1") && message.contains("IllegalStateException") && message.contains("synthetic-create-error")), messages::toString);
+            assertTrue(messages.stream().anyMatch(message -> message.contains("GET /rest/v1.0/trade/order/combine-query")
+                    && message.contains("P-1") && message.contains("IllegalArgumentException") && message.contains("synthetic-query-error")), messages::toString);
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+    }
 
     @Test
     void createCombineOrder_sendsPlatformOrderAndMerchantSuborders() throws Exception {
