@@ -48,7 +48,7 @@ public class PrintBridgeConfigFileGenerator {
         byte[] nonce = Base64.getDecoder().decode(crypto.path("nonce").asText());
         byte[] ciphertext = Base64.getDecoder().decode(envelope.path("payload").asText());
         byte[] key = deriveKey(password, salt);
-        GCMBlockCipher cipher = new GCMBlockCipher(AESEngine.newInstance());
+        GCMBlockCipher cipher = new GCMBlockCipher(new AESEngine());
         cipher.init(false, new AEADParameters(new KeyParameter(key), 128, nonce));
         byte[] plaintext = new byte[cipher.getOutputSize(ciphertext.length)];
         int length = cipher.processBytes(ciphertext, 0, ciphertext.length, plaintext, 0);
@@ -62,7 +62,7 @@ public class PrintBridgeConfigFileGenerator {
 
     private String encrypt(String plaintext, String password, byte[] salt, byte[] nonce) {
         byte[] key = deriveKey(password, salt);
-        GCMBlockCipher cipher = new GCMBlockCipher(AESEngine.newInstance());
+        GCMBlockCipher cipher = new GCMBlockCipher(new AESEngine());
         cipher.init(true, new AEADParameters(new KeyParameter(key), 128, nonce));
         byte[] input = plaintext.getBytes(StandardCharsets.UTF_8);
         byte[] ciphertext = new byte[cipher.getOutputSize(input.length)];
