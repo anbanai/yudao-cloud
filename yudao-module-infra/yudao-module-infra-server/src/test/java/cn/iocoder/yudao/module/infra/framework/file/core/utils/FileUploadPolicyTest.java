@@ -49,13 +49,15 @@ class FileUploadPolicyTest {
     }
 
     @Test
-    void productImage_acceptsJpgPngBmpAndRejectsGif() throws IOException {
+    void productImage_acceptsJpgPngBmpWebpAndRejectsGif() throws IOException {
         assertDoesNotThrow(() -> FileUploadPolicy.validateImage(FileUploadSceneEnum.PRODUCT,
                 "product.jpg", imageBytes("JPEG"), "image/jpeg"));
         assertDoesNotThrow(() -> FileUploadPolicy.validateImage(FileUploadSceneEnum.PRODUCT,
                 "product.png", imageBytes("PNG"), "image/png"));
         assertDoesNotThrow(() -> FileUploadPolicy.validateImage(FileUploadSceneEnum.PRODUCT,
                 "product.bmp", imageBytes("BMP"), "image/bmp"));
+        assertDoesNotThrow(() -> FileUploadPolicy.validateImage(FileUploadSceneEnum.PRODUCT,
+                "product.webp", webpBytes(), "image/webp"));
         AssertUtils.assertServiceException(() -> FileUploadPolicy.validateImage(
                 FileUploadSceneEnum.PRODUCT, "product.gif", imageBytes("GIF"), "image/gif"),
                 FILE_UPLOAD_TYPE_NOT_SUPPORTED, "product", FileUploadSceneEnum.PRODUCT.getExtensions());
@@ -68,6 +70,8 @@ class FileUploadPolicyTest {
                 FILE_UPLOAD_SIZE_EXCEEDED, "product", 3);
         assertDoesNotThrow(() -> FileUploadPolicy.validateMetadata(
                 FileUploadSceneEnum.PRODUCT, "product.jpg", "image/jpeg", 3L * 1024 * 1024));
+        assertDoesNotThrow(() -> FileUploadPolicy.validateMetadata(
+                FileUploadSceneEnum.PRODUCT, "product.webp", "image/webp", 3L * 1024 * 1024));
     }
 
     @Test
@@ -106,6 +110,10 @@ class FileUploadPolicyTest {
 
     private static byte[] imageBytesUnchecked() {
         return new byte[]{(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10};
+    }
+
+    private static byte[] webpBytes() {
+        return new byte[]{'R', 'I', 'F', 'F', 4, 0, 0, 0, 'W', 'E', 'B', 'P'};
     }
 
 }

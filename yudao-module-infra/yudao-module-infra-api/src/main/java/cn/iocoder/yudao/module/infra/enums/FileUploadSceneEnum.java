@@ -13,7 +13,7 @@ public enum FileUploadSceneEnum {
 
     GENERAL("general", 0, Set.of()),
     MATERIAL("material", 10 * 1024 * 1024L, Set.of("gif", "jpg", "jpeg", "png", "bmp")),
-    PRODUCT("product", 3 * 1024 * 1024L, Set.of("jpg", "jpeg", "png", "bmp")),
+    PRODUCT("product", 3 * 1024 * 1024L, Set.of("jpg", "jpeg", "png", "bmp", "webp")),
     MERCHANT_QUALIFICATION("merchant-qualification", 10 * 1024 * 1024L,
             Set.of("pdf", "jpg", "jpeg", "png"));
 

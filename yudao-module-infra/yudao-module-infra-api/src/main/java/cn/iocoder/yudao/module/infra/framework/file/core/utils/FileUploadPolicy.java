@@ -67,6 +67,11 @@ public final class FileUploadPolicy {
     }
 
     private static String detectType(byte[] content) {
+        if (content != null && content.length >= 12 && content[0] == 'R' && content[1] == 'I'
+                && content[2] == 'F' && content[3] == 'F' && content[8] == 'W' && content[9] == 'E'
+                && content[10] == 'B' && content[11] == 'P') {
+            return "image/webp";
+        }
         if (content != null && content.length >= 3 && content[0] == 'G' && content[1] == 'I' && content[2] == 'F') {
             return "image/gif";
         }
@@ -116,7 +121,7 @@ public final class FileUploadPolicy {
             case MATERIAL -> normalized.equals("image/gif") || normalized.equals("image/jpeg")
                     || normalized.equals("image/png") || normalized.equals("image/bmp");
             case PRODUCT -> normalized.equals("image/jpeg") || normalized.equals("image/png")
-                    || normalized.equals("image/bmp");
+                    || normalized.equals("image/bmp") || normalized.equals("image/webp");
             case MERCHANT_QUALIFICATION -> normalized.equals("application/pdf") || normalized.equals("image/jpeg")
                     || normalized.equals("image/png");
             case GENERAL -> true;
