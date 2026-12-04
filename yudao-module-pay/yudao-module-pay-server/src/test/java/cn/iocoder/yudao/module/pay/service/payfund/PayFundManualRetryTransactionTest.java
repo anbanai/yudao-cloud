@@ -24,6 +24,7 @@ import cn.iocoder.yudao.module.pay.enums.refund.PayRefundStatusEnum;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayPayClient;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayPayClientConfig;
 import cn.iocoder.yudao.module.pay.service.app.PayAppService;
+import cn.iocoder.yudao.module.pay.framework.pay.config.PayProperties;
 import cn.iocoder.yudao.module.pay.service.channel.PayChannelService;
 import cn.iocoder.yudao.module.pay.service.refund.PayRefundService;
 import jakarta.annotation.Resource;
@@ -66,6 +67,7 @@ class PayFundManualRetryTransactionTest extends BaseDbUnitTest {
     @MockitoBean private PayNoRedisDAO noRedisDAO;
     @MockitoBean private PayChannelService channelService;
     @MockitoBean private PayAppService appService;
+    @MockitoBean private PayProperties payProperties;
     @MockitoBean private PayRefundService refundService;
 
     private YeepayPayClient client;
@@ -189,6 +191,40 @@ class PayFundManualRetryTransactionTest extends BaseDbUnitTest {
         assertThat(refundDetailMapper.selectById(detail.getId()).getDivideBackRequestId()).isEqualTo("R-1_BACK");
         assertThat(refundDetailMapper.selectById(detail.getId()).getRetryCount()).isZero();
         verify(refundService).retryRefund(refund.getId());
+    }
+
+    @Test
+    void combinedRetry_resetsAllPendingChildrenAndPreservesOriginalRequests() {
+        PayFundOrderDO order = manualDivision();
+        orderMapper.updateById(new PayFundOrderDO().setId(order.getId()).setCombineSubOrderDetail("[]"));
+        PayFundDetailDO first = detailMapper.selectListByFundOrderId(order.getId()).get(0);
+        detailMapper.updateById(new PayFundDetailDO().setId(first.getId())
+                .setClearingStatus(PayFundOrderStatusEnum.SUCCESS.getStatus()));
+        PayDivideRequestDO firstRequest = divideMapper.selectByFundOrderId(order.getId());
+        divideMapper.updateById(firstRequest.setFundDetailId(first.getId()).setRetryCount(99));
+        PayFundDetailDO second = new PayFundDetailDO().setNo("FD-2").setFundOrderId(order.getId())
+                .setPayOrderId(30L).setMerchantId(41L).setMerchantNo("SUB-2").setAmount(100).setPrice(100)
+                .setClearingStatus(PayFundOrderStatusEnum.PROCESSING.getStatus())
+                .setClearingRetryCount(99).setClearingNextRetryTime(LocalDateTime.now().plusDays(1));
+        detailMapper.insert(second);
+        PayDivideRequestDO successful = new PayDivideRequestDO().setNo("D-2").setRequestNo("DIVIDE-2")
+                .setFundOrderId(order.getId()).setFundDetailId(second.getId()).setAppId(1L)
+                .setChannelId(10L).setChannelCode(PayChannelEnum.YEEPAY_WX_LITE.getCode())
+                .setAmount(100).setPrice(100).setStatus(PayDivideRequestStatusEnum.SUCCESS.getStatus());
+        divideMapper.insert(successful);
+
+        service.prepareDivideRetry(order.getId());
+
+        PayDivideRequestDO resumed = divideMapper.selectById(firstRequest.getId());
+        assertThat(resumed.getRequestNo()).isEqualTo("DIVIDE-1");
+        assertThat(resumed.getStatus()).isEqualTo(PayDivideRequestStatusEnum.PROCESSING.getStatus());
+        assertThat(resumed.getRetryCount()).isZero();
+        assertThat(divideMapper.selectById(successful.getId()).getStatus())
+                .isEqualTo(PayDivideRequestStatusEnum.SUCCESS.getStatus());
+        PayFundDetailDO clearing = detailMapper.selectById(second.getId());
+        assertThat(clearing.getClearingRetryCount()).isZero();
+        assertThat(clearing.getClearingNextRetryTime()).isBefore(LocalDateTime.now());
+        verifyNoInteractions(client);
     }
 
     private PayFundOrderDO manualDivision() {

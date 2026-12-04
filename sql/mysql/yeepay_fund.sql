@@ -1,4 +1,5 @@
--- 易宝资金新表安装；不会删除或重建现有数据。
+-- 易宝资金表全新安装基准结构。
+-- 已有环境升级请使用 sql/mysql/yeepay_ptssfk_combined_payment_upgrade.sql；不要在已有环境重建或覆盖表。
 CREATE TABLE IF NOT EXISTS `pay_fund_order` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '编号',
   `no` varchar(64) NOT NULL COMMENT '资金订单号',
@@ -13,6 +14,7 @@ CREATE TABLE IF NOT EXISTS `pay_fund_order` (
   `trade_order_id` bigint DEFAULT NULL COMMENT '交易订单编号',
   `trade_order_sub_id` bigint DEFAULT NULL COMMENT '交易子订单编号',
   `divide_plan_data` text COMMENT '分账计划快照',
+  `platform_divide_proportion` decimal(5,2) NOT NULL DEFAULT 1.00 COMMENT '平台分账比例快照，百分比',
   `amount` bigint NOT NULL DEFAULT 0 COMMENT '资金金额，单位：分',
   `price` bigint NOT NULL DEFAULT 0 COMMENT '支付金额兼容字段，单位：分',
   `fee_price` bigint NOT NULL DEFAULT 0 COMMENT '手续费，单位：分',
@@ -24,7 +26,10 @@ CREATE TABLE IF NOT EXISTS `pay_fund_order` (
   `next_retry_time` datetime DEFAULT NULL COMMENT '下次重试时间',
   `last_error` varchar(512) DEFAULT NULL COMMENT '最后错误信息',
   `parent_merchant_no` varchar(64) DEFAULT NULL COMMENT '平台主商编快照',
-  `collection_merchant_no` varchar(64) DEFAULT NULL COMMENT '平台收款商编快照',
+  `collection_merchant_no` varchar(64) DEFAULT NULL COMMENT '历史单收款商编快照',
+  `combine_sub_order_detail` text DEFAULT NULL COMMENT '易宝合单子单明细请求快照',
+  `combine_order_token` varchar(256) DEFAULT NULL COMMENT '易宝合单交易 token',
+  `combine_unique_order_no` varchar(64) DEFAULT NULL COMMENT '易宝合单交易唯一订单号',
   `status` tinyint NOT NULL DEFAULT 0 COMMENT '资金订单状态',
   `currency` varchar(8) NOT NULL DEFAULT 'CNY' COMMENT '币种',
   `notify_url` varchar(1024) DEFAULT NULL COMMENT '通知地址',
@@ -64,6 +69,13 @@ CREATE TABLE IF NOT EXISTS `pay_fund_detail` (
   `merchant_no` varchar(64) DEFAULT NULL COMMENT '商户号',
   `merchant_name` varchar(128) DEFAULT NULL COMMENT '商户名称',
   `divide_detail_no` varchar(64) DEFAULT NULL COMMENT '分账明细号',
+  `clearing_status` tinyint DEFAULT NULL COMMENT '子单清算状态',
+  `clearing_retry_count` int NOT NULL DEFAULT 0 COMMENT '子单清算查询重试次数',
+  `clearing_next_retry_time` datetime DEFAULT NULL COMMENT '子单下次清算查询时间',
+  `clearing_success_time` datetime DEFAULT NULL COMMENT '子单清算成功时间',
+  `channel_order_no` varchar(64) DEFAULT NULL COMMENT '易宝子单流水号',
+  `settle_amount` bigint DEFAULT NULL COMMENT '易宝子单清算金额，单位分',
+  `un_split_amount` bigint DEFAULT NULL COMMENT '易宝子单待分账金额，单位分',
   `biz_type` tinyint DEFAULT NULL COMMENT '业务类型',
   `direction` tinyint DEFAULT NULL COMMENT '资金方向',
   `amount` bigint NOT NULL DEFAULT 0 COMMENT '资金金额，单位：分',
@@ -111,6 +123,8 @@ CREATE TABLE IF NOT EXISTS `pay_divide_request` (
   `merchant_request_no` varchar(64) DEFAULT NULL COMMENT '商户请求号',
   `amount` bigint NOT NULL DEFAULT 0 COMMENT '分账金额，单位：分',
   `price` bigint NOT NULL DEFAULT 0 COMMENT '分账金额兼容字段，单位：分',
+  `platform_amount` bigint DEFAULT NULL COMMENT '平台实际分账金额，单位分',
+  `merchant_amount` bigint DEFAULT NULL COMMENT '商家实际分账金额，单位分',
   `status` tinyint NOT NULL DEFAULT 0 COMMENT '分账请求状态',
   `retry_count` int NOT NULL DEFAULT 0 COMMENT '重试次数',
   `next_retry_time` datetime DEFAULT NULL COMMENT '下次重试时间',
@@ -132,7 +146,6 @@ CREATE TABLE IF NOT EXISTS `pay_divide_request` (
   UNIQUE KEY `uk_pay_divide_request_detail` (`fund_detail_id`),
   UNIQUE KEY `uk_pay_divide_request_channel` (`channel_request_no`),
   UNIQUE KEY `uk_pay_divide_request_merchant` (`app_id`, `merchant_request_no`),
-  UNIQUE KEY `uk_pay_divide_request_fund_order` (`fund_order_id`),
   KEY `idx_pay_divide_request_status` (`status`, `id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='支付分账请求';
 

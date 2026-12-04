@@ -11,10 +11,12 @@ import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
+import java.math.BigDecimal;
+
 /**
  * 易宝聚合支付配置。
  *
- * <p>密钥只允许通过配置中心或密钥管理系统注入，禁止写入业务表和日志。</p>
+ * <p>渠道配置支持填写 AppKey、商户私钥和平台公钥原文，也支持运行时引用。</p>
  */
 @Data
 @EqualsAndHashCode(doNotUseGetters = true)
@@ -24,16 +26,18 @@ public class YeepayPayClientConfig implements PayClientConfig {
     public static final String FUND_PROCESS_TYPE_DELAY_SETTLE = "DELAY_SETTLE";
     public static final String FUND_PROCESS_TYPE_REAL_TIME_DIVIDE = "REAL_TIME_DIVIDE";
 
-    /** 原材料仅用于运行时注入或内存测试；渠道表只保存引用。 */
+    /** 内存配置和测试使用的凭证字段。 */
     @JsonIgnore
     private String appKey;
+    /** 易宝应用 AppKey 原文或运行时引用。 */
     private String appKeyRef;
     @JsonIgnore
     private String privateKey;
-    /** 密钥管理系统中的私钥引用。私钥正文不写入支付渠道配置表。 */
+    /** 商户私钥原文或运行时引用。 */
     private String privateKeyRef;
     @JsonIgnore
     private String publicKey;
+    /** 易宝平台公钥原文或运行时引用。 */
     private String publicKeyRef;
     /** 可选的易宝 X.509 证书；与 publicKey 二选一。 */
     @JsonIgnore
@@ -49,8 +53,7 @@ public class YeepayPayClientConfig implements PayClientConfig {
     /** 平台统一微信小程序 AppID。 */
     @NotBlank(message = "微信小程序 AppID 不能为空")
     private String appId;
-    /** 聚合订单的固定收款商编，不能从商品商家中动态选择。 */
-    @NotBlank(message = "平台收款商编不能为空")
+    /** 旧单兼容字段；多商家合单从各资金子单快照读取收款商编。 */
     private String collectionMerchantNo;
     /** 易宝平台商编，部分接口称 parentMerchantNo。 */
     @NotBlank(message = "易宝平台商编不能为空")
@@ -71,6 +74,8 @@ public class YeepayPayClientConfig implements PayClientConfig {
     private String sharePermission = "SHARE";
     private String divideBackPermission = "EASYSHARE_BACK_MERCHANT";
     private String fundProcessType = FUND_PROCESS_TYPE_DELAY_SETTLE;
+    /** 平台按比例分账份额；配置值使用百分比，例如 1.00 表示 1%。 */
+    private BigDecimal platformDivideProportion = new BigDecimal("1.00");
 
     /** 联调和易宝合同确认全额可分账后才允许新支付，默认关闭。 */
     private boolean fullAmountDivideConfirmed;
@@ -152,8 +157,8 @@ public class YeepayPayClientConfig implements PayClientConfig {
             throw new IllegalArgumentException("易宝公钥和证书必须配置且只能配置一个");
         }
         if (!org.springframework.util.StringUtils.hasText(privateKey)
-                && !org.springframework.util.StringUtils.hasText(resolvePrivateKeyFromEnvironment())) {
-            throw new IllegalArgumentException("易宝私钥未配置或 privateKeyRef 无法解析，请配置 env://、sys:// 引用或注入运行时密钥");
+                && !org.springframework.util.StringUtils.hasText(resolveConfiguredPrivateKey())) {
+            throw new IllegalArgumentException("易宝私钥未配置或 privateKeyRef 无法解析，请填写私钥原文或有效的 env://、sys:// 引用");
         }
         if (certType == CertTypeEnum.SM2
                 && !org.springframework.util.StringUtils.hasText(platformCertSerialNo)
@@ -172,27 +177,27 @@ public class YeepayPayClientConfig implements PayClientConfig {
 
     @JsonIgnore
     public String getAppKey() {
-        String value = resolveRuntimeMaterial(appKey, appKeyRef, "AppKey");
+        String value = resolveRuntimeMaterial(appKey, appKeyRef, "AppKey", true);
         if (!org.springframework.util.StringUtils.hasText(value)) {
-            throw new IllegalStateException("易宝 AppKey 未配置，请通过 appKeyRef 注入运行时配置");
+            throw new IllegalStateException("易宝 AppKey 未配置，请在 appKeyRef 中配置");
         }
         return value;
     }
 
     @JsonIgnore
     public String getPublicKey() {
-        return resolveRuntimeMaterial(publicKey, publicKeyRef, "平台公钥");
+        return resolveRuntimeMaterial(publicKey, publicKeyRef, "平台公钥", true);
     }
 
     @JsonIgnore
     public String getPublicCertificate() {
-        return resolveRuntimeMaterial(publicCertificate, publicCertificateRef, "平台证书");
+        return resolveRuntimeMaterial(publicCertificate, publicCertificateRef, "平台证书", false);
     }
 
-    private static String resolveRuntimeMaterial(String inMemory, String reference, String label) {
+    private static String resolveRuntimeMaterial(String inMemory, String configured, String label, boolean allowLiteral) {
         if (org.springframework.util.StringUtils.hasText(inMemory)) return inMemory;
-        if (!org.springframework.util.StringUtils.hasText(reference)) return null;
-        String value = resolvePrivateKeyReference(reference.trim());
+        if (!org.springframework.util.StringUtils.hasText(configured)) return null;
+        String value = resolveConfiguredMaterial(configured, allowLiteral);
         if (!org.springframework.util.StringUtils.hasText(value)) {
             throw new IllegalStateException("易宝" + label + "引用无法解析，请检查运行时密钥配置");
         }
@@ -207,31 +212,27 @@ public class YeepayPayClientConfig implements PayClientConfig {
     }
 
     /**
-     * 读取运行时私钥。privateKey 仅用于兼容内存配置和测试，生产应使用环境变量或密钥管理系统。
+     * 读取用于签名的商户私钥。
      */
     @JsonIgnore
     public String getRuntimePrivateKey() {
         if (org.springframework.util.StringUtils.hasText(privateKey)) {
             return privateKey;
         }
-        String resolved = resolvePrivateKeyFromEnvironment();
+        String resolved = resolveConfiguredPrivateKey();
         if (org.springframework.util.StringUtils.hasText(resolved)) {
             return resolved;
         }
-        throw new IllegalStateException("易宝私钥未配置，请通过密钥管理系统注入 privateKeyRef=" + privateKeyRef);
+        throw new IllegalStateException("易宝私钥未配置或 privateKeyRef 无法解析");
     }
 
-    private String resolvePrivateKeyFromEnvironment() {
-        String reference = privateKeyRef == null ? null : privateKeyRef.trim();
-        if (org.springframework.util.StringUtils.hasText(reference)) {
-            String referencedValue = resolvePrivateKeyReference(reference);
-            if (org.springframework.util.StringUtils.hasText(referencedValue)) {
-                return referencedValue;
-            }
-            // A prefixed reference is explicit. Do not silently fall through to a derived
-            // variable and make a typo appear to be a valid configuration.
-            if (reference.startsWith("env://") || reference.startsWith("sys://")) {
-                return null;
+    private String resolveConfiguredPrivateKey() {
+        if (org.springframework.util.StringUtils.hasText(privateKeyRef)) {
+            String reference = privateKeyRef.trim();
+            String resolved = resolveConfiguredMaterial(privateKeyRef, true);
+            if (org.springframework.util.StringUtils.hasText(resolved)
+                    || reference.startsWith("env://") || reference.startsWith("sys://")) {
+                return resolved;
             }
         }
         String runtimeAppKey = getAppKey();
@@ -248,17 +249,16 @@ public class YeepayPayClientConfig implements PayClientConfig {
         return null;
     }
 
-    /**
-     * Resolve a private-key reference without ever treating the reference itself as key material.
-     * The unprefixed form is kept for deployments whose secret manager exports a conventional
-     * environment variable or JVM system property name.
-     */
-    private static String resolvePrivateKeyReference(String reference) {
+    private static String resolveConfiguredMaterial(String configured, boolean allowLiteral) {
+        String reference = configured.trim();
         if (reference.startsWith("env://")) {
             return readEnvironmentVariable(reference.substring("env://".length()));
         }
         if (reference.startsWith("sys://")) {
             return readSystemProperty(reference.substring("sys://".length()));
+        }
+        if (allowLiteral) {
+            return configured;
         }
         String fromEnv = readEnvironmentVariable(reference);
         return org.springframework.util.StringUtils.hasText(fromEnv) ? fromEnv : readSystemProperty(reference);
@@ -337,9 +337,10 @@ public class YeepayPayClientConfig implements PayClientConfig {
     @Override
     public String toString() {
         return "YeepayPayClientConfig{" +
-                "appKey='" + mask(appKey) + '\'' +
-                ", appKeyRef='" + mask(appKeyRef) + '\'' +
-                ", privateKeyRef='" + mask(privateKeyRef) + '\'' +
+                "appKeyConfigured=" + (org.springframework.util.StringUtils.hasText(appKey)
+                        || org.springframework.util.StringUtils.hasText(appKeyRef)) +
+                ", privateKeyConfigured=" + (org.springframework.util.StringUtils.hasText(privateKey)
+                        || org.springframework.util.StringUtils.hasText(privateKeyRef)) +
                 ", publicKeyConfigured=" + (org.springframework.util.StringUtils.hasText(publicKey)
                         || org.springframework.util.StringUtils.hasText(publicKeyRef)) +
                 ", publicCertificateConfigured=" + (org.springframework.util.StringUtils.hasText(publicCertificate)

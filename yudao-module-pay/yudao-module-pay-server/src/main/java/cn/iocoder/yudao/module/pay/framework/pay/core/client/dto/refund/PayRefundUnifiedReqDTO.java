@@ -42,6 +42,9 @@ public class PayRefundUnifiedReqDTO {
     private String parentMerchantNo;
     private String collectionMerchantNo;
 
+    /** 原支付使用易宝合单；outTradeNo 为资金主单冻结的原合单 orderId。 */
+    private Boolean combinedOrder;
+
     /**
      * 外部退款号
      *
@@ -79,7 +82,7 @@ public class PayRefundUnifiedReqDTO {
     private String notifyUrl;
 
     /**
-     * 易宝退款资金归集明细。普通渠道忽略该字段，易宝客户端将其转换为 divideBackDetail。
+     * 易宝退款资金快照。合单退款转换为 subRefundOrders，历史单笔退款保留资金归集协议。
      */
     private List<PayRefundFundAllocationDTO> fundAllocation;
 

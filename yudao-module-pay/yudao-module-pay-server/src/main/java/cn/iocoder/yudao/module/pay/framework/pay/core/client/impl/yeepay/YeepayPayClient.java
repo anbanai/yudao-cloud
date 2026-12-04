@@ -65,6 +65,8 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
     private static final String PAY_QUERY_PATH = "/rest/v1.0/trade/order/query";
     private static final String REFUND_PATH = "/rest/v1.0/trade/refund";
     private static final String REFUND_QUERY_PATH = "/rest/v1.0/trade/refund/query";
+    private static final String COMBINE_REFUND_PATH = "/rest/v1.0/trade/refund/combine";
+    private static final String COMBINE_REFUND_QUERY_PATH = "/rest/v1.0/trade/refund/combine-query";
     private static final String MERCHANT_REGISTER_PATH = "/rest/v2.0/mer/register/contribute/merchant";
     private static final String MICRO_MERCHANT_REGISTER_PATH = "/rest/v2.0/mer/register/contribute/micro";
     private static final String MERCHANT_QUERY_PATH = "/rest/v2.0/mer/register/query";
@@ -155,17 +157,7 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
         params.put("appId", config.getAppId());
         params.put("userId", firstNonBlank(extra(reqDTO, "openId"), extra(reqDTO, "openid")));
         params.put("userIp", reqDTO.getUserIp());
-        params.put("orderId", reqDTO.getOutTradeNo());
-        params.put("orderAmount", money(reqDTO.getPrice()));
-        params.put("goodsName", reqDTO.getSubject());
-        params.put("expiredTime", reqDTO.getExpireTime().format(YEEPAY_DATETIME_FORMATTER));
-        params.put("notifyUrl", callbackUrl(config.getPaymentNotifyUrl(), reqDTO.getNotifyUrl()));
-        params.put("csUrl", callbackUrl(config.getClearingNotifyUrl(), null));
         params.put("fundProcessType", YeepayPayClientConfig.FUND_PROCESS_TYPE_DELAY_SETTLE);
-        params.put("parentMerchantNo", reqDTO.getParentMerchantNo());
-        if (StrUtil.isNotBlank(config.getFeeSubsidyInfo())) {
-            params.put("feeSubsidyInfo", config.getFeeSubsidyInfo());
-        }
         Map<String, Object> response = post(PRE_PAY_PATH, params);
         if (!isSuccess(response)) {
             return PayOrderRespDTO.closedOf(text(response, "code"), text(response, "message", "msg"),
@@ -209,8 +201,8 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
         params.put("orderId", orderId);
         params.put("parentMerchantNo", parentMerchantNo);
         params.put("orderAmount", money(price));
-        params.put("notifyUrl", notifyUrl);
-        params.put("csUrl", csUrl);
+        params.put("notifyUrl", callbackUrl(null, notifyUrl));
+        params.put("csUrl", callbackUrl(null, csUrl));
         params.put("subOrderDetail", subOrderDetail);
         try {
             return post(COMBINE_ORDER_PATH, params);
@@ -224,6 +216,17 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
             }
             throw unknown;
         }
+    }
+
+    /** 查询平台商合单及其全部商家子单状态。 */
+    public Map<String, Object> queryCombineOrder(String orderId, String parentMerchantNo) {
+        if (StrUtil.isBlank(orderId) || StrUtil.isBlank(parentMerchantNo)) {
+            throw new IllegalArgumentException("易宝合单查询缺少主单号或平台商编");
+        }
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("orderId", orderId);
+        params.put("parentMerchantNo", parentMerchantNo);
+        return query(COMBINE_ORDER_QUERY_PATH, params);
     }
 
     /**
@@ -338,6 +341,9 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
 
     @Override
     protected PayRefundRespDTO doUnifiedRefund(PayRefundUnifiedReqDTO reqDTO) {
+        if (Boolean.TRUE.equals(reqDTO.getCombinedOrder())) {
+            return doCombinedRefund(reqDTO);
+        }
         String parentMerchantNo = firstNonBlank(reqDTO.getParentMerchantNo(), config.getParentMerchantNo());
         String collectionMerchantNo = firstNonBlank(reqDTO.getCollectionMerchantNo(), config.getCollectionMerchantNo());
         Map<String, Object> params = new LinkedHashMap<>();
@@ -413,6 +419,116 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
         return PayRefundRespDTO.waitingOf(channelRefundNo, reqDTO.getOutRefundNo(), sanitizePayload(response));
     }
 
+    private PayRefundRespDTO doCombinedRefund(PayRefundUnifiedReqDTO request) {
+        List<Map<String, Object>> children = combinedRefundDetails(request.getFundAllocation(), request.getRefundPrice());
+        if (StrUtil.isBlank(request.getOutTradeNo()) || StrUtil.isBlank(request.getOutRefundNo())
+                || StrUtil.isBlank(request.getParentMerchantNo())) {
+            throw new IllegalArgumentException("易宝合单退款缺少原合单号、退款号或平台商编快照");
+        }
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("orderId", request.getOutTradeNo());
+        params.put("parentMerchantNo", request.getParentMerchantNo());
+        params.put("refundRequestId", request.getOutRefundNo());
+        params.put("refundAmount", money(request.getRefundPrice()));
+        params.put("description", request.getReason());
+        params.put("notifyUrl", callbackUrl(config.getRefundNotifyUrl(), request.getNotifyUrl()));
+        params.put("subRefundOrders", toJsonString(children));
+        Map<String, Object> response = post(COMBINE_REFUND_PATH, params);
+        validateCombinedRefundResponse(response, request.getOutTradeNo(), request.getOutRefundNo(),
+                request.getParentMerchantNo(), request.getRefundPrice(), request.getFundAllocation());
+        return parseCombinedRefundResponse(response, request.getOutRefundNo());
+    }
+
+    private static List<Map<String, Object>> combinedRefundDetails(List<PayRefundFundAllocationDTO> allocations,
+                                                                  Integer refundPrice) {
+        if (allocations == null || allocations.isEmpty() || allocations.size() > 30
+                || refundPrice == null || refundPrice <= 0) {
+            throw new IllegalArgumentException("易宝合单退款缺少有效的子单退款快照");
+        }
+        List<Map<String, Object>> details = new ArrayList<>();
+        Set<String> requestIds = new java.util.HashSet<>();
+        Set<String> orders = new java.util.HashSet<>();
+        long total = 0;
+        for (PayRefundFundAllocationDTO allocation : allocations) {
+            if (allocation == null || StrUtil.isBlank(allocation.getMerchantNo())
+                    || StrUtil.isBlank(allocation.getOrderId()) || StrUtil.isBlank(allocation.getRefundRequestId())
+                    || allocation.getAmount() == null || allocation.getAmount() <= 0
+                    || !requestIds.add(allocation.getRefundRequestId())
+                    || !orders.add(allocation.getMerchantNo() + ":" + allocation.getOrderId())) {
+                throw new IllegalArgumentException("易宝合单退款子单身份或金额快照无效");
+            }
+            total += allocation.getAmount();
+            details.add(Map.of("merchantNo", allocation.getMerchantNo(), "orderId", allocation.getOrderId(),
+                    "refundRequestId", allocation.getRefundRequestId(), "refundAmount", money(allocation.getAmount()),
+                    "refundType", "REFUNDRETURN"));
+        }
+        if (total != refundPrice) {
+            throw new IllegalArgumentException("易宝合单退款子单金额合计与退款总金额不一致");
+        }
+        return details;
+    }
+
+    /** 合单成功必须逐项核对原子单、稳定退款号与金额，回调与查询共用此校验。 */
+    public static void validateCombinedRefundResponse(Map<String, Object> response, String orderId,
+                                                       String refundRequestId, String parentMerchantNo,
+                                                       Integer refundPrice,
+                                                       List<PayRefundFundAllocationDTO> allocations) {
+        boolean success = Objects.equals(parseRefundStatus(text(response, "status")),
+                PayRefundStatusEnum.SUCCESS.getStatus());
+        validateRefundQueryReference(response, "orderId", orderId, success);
+        validateRefundQueryReference(response, "refundRequestId", refundRequestId, success);
+        validateRefundQueryReference(response, "parentMerchantNo", parentMerchantNo, success);
+        if (!success) {
+            return;
+        }
+        combinedRefundDetails(allocations, refundPrice);
+        Object rawChildren = response.get("subRefundOrderDTOs");
+        if (!(rawChildren instanceof List<?> children) || children.size() != allocations.size()
+                || StrUtil.isBlank(text(response, "parentUniqueRefundNo"))) {
+            throw new IllegalArgumentException("易宝合单退款成功结果缺少完整子单或退款流水号");
+        }
+        Map<String, PayRefundFundAllocationDTO> remaining = new LinkedHashMap<>();
+        allocations.forEach(allocation -> remaining.put(allocation.getRefundRequestId(), allocation));
+        for (Object rawChild : children) {
+            if (!(rawChild instanceof Map<?, ?>)) {
+                throw new IllegalArgumentException("易宝合单退款成功子单格式无效");
+            }
+            Map<String, Object> child = JsonUtils.parseMap(toJsonString(rawChild));
+            PayRefundFundAllocationDTO expected = remaining.remove(text(child, "refundRequestId"));
+            if (expected == null || !Objects.equals(parseRefundStatus(text(child, "status")),
+                    PayRefundStatusEnum.SUCCESS.getStatus())) {
+                throw new IllegalArgumentException("易宝合单退款子单未全部成功或退款号不匹配");
+            }
+            validateRefundQueryReference(child, "orderId", expected.getOrderId(), true);
+            validateRefundQueryReference(child, "merchantNo", expected.getMerchantNo(), true);
+            validateRefundQueryReference(child, "parentMerchantNo", parentMerchantNo, true);
+            validateRefundQueryAmount(child, expected.getAmount(), true);
+        }
+    }
+
+    private static PayRefundRespDTO parseCombinedRefundResponse(Map<String, Object> response, String refundNo) {
+        Integer status = parseRefundStatus(text(response, "status"));
+        String channelRefundNo = text(response, "parentUniqueRefundNo");
+        if (Objects.equals(status, PayRefundStatusEnum.SUCCESS.getStatus())) {
+            LocalDateTime successTime = null;
+            if (response.get("subRefundOrderDTOs") instanceof List<?> children) {
+                for (Object child : children) {
+                    Map<String, Object> detail = JsonUtils.parseMap(toJsonString(child));
+                    LocalDateTime time = parseTime(text(detail, "refundSuccessDate"));
+                    if (time != null && (successTime == null || time.isAfter(successTime))) {
+                        successTime = time;
+                    }
+                }
+            }
+            return PayRefundRespDTO.successOf(channelRefundNo, successTime, refundNo, sanitizePayload(response));
+        }
+        if (Objects.equals(status, PayRefundStatusEnum.FAILURE.getStatus())) {
+            return PayRefundRespDTO.failureOf(text(response, "code"), text(response, "failReason", "message"),
+                    refundNo, sanitizePayload(response));
+        }
+        return PayRefundRespDTO.waitingOf(channelRefundNo, refundNo, sanitizePayload(response));
+    }
+
     @Override
     protected PayRefundRespDTO doParseRefundNotify(Map<String, String> params, String body,
                                                    Map<String, String> headers) {
@@ -420,6 +536,9 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
     }
 
     public PayRefundRespDTO parseYeepayRefundNotify(Map<String, Object> response) {
+        if (response.containsKey("parentUniqueRefundNo") || response.containsKey("subRefundOrderDTOs")) {
+            return parseCombinedRefundResponse(response, text(response, "refundRequestId"));
+        }
         Integer status = parseRefundStatus(text(response, "status", "refundStatus", "result"));
         if (status == null) {
             throw new IllegalArgumentException("易宝退款回调缺少可识别的退款状态");
@@ -445,6 +564,18 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
     @Override
     protected PayRefundRespDTO doGetRefund(String outTradeNo, String outRefundNo) {
         return getRefund(outTradeNo, outRefundNo, config.getParentMerchantNo(), config.getCollectionMerchantNo());
+    }
+
+    public PayRefundRespDTO getCombineRefund(String orderId, String refundRequestId, String parentMerchantNo,
+                                              Integer refundPrice, List<PayRefundFundAllocationDTO> allocations) {
+        if (StrUtil.isBlank(orderId) || StrUtil.isBlank(refundRequestId) || StrUtil.isBlank(parentMerchantNo)) {
+            throw new IllegalArgumentException("易宝合单退款查询缺少原合单号、退款号或平台商编快照");
+        }
+        combinedRefundDetails(allocations, refundPrice);
+        Map<String, Object> response = query(COMBINE_REFUND_QUERY_PATH, Map.of("orderId", orderId,
+                "refundRequestId", refundRequestId, "parentMerchantNo", parentMerchantNo));
+        validateCombinedRefundResponse(response, orderId, refundRequestId, parentMerchantNo, refundPrice, allocations);
+        return parseCombinedRefundResponse(response, refundRequestId);
     }
 
     /** 查询原订单退款时使用创建支付单时保存的商编。 */
@@ -989,6 +1120,28 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
         return post(DIVIDE_PATH, params);
     }
 
+    /** 按易宝返回的子单可分账金额与平台/商家比例申请分账。 */
+    public Map<String, Object> applyProportionDivide(String orderId, String divideRequestId,
+                                                       Integer divideAmount,
+                                                       List<Map<String, Object>> details,
+                                                       String parentMerchantNo, String merchantNo) {
+        if (StrUtil.isBlank(orderId) || StrUtil.isBlank(divideRequestId)
+                || StrUtil.isBlank(parentMerchantNo) || StrUtil.isBlank(merchantNo)
+                || divideAmount == null || divideAmount <= 0) {
+            throw new IllegalArgumentException("易宝比例分账缺少子单、商编、请求号或可分账金额");
+        }
+        List<Map<String, Object>> officialDetails = normalizeProportionDivideDetails(details);
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("orderId", orderId);
+        params.put("divideRequestId", divideRequestId);
+        params.put("divideRule", "PROPORTION");
+        params.put("divideAmount", money(divideAmount));
+        params.put("divideDetail", officialDetails);
+        params.put("parentMerchantNo", parentMerchantNo);
+        params.put("merchantNo", merchantNo);
+        return post(DIVIDE_PATH, params);
+    }
+
     public Map<String, Object> queryDivide(String orderId, String divideRequestId) {
         return queryDivide(orderId, null, divideRequestId);
     }
@@ -1083,6 +1236,54 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
                 item.put("divideDetailDesc", description);
             }
             normalized.add(item);
+        }
+        return normalized;
+    }
+
+    private List<Map<String, Object>> normalizeProportionDivideDetails(List<Map<String, Object>> details) {
+        if (details == null || details.size() < 2 || details.size() > config.getMaxDivideRecipients()) {
+            throw new IllegalArgumentException("易宝比例分账接收方数量不合法");
+        }
+        List<Map<String, Object>> normalized = new ArrayList<>(details.size());
+        BigDecimal total = BigDecimal.ZERO;
+        for (Map<String, Object> detail : details) {
+            if (detail == null || StrUtil.isBlank(text(detail, "ledgerNo"))) {
+                throw new IllegalArgumentException("易宝比例分账明细必须包含 ledgerNo");
+            }
+            if (detail.containsKey("amount") || detail.containsKey("merchantNo")
+                    || detail.containsKey("divideDetailNo")) {
+                throw new IllegalArgumentException("易宝比例分账明细不得包含 amount、merchantNo 或 divideDetailNo");
+            }
+            String ledgerType = firstNonBlank(text(detail, "ledgerType"), "MERCHANT2MERCHANT");
+            if (!"MERCHANT2MERCHANT".equals(ledgerType)) {
+                throw new IllegalArgumentException("易宝比例分账明细 ledgerType 必须为 MERCHANT2MERCHANT");
+            }
+            BigDecimal proportion;
+            try {
+                proportion = new BigDecimal(text(detail, "proportion")).setScale(2, RoundingMode.UNNECESSARY);
+            } catch (Exception invalid) {
+                throw new IllegalArgumentException("易宝比例分账比例必须为两位小数", invalid);
+            }
+            if (proportion.signum() <= 0 || proportion.compareTo(new BigDecimal("100.00")) > 0) {
+                throw new IllegalArgumentException("易宝比例分账比例必须大于 0 且不超过 100");
+            }
+            total = total.add(proportion);
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("ledgerNo", String.valueOf(detail.get("ledgerNo")));
+            String ledgerNoFrom = text(detail, "ledgerNoFrom");
+            if (StrUtil.isNotBlank(ledgerNoFrom)) {
+                item.put("ledgerNoFrom", ledgerNoFrom);
+            }
+            item.put("ledgerType", "MERCHANT2MERCHANT");
+            item.put("proportion", proportion.toPlainString());
+            String description = text(detail, "divideDetailDesc");
+            if (StrUtil.isNotBlank(description)) {
+                item.put("divideDetailDesc", description);
+            }
+            normalized.add(item);
+        }
+        if (total.compareTo(new BigDecimal("100.00")) != 0) {
+            throw new IllegalArgumentException("易宝比例分账明细比例之和必须为 100.00");
         }
         return normalized;
     }

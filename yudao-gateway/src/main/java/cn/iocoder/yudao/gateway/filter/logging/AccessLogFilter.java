@@ -86,11 +86,14 @@ public class AccessLogFilter implements GlobalFilter, Ordered {
                 values.put("schema", gatewayLog.getSchema());
                 values.put("requestUrl", gatewayLog.getRequestUrl());
                 values.put("queryParams", gatewayLog.getQueryParams().toSingleValueMap());
-                values.put("requestBody", JsonUtils.isJson(gatewayLog.getRequestBody()) ? // 保证 body 的展示好看
+                boolean payChannelConfigRequest = isPayChannelConfigRequest(exchange);
+                values.put("requestBody", payChannelConfigRequest ? null
+                        : JsonUtils.isJson(gatewayLog.getRequestBody()) ? // 保证 body 的展示好看
                         JSONUtil.parse(gatewayLog.getRequestBody()) : gatewayLog.getRequestBody());
                 values.put("requestHeaders", JsonUtils.toJsonString(gatewayLog.getRequestHeaders().toSingleValueMap()));
                 values.put("userIp", gatewayLog.getUserIp());
-                values.put("responseBody", JsonUtils.isJson(gatewayLog.getResponseBody()) ? // 保证 body 的展示好看
+                values.put("responseBody", payChannelConfigRequest ? null
+                        : JsonUtils.isJson(gatewayLog.getResponseBody()) ? // 保证 body 的展示好看
                         JSONUtil.parse(gatewayLog.getResponseBody()) : gatewayLog.getResponseBody());
                 values.put("responseHeaders", gatewayLog.getResponseHeaders() != null ?
                         JsonUtils.toJsonString(gatewayLog.getResponseHeaders().toSingleValueMap()) : null);
@@ -105,6 +108,12 @@ public class AccessLogFilter implements GlobalFilter, Ordered {
             }
             return null;
         });
+    }
+
+    private boolean isPayChannelConfigRequest(ServerWebExchange exchange) {
+        String path = exchange.getRequest().getURI().getPath();
+        return path.endsWith("/pay/channel/create") || path.endsWith("/pay/channel/update")
+                || path.endsWith("/pay/channel/get");
     }
 
     @Override

@@ -41,6 +41,15 @@ public class PayRefundFundAllocationDTO implements Serializable {
      */
     private String ledgerNo;
 
+    /** 原合单子单收款商编，由支付资金快照回填。 */
+    private String merchantNo;
+
+    /** 原合单子单商户收款请求号，由支付资金快照回填。 */
+    private String orderId;
+
+    /** 本次合单子单退款的稳定请求号，保存后重试不得更换。 */
+    private String refundRequestId;
+
     /**
      * 本次退款金额，单位：分
      */

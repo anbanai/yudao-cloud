@@ -1,5 +1,7 @@
 # 易宝多商家支付验收与审查记录
 
+> 本记录对应早期固定平台收款版本。当前 ptssfk 多商家合单实施以 `yeepay-mini-program-combined-payment.md` 和 `yeepay-integration.md` 为准。
+
 审查基线：后端 `54cead8d6`、管理后台 `2459b7a6`、小程序 `c0067dc6`。目标为各仓库本地 `teaworthshare`；本次不推送远程。实现与审查在隔离工作区完成，其他开发任务的未提交改动在集成时单独保留。
 
 ## 需求覆盖

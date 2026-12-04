@@ -32,6 +32,9 @@ public interface PayFundService {
      */
     String buildPrePayDivideDetail(PayOrderDO order);
 
+    /** 基于已冻结资金明细创建或复用易宝平台商合单，并持久化其 token。 */
+    void ensureCombineOrder(Long payOrderId);
+
     /** 支付成功后更新资金主单，分账由异步任务推进。 */
     void onPaymentSuccess(PayOrderDO order, PayOrderRespDTO notify);
 
