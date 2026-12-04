@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.trade.framework.logistics.sf;
 
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsAccountDO;
+import cn.iocoder.yudao.module.trade.framework.logistics.SfOpenApiSigner;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
@@ -40,12 +41,14 @@ class SfOpenApiClientTest {
             ReflectionTestUtils.setField(client, "endpoint",
                     "http://127.0.0.1:" + server.getAddress().getPort() + "/sf");
             client.invoke(new TradeLogisticsAccountDO().setEndpoint("https://attacker.example.test")
-                            .setPartnerId("partner").setCheckWord("check"),
+                            .setPartnerId("partner").setCheckWord("check").setSigningMode("SIMPLE_MD5"),
                     "TEST_SERVICE", JsonNodeFactory.instance.objectNode().put("orderId", "ORDER-1"));
             long after = System.currentTimeMillis();
 
             long timestamp = Long.parseLong(form.get().get("timestamp"));
             assertThat(timestamp).isBetween(before, after);
+            assertThat(form.get().get("msgDigest")).isEqualTo(
+                    SfOpenApiSigner.signSimple("{\"orderId\":\"ORDER-1\"}", timestamp, "check"));
         } finally {
             server.stop(0);
         }

@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS `trade_logistics_account` (
   `endpoint` varchar(255) NOT NULL,
   `partner_id` varchar(512) NOT NULL COMMENT '加密保存',
   `check_word` varchar(512) NOT NULL COMMENT '加密保存',
+  `signing_mode` varchar(24) NOT NULL DEFAULT 'STANDARD_MD5' COMMENT '顺丰数字签名模式',
   `service_code` varchar(32) DEFAULT NULL,
   `template_code` varchar(64) DEFAULT NULL,
   `sender_name` varchar(64) DEFAULT NULL,
@@ -210,6 +211,7 @@ BEGIN
 END$$
 DELIMITER ;
 CALL `tmp_sf_add_column`('trade_merchant_logistics_config', 'delegate_enabled', 'bit(1) NOT NULL DEFAULT 0');
+CALL `tmp_sf_add_column`('trade_logistics_account', 'signing_mode', 'varchar(24) NOT NULL DEFAULT ''STANDARD_MD5'' COMMENT ''顺丰数字签名模式''');
 CALL `tmp_sf_add_column`('trade_logistics_waybill', 'sf_delegate_merchant_id', 'bigint');
 CALL `tmp_sf_add_column`('trade_merchant_logistics_config', 'service_code', 'varchar(32)');
 CALL `tmp_sf_add_column`('trade_merchant_logistics_config', 'default_weight_kg', 'decimal(10,3)');

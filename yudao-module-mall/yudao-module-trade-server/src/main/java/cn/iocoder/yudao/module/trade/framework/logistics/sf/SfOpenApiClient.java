@@ -36,7 +36,8 @@ public class SfOpenApiClient {
                 .put("serviceCode", serviceCode)
                 .put("timestamp", timestamp)
                 .put("msgData", msgData)
-                .put("msgDigest", SfOpenApiSigner.sign(msgData, timestamp, account.getCheckWord()))
+                .put("msgDigest", SfOpenApiSigner.sign(msgData, timestamp, account.getCheckWord(),
+                        account.getSigningMode()))
                 .build();
         try (HttpResponse response = HttpRequest.post(endpoint).form(form)
                 .timeout(20_000).executeAsync()) {

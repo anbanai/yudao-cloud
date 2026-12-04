@@ -83,6 +83,7 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
         }
         account.setName(request.getName()).setLogisticsId(sfExpress.getId())
                 .setEndpoint(cn.iocoder.yudao.module.trade.framework.logistics.sf.SfOpenApiClient.PRODUCTION_ENDPOINT)
+                .setSigningMode(StrUtil.blankToDefault(request.getSigningMode(), "STANDARD_MD5"))
                 .setDefaultFlag(Integer.valueOf(0).equals(request.getStatus()) && Boolean.TRUE.equals(request.getDefaultFlag()))
                 .setStatus(request.getStatus());
         if (StrUtil.isNotBlank(request.getPartnerId()) && !StrUtil.equals(account.getPartnerId(), request.getPartnerId())) {
@@ -192,6 +193,7 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
     private SfLogisticsAccountRespVO toAccountResp(TradeLogisticsAccountDO account) {
         return new SfLogisticsAccountRespVO().setId(account.getId()).setName(account.getName())
                 .setPartnerIdMasked(mask(account.getPartnerId()))
+                .setSigningMode(StrUtil.blankToDefault(account.getSigningMode(), "STANDARD_MD5"))
                 .setDefaultFlag(account.getDefaultFlag()).setStatus(account.getStatus());
     }
 

@@ -77,6 +77,19 @@ class LogisticsManagementServiceImplTest {
         verify(accountMapper).insert(captor.capture());
         assertThat(captor.getValue().getLogisticsId()).isEqualTo(6L);
         assertThat(captor.getValue().getEndpoint()).isEqualTo(SfOpenApiClient.PRODUCTION_ENDPOINT);
+        assertThat(captor.getValue().getSigningMode()).isEqualTo("STANDARD_MD5");
+    }
+
+    @Test
+    void saveAccountPersistsSelectedSigningMode() {
+        SfLogisticsAccountSaveReqVO request = validRequest().setSigningMode("SIMPLE_MD5");
+        when(expressMapper.selectByCode("SF")).thenReturn(new DeliveryExpressDO().setId(6L).setCode("SF"));
+
+        service.saveAccount(request);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(TradeLogisticsAccountDO.class);
+        verify(accountMapper).insert(captor.capture());
+        assertThat(captor.getValue().getSigningMode()).isEqualTo("SIMPLE_MD5");
     }
 
     @Test

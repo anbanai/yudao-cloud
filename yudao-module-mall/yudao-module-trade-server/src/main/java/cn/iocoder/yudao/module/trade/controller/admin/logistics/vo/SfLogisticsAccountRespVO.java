@@ -9,6 +9,7 @@ public class SfLogisticsAccountRespVO {
     private Long id;
     private String name;
     private String partnerIdMasked;
+    private String signingMode;
     private Boolean defaultFlag;
     private Integer status;
 }

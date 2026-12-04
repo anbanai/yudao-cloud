@@ -30,6 +30,7 @@ public class TradeLogisticsAccountDO extends TenantBaseDO {
     @TableField(typeHandler = EncryptTypeHandler.class)
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String checkWord;
+    private String signingMode;
     private String serviceCode;
     @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String templateCode;
