@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.pay.enums.refund.PayRefundStatusEnum;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderRefundReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderUpdatePriceReqVO;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderCreateReqVO;
+import cn.iocoder.yudao.module.trade.convert.order.TradeOrderConvert;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
@@ -23,6 +24,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -33,6 +35,19 @@ import static org.mockito.Mockito.*;
 class TradeOrderUpdateServiceImplTest {
 
     private final TradeOrderUpdateServiceImpl service = new TradeOrderUpdateServiceImpl();
+
+    @Test
+    void convertDividePlan_rejectsMoreThanThirtyMerchantSubOrdersBeforePaymentCreation() {
+        TradeOrderDO order = new TradeOrderDO().setId(1L).setPayPrice(31);
+        List<TradeOrderSubDO> subOrders = IntStream.rangeClosed(1, 31)
+                .mapToObj(i -> new TradeOrderSubDO().setId((long) i).setOrderId(1L)
+                        .setMerchantId((long) i).setPayPrice(1)).toList();
+
+        assertThat(TradeOrderConvert.INSTANCE.convertDividePlan(order, subOrders.subList(0, 30), List.of()))
+                .hasSize(30);
+        assertThrows(IllegalArgumentException.class,
+                () -> TradeOrderConvert.INSTANCE.convertDividePlan(order, subOrders, List.of()));
+    }
 
     @Test
     void validateExpectedPrice_acceptsMatchingSnapshotAndLegacyClient() {
@@ -69,9 +84,11 @@ class TradeOrderUpdateServiceImplTest {
         TradeOrderDO order = new TradeOrderDO().setId(1L).setPayOrderId(20L).setPayStatus(false)
                 .setAdjustPrice(0).setPayPrice(100).setStatus(TradeOrderStatusEnum.UNPAID.getStatus());
         when(orderMapper.selectById(1L)).thenReturn(order);
-        when(itemMapper.selectListByOrderId(1L)).thenReturn(List.of(new TradeOrderItemDO().setId(101L)
-                .setOrderId(1L).setSubOrderId(10L).setMerchantId(2L).setPrice(100).setCount(1)
-                .setAdjustPrice(0).setPayPrice(100)));
+        when(itemMapper.selectListByOrderId(1L)).thenReturn(List.of(
+                new TradeOrderItemDO().setId(101L).setOrderId(1L).setSubOrderId(10L).setMerchantId(2L)
+                        .setSpuName("西湖龙井").setPrice(60).setCount(1).setAdjustPrice(0).setPayPrice(60),
+                new TradeOrderItemDO().setId(102L).setOrderId(1L).setSubOrderId(10L).setMerchantId(2L)
+                        .setSpuName("碧螺春").setPrice(40).setCount(1).setAdjustPrice(0).setPayPrice(40)));
         when(subMapper.selectListByOrderId(1L)).thenReturn(List.of(new TradeOrderSubDO().setId(10L)
                 .setOrderId(1L).setMerchantId(2L).setPayPrice(100)));
         when(payOrderApi.updatePayOrderPrice(anyLong(), anyInt())).thenReturn(CommonResult.success(true));
@@ -87,6 +104,8 @@ class TradeOrderUpdateServiceImplTest {
             assertThat(plan.getTradeOrderSubId()).isEqualTo(10L);
             assertThat(plan.getMerchantId()).isEqualTo(2L);
             assertThat(plan.getAmount()).isEqualTo(150);
+            assertThat(plan.getGoodsName()).isEqualTo("西湖龙井等商品");
+            assertThat(plan.getMemo()).isEqualTo("[\"西湖龙井\",\"碧螺春\"]");
         });
     }
 

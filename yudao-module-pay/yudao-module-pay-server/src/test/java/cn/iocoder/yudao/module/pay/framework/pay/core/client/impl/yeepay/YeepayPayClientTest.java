@@ -35,6 +35,178 @@ import static org.mockito.Mockito.when;
 class YeepayPayClientTest {
 
     @Test
+    void createCombineOrder_sendsPlatformOrderAndMerchantSuborders() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Connection", "close")
+                    .setBody("{\"result\":{\"code\":\"OPR00000\",\"orderId\":\"P-1\","
+                            + "\"token\":\"TOKEN-1\",\"uniqueOrderNo\":\"Y-1\"}}"));
+            server.start();
+            YeepayPayClientConfig config = config(keyPair());
+            config.setServerUrl(server.url("/").toString());
+            config.setTimeoutSeconds(2);
+            config.setConnectTimeoutSeconds(2);
+            config.setMaxRetries(0);
+            useIsolatedSdkSpace(config, server);
+            YeepayPayClient client = new YeepayPayClient(7L, config);
+            client.init();
+
+            String subOrderDetail = "[{\"merchantNo\":\"SELLER-1\",\"orderId\":\"SUB-1\","
+                    + "\"orderAmount\":\"12.34\",\"goodsName\":\"茶叶\","
+                    + "\"fundProcessType\":\"DELAY_SETTLE\"}]";
+            Map<String, Object> response = client.createCombineOrder("P-1", "PARENT-1", 1234,
+                    "https://platform.test/pay/notify", "https://platform.test/pay/clearing", subOrderDetail);
+
+            assertEquals("TOKEN-1", response.get("token"));
+            RecordedRequest recorded = server.takeRequest();
+            assertEquals("POST", recorded.getMethod());
+            assertTrue(recorded.getPath().startsWith("/rest/v1.0/trade/order"));
+            String decodedBody = URLDecoder.decode(URLDecoder.decode(
+                    recorded.getBody().readUtf8(), StandardCharsets.UTF_8), StandardCharsets.UTF_8);
+            assertTrue(decodedBody.contains("parentMerchantNo=PARENT-1"));
+            assertTrue(decodedBody.contains("orderId=P-1"));
+            assertTrue(decodedBody.contains("orderAmount=12.34"));
+            assertEquals("https://platform.test/pay/notify?channelId=7", formValue(decodedBody, "notifyUrl"));
+            assertEquals("https://platform.test/pay/clearing?channelId=7", formValue(decodedBody, "csUrl"));
+            assertTrue(formValue(decodedBody, "subOrderDetail").contains("SELLER-1"));
+            assertTrue(formValue(decodedBody, "subOrderDetail").contains("DELAY_SETTLE"));
+        }
+    }
+
+    @Test
+    void createCombineOrder_resolvesAmbiguousPostThroughCombineQuery() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST));
+            server.enqueue(new MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Connection", "close")
+                    .setBody("{\"result\":{\"code\":\"OPR00000\",\"orderId\":\"P-1\","
+                            + "\"token\":\"TOKEN-1\",\"uniqueOrderNo\":\"Y-1\"}}"));
+            server.start();
+            YeepayPayClientConfig config = config(keyPair());
+            config.setServerUrl(server.url("/").toString());
+            config.setTimeoutSeconds(2);
+            config.setConnectTimeoutSeconds(2);
+            config.setMaxRetries(0);
+            useIsolatedSdkSpace(config, server);
+            YeepayPayClient client = new YeepayPayClient(7L, config);
+            client.init();
+
+            Map<String, Object> response = client.createCombineOrder("P-1", "PARENT-1", 1234,
+                    null, null, "[{\"merchantNo\":\"SELLER-1\",\"orderId\":\"SUB-1\","
+                            + "\"orderAmount\":\"12.34\",\"goodsName\":\"茶叶等商品\","
+                            + "\"memo\":\"[\\\"茶叶\\\",\\\"花茶\\\"]\","
+                            + "\"fundProcessType\":\"DELAY_SETTLE\"}]");
+
+            assertEquals("TOKEN-1", response.get("token"));
+            RecordedRequest createRequest = server.takeRequest();
+            RecordedRequest queryRequest = server.takeRequest();
+            assertEquals("POST", createRequest.getMethod());
+            assertEquals("GET", queryRequest.getMethod());
+            assertEquals("/rest/v1.0/trade/order/combine-query", queryRequest.getRequestUrl().encodedPath());
+            assertEquals("P-1", queryRequest.getRequestUrl().queryParameter("orderId"));
+            assertEquals("PARENT-1", queryRequest.getRequestUrl().queryParameter("parentMerchantNo"));
+        }
+    }
+
+    @Test
+    void queryCombineOrder_returnsEverySuborderStatus() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Connection", "close")
+                    .setBody("{\"result\":{\"code\":\"OPR00000\",\"token\":\"TOKEN-1\","
+                            + "\"subOrderInfoList\":[{\"merchantNo\":\"SELLER-1\","
+                            + "\"orderId\":\"SUB-1\",\"orderAmount\":\"12.34\",\"status\":\"SUCCESS\"}]}}"));
+            server.start();
+            YeepayPayClientConfig config = config(keyPair());
+            config.setServerUrl(server.url("/").toString());
+            config.setTimeoutSeconds(2);
+            config.setConnectTimeoutSeconds(2);
+            config.setMaxRetries(0);
+            useIsolatedSdkSpace(config, server);
+            YeepayPayClient client = new YeepayPayClient(7L, config);
+            client.init();
+
+            Map<String, Object> response = client.queryCombineOrder("P-1", "PARENT-1");
+
+            assertEquals("TOKEN-1", response.get("token"));
+            assertEquals(1, ((List<?>) response.get("subOrderInfoList")).size());
+            RecordedRequest request = server.takeRequest();
+            assertEquals("GET", request.getMethod());
+            assertEquals("/rest/v1.0/trade/order/combine-query", request.getRequestUrl().encodedPath());
+            assertEquals("P-1", request.getRequestUrl().queryParameter("orderId"));
+            assertEquals("PARENT-1", request.getRequestUrl().queryParameter("parentMerchantNo"));
+        }
+    }
+
+    @Test
+    void createCombineOrder_rejectsMoreThanThirtyChildrenBeforeSendingRequest() {
+        YeepayPayClient client = newClient();
+        String subOrders = "[\"child\",".repeat(30) + "\"child\"]";
+
+        assertThrows(IllegalArgumentException.class, () -> client.createCombineOrder(
+                "P-1", "PARENT-1", 1234, null, null, subOrders));
+    }
+
+    @Test
+    void testUnifiedOrder_usesTradeOrderTokenWithoutSendingDivideDetail() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Connection", "close")
+                    .setBody("{\"result\":{\"code\":\"00000\",\"subCode\":\"00000\","
+                            + "\"orderId\":\"P-1\",\"uniqueOrderNo\":\"Y-1\","
+                            + "\"prePayTn\":\"{\\\"appId\\\":\\\"wx-platform\\\","
+                            + "\\\"timeStamp\\\":\\\"1710000000\\\","
+                            + "\\\"nonceStr\\\":\\\"nonce\\\","
+                            + "\\\"package\\\":\\\"prepay_id=tn-1\\\","
+                            + "\\\"signType\\\":\\\"RSA\\\","
+                            + "\\\"paySign\\\":\\\"wechat-sign\\\"}\"}}"));
+            server.start();
+            YeepayPayClientConfig config = config(keyPair());
+            config.setServerUrl(server.url("/").toString());
+            config.setTimeoutSeconds(2);
+            config.setConnectTimeoutSeconds(2);
+            config.setMaxRetries(0);
+            useIsolatedSdkSpace(config, server);
+            YeepayPayClient client = new YeepayPayClient(7L, config);
+            client.init();
+
+            var request = new cn.iocoder.yudao.module.pay.framework.pay.core.client.dto.order.PayOrderUnifiedReqDTO();
+            request.setUserIp("192.0.2.10");
+            request.setOutTradeNo("P-1");
+            request.setParentMerchantNo("PARENT-1");
+            request.setSubject("茶叶合单");
+            request.setNotifyUrl("https://platform.test/pay/notify");
+            request.setPrice(1234);
+            request.setExpireTime(LocalDateTime.of(2026, 12, 2, 12, 0));
+            request.setChannelExtras(Map.of("openId", "openid-1", "token", "TOKEN-1"));
+            request.setCollectionMerchantNo(null);
+
+            var response = client.unifiedOrder(request);
+
+            assertEquals("P-1", response.getOutTradeNo());
+            RecordedRequest recorded = server.takeRequest();
+            String decodedBody = URLDecoder.decode(URLDecoder.decode(
+                    recorded.getBody().readUtf8(), StandardCharsets.UTF_8), StandardCharsets.UTF_8);
+            assertTrue(decodedBody.contains("token=TOKEN-1"));
+            assertTrue(decodedBody.contains("channel=WECHAT"));
+            assertTrue(decodedBody.contains("payWay=MINI_PROGRAM"));
+            assertTrue(decodedBody.contains("appId=wx-platform"));
+            assertTrue(decodedBody.contains("userId=openid-1"));
+            assertTrue(decodedBody.contains("scene=ONLINE"));
+            assertTrue(decodedBody.contains("fundProcessType=DELAY_SETTLE"));
+            assertFalse(decodedBody.contains("divideDetail="));
+            assertFalse(decodedBody.contains("notifyUrl="));
+            assertFalse(decodedBody.contains("csUrl="));
+            assertFalse(decodedBody.contains("parentMerchantNo="));
+            assertFalse(decodedBody.contains("orderAmount="));
+        }
+    }
+
+    @Test
     void testMoney_usesFixedTwoDecimalPlaces() {
         assertEquals("0.01", YeepayPayClient.money(1));
         assertEquals("12.30", YeepayPayClient.money(1230));
@@ -76,7 +248,7 @@ class YeepayPayClientTest {
     }
 
     @Test
-    void testUnifiedOrder_delayedSettlementSendsPrePayDivideDetail() throws Exception {
+    void testUnifiedOrder_delayedSettlementOmitsPrePayDivideDetail() throws Exception {
         try (MockWebServer server = new MockWebServer()) {
             server.enqueue(new MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
@@ -107,9 +279,7 @@ class YeepayPayClientTest {
             request.setNotifyUrl("https://merchant.example.test/pay/notify");
             request.setPrice(1234);
             request.setExpireTime(LocalDateTime.of(2026, 10, 10, 12, 34, 56));
-            request.setChannelExtras(Map.of("openId", "openid-1",
-                    "divideDetail", "[{\"amount\":\"12.34\",\"ledgerNo\":\"SUB-1\","
-                            + "\"divideDetailDesc\":\"商家订单分账\"}]"));
+            request.setChannelExtras(Map.of("openId", "openid-1", "token", "TOKEN-1"));
 
             var response = client.unifiedOrder(request);
             assertEquals("ORDER-1", response.getOutTradeNo());
@@ -119,17 +289,25 @@ class YeepayPayClientTest {
             String body = recorded.getBody().readUtf8();
             String decodedBody = URLDecoder.decode(body, StandardCharsets.UTF_8);
             String fullyDecodedBody = URLDecoder.decode(decodedBody, StandardCharsets.UTF_8);
-            assertTrue(body.contains("userIp=192.0.2.10"));
-            assertTrue(fullyDecodedBody.contains("goodsName=测试商品"));
-            assertTrue(fullyDecodedBody.contains("expiredTime=2026-10-10 12:34:56"));
-            assertTrue(body.contains("fundProcessType=DELAY_SETTLE"));
-            assertTrue(fullyDecodedBody.contains("divideDetail="));
-            assertTrue(formValue(fullyDecodedBody, "divideDetail").contains("SUB-1"));
+            assertTrue(fullyDecodedBody.contains("userIp=192.0.2.10"));
+            assertTrue(fullyDecodedBody.contains("channel=WECHAT"));
+            assertTrue(fullyDecodedBody.contains("payWay=MINI_PROGRAM"));
+            assertTrue(fullyDecodedBody.contains("scene=ONLINE"));
+            assertTrue(fullyDecodedBody.contains("appId=wx-platform"));
+            assertTrue(fullyDecodedBody.contains("userId=openid-1"));
+            assertTrue(fullyDecodedBody.contains("fundProcessType=DELAY_SETTLE"));
+            assertTrue(fullyDecodedBody.contains("token=TOKEN-1"));
+            assertFalse(fullyDecodedBody.contains("goodsName="));
+            assertFalse(fullyDecodedBody.contains("expiredTime="));
+            assertFalse(fullyDecodedBody.contains("parentMerchantNo="));
+            assertFalse(fullyDecodedBody.contains("orderAmount="));
+            assertFalse(fullyDecodedBody.contains("notifyUrl="));
+            assertFalse(fullyDecodedBody.contains("divideDetail="));
         }
     }
 
     @Test
-    void testUnifiedOrder_delayedSettlementWithoutDivideDetailIsRejectedBeforeSendingRequest() throws Exception {
+    void testUnifiedOrder_missingTokenIsRejectedBeforeSendingRequest() throws Exception {
         try (MockWebServer server = new MockWebServer()) {
             server.enqueue(new MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
@@ -163,6 +341,38 @@ class YeepayPayClientTest {
 
             assertThrows(RuntimeException.class, () -> client.unifiedOrder(request));
             assertEquals(0, server.getRequestCount());
+        }
+    }
+
+    @Test
+    void testUnifiedOrder_missingPrePayTnReturnsClosedOrder() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Connection", "close")
+                    .setBody("{\"result\":{\"code\":\"00000\",\"subCode\":\"00000\","
+                            + "\"orderId\":\"P-1\"}}"));
+            server.start();
+            YeepayPayClientConfig config = config(keyPair());
+            config.setServerUrl(server.url("/").toString());
+            config.setTimeoutSeconds(2);
+            config.setConnectTimeoutSeconds(2);
+            config.setMaxRetries(0);
+            useIsolatedSdkSpace(config, server);
+            YeepayPayClient client = new YeepayPayClient(7L, config);
+            client.init();
+            var request = new cn.iocoder.yudao.module.pay.framework.pay.core.client.dto.order.PayOrderUnifiedReqDTO();
+            request.setUserIp("192.0.2.10");
+            request.setOutTradeNo("P-1");
+            request.setParentMerchantNo("PARENT-1");
+            request.setSubject("茶叶合单");
+            request.setNotifyUrl("https://platform.test/pay/notify");
+            request.setPrice(1234);
+            request.setExpireTime(LocalDateTime.of(2026, 12, 2, 12, 0));
+            request.setChannelExtras(Map.of("openId", "openid-1", "token", "TOKEN-1"));
+
+            assertEquals("MISSING_PREPAY_TN", client.unifiedOrder(request).getChannelErrorCode());
+            assertEquals(1, server.getRequestCount());
         }
     }
 
@@ -689,6 +899,52 @@ class YeepayPayClientTest {
     }
 
     @Test
+    void testApplyProportionDivide_usesOriginalMerchantAsSourceAndOmitsAmount() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Connection", "close")
+                    .setBody("{\"result\":{\"code\":\"OPR00000\",\"status\":\"SUCCESS\"}}"));
+            server.start();
+            KeyPair keyPair = keyPair();
+            YeepayPayClientConfig config = config(keyPair);
+            config.setServerUrl(server.url("/").toString());
+            config.setTimeoutSeconds(2);
+            config.setConnectTimeoutSeconds(2);
+            config.setMaxRetries(0);
+            useIsolatedSdkSpace(config, server);
+            YeepayPayClient client = new YeepayPayClient(7L, config);
+            client.init();
+
+            client.applyProportionDivide("CHILD-1", "DIVIDE-CHILD-1", 1234, List.of(
+                    new LinkedHashMap<>(Map.of("ledgerNo", "MERCHANT-1",
+                            "ledgerType", "MERCHANT2MERCHANT", "proportion", "99.00")),
+                    new LinkedHashMap<>(Map.of("ledgerNo", "PARENT",
+                            "ledgerNoFrom", "MERCHANT-1", "ledgerType", "MERCHANT2MERCHANT",
+                            "proportion", "1.00"))), "PARENT", "MERCHANT-1");
+
+            RecordedRequest request = server.takeRequest();
+            assertEquals("/rest/v1.0/divide/apply", request.getPath());
+            String body = URLDecoder.decode(URLDecoder.decode(request.getBody().readUtf8(), StandardCharsets.UTF_8),
+                    StandardCharsets.UTF_8);
+            assertTrue(body.contains("orderId=CHILD-1"));
+            assertTrue(body.contains("merchantNo=MERCHANT-1"));
+            assertTrue(body.contains("parentMerchantNo=PARENT"));
+            assertTrue(body.contains("divideRequestId=DIVIDE-CHILD-1"));
+            assertTrue(body.contains("divideRule=PROPORTION"));
+            assertTrue(body.contains("divideAmount=12.34"));
+            String details = formValue(body, "divideDetail");
+            List<Map> rows = JsonUtils.parseArray(details, Map.class);
+            assertEquals("99.00", rows.get(0).get("proportion"));
+            assertEquals("MERCHANT-1", rows.get(0).get("ledgerNo"));
+            assertEquals("1.00", rows.get(1).get("proportion"));
+            assertEquals("PARENT", rows.get(1).get("ledgerNo"));
+            assertEquals("MERCHANT-1", rows.get(1).get("ledgerNoFrom"));
+            assertFalse(details.contains("amount"));
+        }
+    }
+
+    @Test
     void testGetOrder_usesOfficialGetEndpointAndMerchantScope() throws Exception {
         try (MockWebServer server = new MockWebServer()) {
             server.enqueue(new MockResponse().setResponseCode(200)
@@ -980,15 +1236,14 @@ class YeepayPayClientTest {
     }
 
     @Test
-    void testConfig_resolvesUnprefixedPrivateKeyReferenceFromSystemProperty() {
+    void testConfig_treatsUnprefixedPrivateKeyAsLiteral() {
         KeyPair keyPair = keyPair();
-        String key = pem(keyPair, true);
         String propertyName = "yeepay.test.private-key-direct";
-        System.setProperty(propertyName, key);
+        System.setProperty(propertyName, pem(keyPair, true));
         try {
             YeepayPayClientConfig config = config(keyPair).setPrivateKey(null)
                     .setPrivateKeyRef(propertyName);
-            assertEquals(key, config.getRuntimePrivateKey());
+            assertEquals(propertyName, config.getRuntimePrivateKey());
         } finally {
             System.clearProperty(propertyName);
         }
@@ -1082,6 +1337,43 @@ class YeepayPayClientTest {
             System.clearProperty(appKeyProperty);
             System.clearProperty(publicKeyProperty);
             System.clearProperty(privateKeyProperty);
+        }
+    }
+
+    @Test
+    void testConfig_usesPersistedCredentialTextForSigning() throws Exception {
+        KeyPair keyPair = keyPair();
+        String appKey = "raw-test-app-key";
+        String privateKey = pem(keyPair, true);
+        String publicKey = Base64.getEncoder().encodeToString(keyPair.getPublic().getEncoded());
+        String channelConfig = JsonUtils.toJsonString(config(keyPair)
+                .setAppKeyRef(appKey).setPrivateKeyRef(privateKey).setPublicKeyRef(publicKey));
+        YeepayPayClientConfig config = JsonUtils.parseObject2(channelConfig, YeepayPayClientConfig.class);
+
+        config.validate(validator());
+        assertEquals(appKey, config.getAppKey());
+        assertEquals(privateKey, config.getRuntimePrivateKey());
+        assertEquals(publicKey, config.getVerificationKey());
+        assertFalse(config.toString().contains(appKey));
+        assertFalse(config.toString().contains("PRIVATE KEY"));
+        assertFalse(config.toString().contains(publicKey));
+
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(jsonSuccess());
+            server.start();
+            config.setServerUrl(server.url("/").toString());
+            config.setTimeoutSeconds(2).setConnectTimeoutSeconds(2).setMaxRetries(0);
+            config.setSkipResponseVerifySign(true);
+            useIsolatedSdkSpace(config, server);
+            YeepayPayClient client = new YeepayPayClient(7L, config);
+            client.init();
+            client.applyDivide("ORDER-RAW", "DIVIDE-RAW", List.of(
+                    Map.of("ledgerNo", "SUB-RAW", "divideDetailDesc", "供应商结算", "amount", "0.01")));
+            RecordedRequest request = server.takeRequest(1, TimeUnit.SECONDS);
+            assertTrue(request != null);
+            String authorization = request.getHeader("Authorization");
+            assertTrue(authorization.contains("YOP-RSA2048-SHA256"));
+            assertTrue(authorization.contains(appKey));
         }
     }
 

@@ -40,6 +40,8 @@ public class PayDivideRequestDO extends TenantBaseDO {
     private String merchantRequestNo;
     private Integer amount;
     private Integer price;
+    private Integer platformAmount;
+    private Integer merchantAmount;
     private Integer status;
     private Integer retryCount;
     private LocalDateTime nextRetryTime;

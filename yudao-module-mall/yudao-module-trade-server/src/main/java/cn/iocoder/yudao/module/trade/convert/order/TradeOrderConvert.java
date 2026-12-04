@@ -6,6 +6,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.collection.CollectionUtils;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.util.string.StrUtils;
 import cn.iocoder.yudao.framework.dict.core.DictFrameworkUtils;
 import cn.iocoder.yudao.framework.ip.core.utils.AreaUtils;
@@ -47,6 +48,7 @@ import org.mapstruct.Named;
 import org.mapstruct.factory.Mappers;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -122,21 +124,38 @@ public interface TradeOrderConvert {
     /**
      * Builds the payment-time merchant allocation snapshot from persisted merchant sub-orders.
      * The payment module resolves and verifies the YeePay merchant number later, so this method
-     * only carries platform merchant and immutable amount identifiers across the service boundary.
+     * carries merchant-child identifiers, amounts and product descriptions across the service boundary.
      */
     default List<PayOrderDividePlanDTO> convertDividePlan(TradeOrderDO order,
-                                                            List<TradeOrderSubDO> subOrders) {
+                                                          List<TradeOrderSubDO> subOrders,
+                                                          List<TradeOrderItemDO> orderItems) {
         if (subOrders == null || subOrders.isEmpty()) {
             return List.of();
+        }
+        if (subOrders.size() > 30) {
+            throw new IllegalArgumentException("单笔订单最多支持 30 个商家子单");
+        }
+        Map<Long, List<TradeOrderItemDO>> itemsBySubOrderId = new LinkedHashMap<>();
+        if (orderItems != null) {
+            for (TradeOrderItemDO item : orderItems) {
+                itemsBySubOrderId.computeIfAbsent(item.getSubOrderId(), ignored -> new ArrayList<>()).add(item);
+            }
         }
         return CollectionUtils.convertList(subOrders, subOrder -> {
             if (subOrder.getMerchantId() == null || subOrder.getId() == null
                     || subOrder.getPayPrice() == null || subOrder.getPayPrice() <= 0) {
                 throw new IllegalArgumentException("商家子订单分账快照无效");
             }
+            List<TradeOrderItemDO> subOrderItems = itemsBySubOrderId.getOrDefault(subOrder.getId(), List.of());
+            List<String> goodsNames = CollectionUtils.convertList(subOrderItems, TradeOrderItemDO::getSpuName);
+            String goodsName = goodsNames.isEmpty() ? null : goodsNames.get(0);
+            if (goodsNames.size() > 1) {
+                goodsName += "等商品";
+            }
             return new PayOrderDividePlanDTO().setTradeOrderId(order.getId())
                     .setTradeOrderSubId(subOrder.getId()).setMerchantId(subOrder.getMerchantId())
-                    .setAmount(subOrder.getPayPrice());
+                    .setAmount(subOrder.getPayPrice()).setGoodsName(goodsName)
+                    .setMemo(JsonUtils.toJsonString(goodsNames));
         });
     }
 

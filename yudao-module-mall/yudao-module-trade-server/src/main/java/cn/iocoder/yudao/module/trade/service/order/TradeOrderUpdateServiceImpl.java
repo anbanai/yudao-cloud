@@ -339,7 +339,7 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
         // The sub-orders were persisted before this method is called. Use their payment-time
         // amount snapshot so a later product or merchant change cannot affect fund allocation.
         payOrderCreateReqDTO.setDividePlan(TradeOrderConvert.INSTANCE.convertDividePlan(
-                order, tradeOrderSubMapper.selectListByOrderId(order.getId())));
+                order, tradeOrderSubMapper.selectListByOrderId(order.getId()), orderItems));
         Long payOrderId = payOrderApi.createOrder(payOrderCreateReqDTO).getCheckedData();
 
         // 更新到交易单上
@@ -921,7 +921,7 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
         } else {
             payOrderApi.updatePayOrderPriceWithDividePlan(new PayOrderUpdatePriceReqDTO()
                     .setId(order.getPayOrderId()).setPayPrice(newPayPrice)
-                    .setDividePlan(TradeOrderConvert.INSTANCE.convertDividePlan(order, subOrders))).checkError();
+                    .setDividePlan(TradeOrderConvert.INSTANCE.convertDividePlan(order, subOrders, orderOrderItems))).checkError();
         }
 
         // 5. 记录订单日志

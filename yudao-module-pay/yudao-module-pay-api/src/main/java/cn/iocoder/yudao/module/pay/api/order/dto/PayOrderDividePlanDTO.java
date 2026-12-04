@@ -48,4 +48,10 @@ public class PayOrderDividePlanDTO implements Serializable {
     @Min(value = 1, message = "分账金额必须大于零")
     private Integer amount;
 
+    /** 易宝合单子单商品名称，由交易订单商品快照生成。 */
+    private String goodsName;
+
+    /** 易宝合单子单备注，保存该商家子单的商品名称 JSON 数组字符串。 */
+    private String memo;
+
 }
