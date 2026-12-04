@@ -155,7 +155,7 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
         params.put("token", token);
         params.put("payWay", "MINI_PROGRAM");
         params.put("channel", "WECHAT");
-        params.put("scene", "ONLINE");
+        params.put("scene", "OFFLINE");
         params.put("appId", config.getAppId());
         params.put("userId", firstNonBlank(extra(reqDTO, "openId"), extra(reqDTO, "openid")));
         params.put("userIp", reqDTO.getUserIp());
