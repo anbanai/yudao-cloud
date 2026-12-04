@@ -159,7 +159,6 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
         params.put("appId", config.getAppId());
         params.put("userId", firstNonBlank(extra(reqDTO, "openId"), extra(reqDTO, "openid")));
         params.put("userIp", reqDTO.getUserIp());
-        params.put("fundProcessType", YeepayPayClientConfig.FUND_PROCESS_TYPE_DELAY_SETTLE);
         Map<String, Object> response = request(PRE_PAY_PATH, params, false, reqDTO.getOutTradeNo());
         if (!isSuccess(response)) {
             return PayOrderRespDTO.closedOf(text(response, "code"), text(response, "message", "msg"),
@@ -205,7 +204,15 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
         params.put("orderAmount", money(price));
         params.put("notifyUrl", callbackUrl(null, notifyUrl));
         params.put("csUrl", callbackUrl(null, csUrl));
-        params.put("subOrderDetail", subOrderDetail);
+        // 已保存的旧版子单明细可能在查询原单后用于重试。
+        boolean removedFundProcessType = false;
+        for (Object subOrder : subOrders) {
+            if (subOrder instanceof Map<?, ?> fields && fields.containsKey("fundProcessType")) {
+                fields.remove("fundProcessType");
+                removedFundProcessType = true;
+            }
+        }
+        params.put("subOrderDetail", removedFundProcessType ? toJsonString(subOrders) : subOrderDetail);
         try {
             return request(COMBINE_ORDER_PATH, params, false, orderId);
         } catch (RuntimeException unknown) {

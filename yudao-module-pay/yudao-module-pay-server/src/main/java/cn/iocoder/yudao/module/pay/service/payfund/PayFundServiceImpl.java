@@ -513,7 +513,6 @@ public class PayFundServiceImpl implements PayFundService {
             subOrder.put("orderAmount", YeepayPayClient.money(detail.getAmount()));
             subOrder.put("goodsName", plan.getGoodsName());
             subOrder.put("memo", plan.getMemo());
-            subOrder.put("fundProcessType", "DELAY_SETTLE");
             subOrders.add(subOrder);
         }
         return toJsonString(subOrders);
