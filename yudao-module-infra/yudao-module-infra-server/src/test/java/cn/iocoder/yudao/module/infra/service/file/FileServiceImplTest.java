@@ -309,7 +309,7 @@ public class FileServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    public void testValidateImageUrl_acceptsSignedUrlReturnedByUpload() throws Exception {
+    public void testCreateFile_usesDetectedImageTypeWhenDeclaredTypeIsWrong() throws Exception {
         byte[] content = ResourceUtil.readBytes("file/erweima.jpg");
         String signedUrl = "https://storage.example/products/cover.jpg?X-Amz-Signature=abc";
         FileClient client = mock(FileClient.class);
@@ -319,7 +319,7 @@ public class FileServiceImplTest extends BaseDbUnitTest {
         when(client.upload(same(content), anyString(), eq("image/jpeg"))).thenReturn(signedUrl);
         when(client.getContent(anyString())).thenReturn(content);
 
-        String url = fileService.createFile(content, "cover.jpg", "products", "image/jpeg",
+        String url = fileService.createFile(content, "cover.jpg", "products", "image/png",
                 FileUploadSceneEnum.PRODUCT);
 
         assertEquals(signedUrl, url);

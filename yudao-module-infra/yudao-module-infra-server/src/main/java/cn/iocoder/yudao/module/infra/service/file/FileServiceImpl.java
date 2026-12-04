@@ -86,6 +86,9 @@ public class FileServiceImpl implements FileService {
     @SneakyThrows
     public String createFile(byte[] content, String name, String directory, String type, FileUploadSceneEnum scene) {
         FileUploadPolicy.validateImage(scene, name, content, type);
+        if (scene != null && scene != FileUploadSceneEnum.GENERAL) {
+            type = FileUploadPolicy.getImageType(content);
+        }
         FileClient client = getPublicMasterFileClient();
         return createFile(client, content, name, directory, type, false, scene).getUrl();
     }

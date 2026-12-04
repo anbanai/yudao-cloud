@@ -24,10 +24,13 @@ public final class FileUploadPolicy {
         validateSize(scene, content == null ? 0 : content.length);
         String extension = normalizeExtension(name);
         String actualType = detectType(content);
-        if (!scene.getExtensions().contains(extension) || !isAllowedImageType(scene, actualType)
-                || (isSpecificType(declaredType) && !isSameImageType(declaredType, actualType))) {
+        if (!scene.getExtensions().contains(extension) || !isAllowedImageType(scene, actualType)) {
             throw exception(FILE_UPLOAD_TYPE_NOT_SUPPORTED, scene.getValue(), scene.getExtensions());
         }
+    }
+
+    public static String getImageType(byte[] content) {
+        return detectType(content);
     }
 
     public static void validateMetadata(FileUploadSceneEnum scene, String name, String type, Long size) {
@@ -118,10 +121,6 @@ public final class FileUploadPolicy {
                     || normalized.equals("image/png");
             case GENERAL -> true;
         };
-    }
-
-    private static boolean isSameImageType(String declaredType, String actualType) {
-        return normalizeImageType(declaredType).equals(normalizeImageType(actualType));
     }
 
     private static boolean isSpecificType(String type) {

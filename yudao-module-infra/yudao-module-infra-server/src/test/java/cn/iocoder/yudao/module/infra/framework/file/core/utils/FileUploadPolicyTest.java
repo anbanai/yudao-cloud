@@ -10,6 +10,7 @@ import java.io.IOException;
 
 import javax.imageio.ImageIO;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_UPLOAD_SIZE_EXCEEDED;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_UPLOAD_TYPE_NOT_SUPPORTED;
@@ -70,10 +71,13 @@ class FileUploadPolicyTest {
     }
 
     @Test
-    void productImage_rejectsContentThatDoesNotMatchExtension() throws IOException {
-        AssertUtils.assertServiceException(() -> FileUploadPolicy.validateImage(
-                FileUploadSceneEnum.PRODUCT, "product.jpg", imageBytes("PNG"), "image/jpeg"),
-                FILE_UPLOAD_TYPE_NOT_SUPPORTED, "product", FileUploadSceneEnum.PRODUCT.getExtensions());
+    void productImage_acceptsSupportedContentWhenBrowserMimeTypeDoesNotMatch() throws IOException {
+        byte[] png = imageBytes("PNG");
+        assertDoesNotThrow(() -> FileUploadPolicy.validateImage(
+                FileUploadSceneEnum.PRODUCT, "product.jpg", png, "image/jpeg"));
+        assertDoesNotThrow(() -> FileUploadPolicy.validateImage(
+                FileUploadSceneEnum.PRODUCT, "product.png", imageBytes("JPEG"), "image/png"));
+        assertEquals("image/png", FileUploadPolicy.getImageType(png));
     }
 
     @Test
