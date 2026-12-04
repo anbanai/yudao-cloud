@@ -133,6 +133,7 @@ public class YouzanMigrationWorker {
             if (form.getPicUrl() == null || form.getPicUrl().isBlank()) form.setPicUrl(assets.cover());
             if (form.getSliderPicUrls() == null || form.getSliderPicUrls().isEmpty()) form.setSliderPicUrls(assets.gallery());
             if (form.getDescription() == null || form.getDescription().isBlank()) form.setDescription(assets.description());
+            if (form.getGroupIds() == null) form.setGroupIds(catalog.resolveGroups(items, productOptions, issues));
             if (form.getSkus() != null) {
                 for (var sku : form.getSkus()) {
                     if (sku.getPicUrl() != null && !sku.getPicUrl().isBlank()) continue;

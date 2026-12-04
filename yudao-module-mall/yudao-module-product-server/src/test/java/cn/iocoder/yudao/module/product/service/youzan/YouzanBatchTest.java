@@ -138,6 +138,10 @@ class YouzanBatchTest {
     }
 
     private YouzanImportService.Batch singleSku(Long merchant, String sourceSku) throws Exception {
+        return singleSku(merchant, sourceSku, null);
+    }
+
+    private YouzanImportService.Batch singleSku(Long merchant, String sourceSku, String groupNames) throws Exception {
         try (var book = new XSSFWorkbook(); var bytes = new ByteArrayOutputStream()) {
             var sheet = book.createSheet("Sheet1");
             var header = sheet.createRow(0);
@@ -145,6 +149,7 @@ class YouzanBatchTest {
             var row = sheet.createRow(1);
             row.createCell(0).setCellValue("P"); row.createCell(1).setCellValue(sourceSku);
             row.createCell(2).setCellValue("合成商品"); row.createCell(14).setCellValue("8.25"); row.createCell(16).setCellValue(7);
+            if (groupNames != null) row.createCell(HEADERS.indexOf("商品分组")).setCellValue(groupNames);
             book.write(bytes);
             return service.preview(merchant, new MockMultipartFile("file", "synthetic.xlsx", null, bytes.toByteArray()));
         }
@@ -298,7 +303,7 @@ class YouzanBatchTest {
         assertThrows(ServiceException.class, () -> service.saveDraft(id, "P", singleSkuForm(), Map.of()));
         service.saveDraft(id, "P", partial, Map.of());
         var saved = service.saveDraft(id, "P", partial.setDescription("草稿详情").setGroupIds(List.of(98L)), Map.of("", "S1"));
-        assertNull(saved.form().getGroupIds());
+        assertEquals(List.of(98L), saved.form().getGroupIds());
         assertEquals(saved, service.draft(id, "P"));
         assertNull(saved.merchantId());
         assertEquals(confirmed, service.result(null, id));
@@ -344,7 +349,7 @@ class YouzanBatchTest {
                     "Second", new YouzanMigrationService.ProductOptions(3L, 5L)),
             Map.of("2", new YouzanMigrationService.MerchantOptions(List.of(2), null),
                     "3", new YouzanMigrationService.MerchantOptions(List.of(1), 10L)),
-            Map.of(), null, null, List.of(), null, Map.of());
+            Map.of(), Map.of(), null, null, List.of(), null, Map.of());
     private final YouzanMediaService media = mock(YouzanMediaService.class);
     private final YouzanCatalogService catalog = mock(YouzanCatalogService.class);
     private final cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService permission =
@@ -358,11 +363,22 @@ class YouzanBatchTest {
         var spus = installPublishCatalog();
         var categories = mock(cn.iocoder.yudao.module.product.service.category.ProductCategoryService.class);
         var brands = mock(cn.iocoder.yudao.module.product.service.brand.ProductBrandService.class);
+        var groups = mock(cn.iocoder.yudao.module.product.service.group.ProductGroupService.class);
+        var enabledGroups = List.of(
+                new cn.iocoder.yudao.module.product.dal.dataobject.group.ProductGroupDO().setId(99L).setName("默认"),
+                new cn.iocoder.yudao.module.product.dal.dataobject.group.ProductGroupDO().setId(98L).setName("重名"),
+                new cn.iocoder.yudao.module.product.dal.dataobject.group.ProductGroupDO().setId(97L).setName("重名"));
+        when(groups.getGroupList(any(), eq(true))).thenAnswer(call -> {
+            Collection<Long> ids = call.getArgument(0);
+            return ids == null || ids.isEmpty() ? enabledGroups : enabledGroups.stream()
+                    .filter(group -> ids.contains(group.getId())).toList();
+        });
+        when(categories.getEnableCategoryList()).thenReturn(List.of());
         when(brands.getBrand(4L)).thenReturn(new cn.iocoder.yudao.module.product.dal.dataobject.brand.ProductBrandDO().setMerchantId(2L));
         when(brands.getBrand(5L)).thenReturn(new cn.iocoder.yudao.module.product.dal.dataobject.brand.ProductBrandDO().setMerchantId(3L));
         when(permission.hasPermission(anyString())).thenReturn(true);
         var json = new ObjectMapper();
-        migration = new YouzanMigrationService(db, json, service, catalog, categories, brands);
+        migration = new YouzanMigrationService(db, json, service, catalog, categories, brands, groups);
         worker = new YouzanMigrationWorker(db, json, tx.getTransactionManager(), service, media, catalog,
                 mock(jakarta.validation.Validator.class), permission);
         when(catalog.prepare(anyList(), any(), any())).thenAnswer(call -> {
@@ -383,6 +399,36 @@ class YouzanBatchTest {
             book.write(bytes);
             return UUID.fromString(service.preview(null, new MockMultipartFile("file", "sample.xlsx", null, bytes.toByteArray())).batchId());
         }
+    }
+
+    @Test void migrationPreviewAndStartValidateManualGroupMappings() throws Exception {
+        installMigration();
+        UUID batch = UUID.fromString(singleSku(null, "S1", "默认;重名;未匹配").batchId());
+
+        assertFalse(service.result(null, batch).unusedColumns().contains("商品分组"));
+        var preview = migration.preview(batch);
+        assertEquals(List.of(
+                new YouzanMigrationService.GroupChoice("默认", "MATCH", List.of(99L)),
+                new YouzanMigrationService.GroupChoice("重名", "CHOOSE", List.of(97L, 98L)),
+                new YouzanMigrationService.GroupChoice("未匹配", "CHOOSE", List.of())), preview.groupChoices());
+        assertEquals(List.of("默认", "重名", "重名"), preview.groupOptions().stream()
+                .map(YouzanMigrationService.GroupOption::name).toList());
+
+        var products = Map.of("P", new YouzanMigrationService.ProductOptions(2L, 4L));
+        var merchants = Map.of("2", new YouzanMigrationService.MerchantOptions(List.of(2), null));
+        var missingMapping = new YouzanMigrationService.Options(
+                products, merchants, Map.of(), Map.of("默认", 99L), null, null, List.of(), null, Map.of());
+        assertThrows(ServiceException.class, () -> migration.start(batch, missingMapping));
+
+        var unavailableTarget = new YouzanMigrationService.Options(
+                products, merchants, Map.of(), Map.of("默认", 99L, "重名", 98L, "未匹配", 999L),
+                null, null, List.of(), null, Map.of());
+        assertThrows(ServiceException.class, () -> migration.start(batch, unavailableTarget));
+
+        var completeMapping = new YouzanMigrationService.Options(
+                products, merchants, Map.of(), Map.of("默认", 99L, "重名", 98L, "未匹配", 97L),
+                null, null, List.of(), null, Map.of());
+        assertEquals(1, migration.start(batch, completeMapping).items().size());
     }
 
     @Test void migrationContinuesOnFailureRetriesOneItemAndReusesBothSources() throws Exception {
@@ -447,12 +493,12 @@ class YouzanBatchTest {
         var wrongBrand = new YouzanMigrationService.Options(
                 Map.of("000", new YouzanMigrationService.ProductOptions(2L, 4L),
                         "Second", new YouzanMigrationService.ProductOptions(3L, 4L)),
-                migrationOptions.merchants(), Map.of(), null, null, List.of(), null, Map.of());
+                migrationOptions.merchants(), Map.of(), Map.of(), null, null, List.of(), null, Map.of());
         assertThrows(ServiceException.class, () -> migration.start(batch, wrongBrand));
 
         var missingDelivery = new YouzanMigrationService.Options(
                 migrationOptions.products(), Map.of("2", migrationOptions.merchants().get("2")),
-                Map.of(), null, null, List.of(), null, Map.of());
+                Map.of(), Map.of(), null, null, List.of(), null, Map.of());
         assertThrows(ServiceException.class, () -> migration.start(batch, missingDelivery));
         assertFalse(migration.progress(batch).started());
         assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM product_yz_migration_task", Integer.class));
@@ -827,7 +873,7 @@ class YouzanBatchTest {
         assertEquals(1008, sku.getPrice());
         assertEquals(8, sku.getStock());
         assertEquals(0, form.getSalesCount());
-        assertNull(form.getGroupIds());
+        assertEquals(List.of(99L), form.getGroupIds());
         assertEquals("", form.getKeyword());
         assertEquals("", form.getIntroduction());
         assertEquals(0, form.getBrowseCount());

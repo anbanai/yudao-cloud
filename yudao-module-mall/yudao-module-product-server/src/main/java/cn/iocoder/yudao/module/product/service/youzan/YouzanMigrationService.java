@@ -5,10 +5,10 @@ import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.product.service.brand.ProductBrandService;
 import cn.iocoder.yudao.module.product.service.category.ProductCategoryService;
+import cn.iocoder.yudao.module.product.service.group.ProductGroupService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,7 +18,6 @@ import java.util.*;
 import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.BAD_REQUEST;
 
 @Service
-@RequiredArgsConstructor
 public class YouzanMigrationService {
     private final JdbcTemplate db;
     private final ObjectMapper json;
@@ -26,10 +25,26 @@ public class YouzanMigrationService {
     private final YouzanCatalogService catalog;
     private final ProductCategoryService categories;
     private final ProductBrandService brands;
+    private final ProductGroupService groups;
+
+    public YouzanMigrationService(JdbcTemplate db, ObjectMapper json, YouzanImportService batches,
+                                  YouzanCatalogService catalog, ProductCategoryService categories,
+                                  ProductBrandService brands, ProductGroupService groups) {
+        this.db = db;
+        this.json = json;
+        this.batches = batches;
+        this.catalog = catalog;
+        this.categories = categories;
+        this.brands = brands;
+        this.groups = groups;
+    }
 
     public record Category(long id, String name, Long parentId) {}
+    public record GroupOption(long id, String name) {}
+    public record GroupChoice(String name, String action, List<Long> candidates) {}
     public record Product(String product, String name) {}
     public record Preview(List<YouzanCatalogService.PathChoice> paths, List<String> disabledGroups,
+                          List<GroupChoice> groupChoices, List<GroupOption> groupOptions,
                           List<Category> categories, List<Product> products) {}
     public record Task(String product, String name, String status, int imageCount, List<String> issues,
                        String spuId, String merchantId, Long brandId) {}
@@ -41,6 +56,7 @@ public class YouzanMigrationService {
     }
     public record Options(Map<String, ProductOptions> products, Map<String, MerchantOptions> merchants,
                           Map<String, Long> categoryOverrides,
+                          Map<String, Long> groupOverrides,
                           @JsonFormat(shape = JsonFormat.Shape.STRING) Long merchantId,
                           Long brandId, List<Integer> deliveryTypes, Long deliveryTemplateId,
                           Map<String, String> categoryPictures) {
@@ -48,6 +64,7 @@ public class YouzanMigrationService {
             products = products == null ? Map.of() : Map.copyOf(products);
             merchants = merchants == null ? Map.of() : Map.copyOf(merchants);
             categoryOverrides = categoryOverrides == null ? Map.of() : Map.copyOf(categoryOverrides);
+            groupOverrides = groupOverrides == null ? Map.of() : Map.copyOf(groupOverrides);
             deliveryTypes = deliveryTypes == null ? List.of() : List.copyOf(deliveryTypes);
             categoryPictures = categoryPictures == null ? Map.of() : Map.copyOf(categoryPictures);
         }
@@ -60,7 +77,7 @@ public class YouzanMigrationService {
             List<Integer> selectedTypes = delivery == null ? deliveryTypes : delivery.deliveryTypes();
             Long selectedTemplate = delivery == null ? deliveryTemplateId : delivery.deliveryTemplateId();
             return new YouzanCatalogService.Options(selectedMerchant, selectedBrand, selectedTypes,
-                    selectedTemplate, categoryOverrides, categoryPictures);
+                    selectedTemplate, categoryOverrides, categoryPictures, groupOverrides);
         }
     }
 
@@ -70,9 +87,19 @@ public class YouzanMigrationService {
         var items = pendingItems(batch);
         var enabled = categories.getEnableCategoryList().stream()
                 .map(c -> new Category(c.getId(), c.getName(), c.getParentId())).toList();
+        var enabledGroups = groups.getGroupList(null, true);
+        Map<String, List<Long>> groupsByName = new HashMap<>();
+        enabledGroups.forEach(group -> groupsByName.computeIfAbsent(group.getName(), key -> new ArrayList<>()).add(group.getId()));
+        Set<String> sourceGroupNames = new LinkedHashSet<>();
+        items.forEach(item -> sourceGroupNames.addAll(item.groupNames()));
+        List<GroupChoice> groupChoices = sourceGroupNames.stream().map(name -> {
+            List<Long> candidates = groupsByName.getOrDefault(name, List.of()).stream().sorted().toList();
+            return new GroupChoice(name, candidates.size() == 1 ? "MATCH" : "CHOOSE", candidates);
+        }).toList();
         Map<String, String> products = new LinkedHashMap<>();
         items.forEach(item -> products.putIfAbsent(item.key().product(), item.name()));
-        return new Preview(catalog.preview(items), List.of(), enabled,
+        return new Preview(catalog.preview(items), List.of(), groupChoices,
+                enabledGroups.stream().map(group -> new GroupOption(group.getId(), group.getName())).toList(), enabled,
                 products.entrySet().stream().map(entry -> new Product(entry.getKey(), entry.getValue())).toList());
     }
 
@@ -137,6 +164,16 @@ public class YouzanMigrationService {
             throw invalid("分类配置与当前批次不符");
         }
         for (Long id : new HashSet<>(options.categoryOverrides().values())) categories.validateCategory(id);
+        Set<String> sourceGroupNames = new LinkedHashSet<>();
+        items.forEach(item -> sourceGroupNames.addAll(item.groupNames()));
+        if (!sourceGroupNames.equals(options.groupOverrides().keySet())) {
+            throw invalid("请为批次内每个来源分组选择商城分组");
+        }
+        Set<Long> groupIds = new HashSet<>(options.groupOverrides().values());
+        if (!groupIds.isEmpty() && groups.getGroupList(groupIds, true).stream()
+                .map(group -> group.getId()).collect(java.util.stream.Collectors.toSet()).size() != groupIds.size()) {
+            throw invalid("所选分组不存在或已停用");
+        }
         long tenant = TenantContextHolder.getRequiredTenantId();
         db.update("INSERT INTO product_yz_migration_catalog_lock(tenant_id) VALUES(?) ON DUPLICATE KEY UPDATE tenant_id=?",
                 tenant, tenant);

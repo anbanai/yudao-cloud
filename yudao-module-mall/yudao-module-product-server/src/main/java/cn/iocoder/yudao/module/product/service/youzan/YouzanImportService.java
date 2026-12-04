@@ -228,12 +228,7 @@ public class YouzanImportService {
     }
 
     public record ItemDraft(ProductSpuSaveReqVO form, Map<String, String> sourceByProperties, String merchantId, String spuId) {}
-    private record ItemPayload(ProductSpuSaveReqVO form, Map<String, String> sourceByProperties) {
-        private ItemPayload {
-            // 草稿读写共用此载荷，兼容历史草稿和旧客户端传来的分组。
-            if (form != null) form.setGroupIds(null);
-        }
-    }
+    private record ItemPayload(ProductSpuSaveReqVO form, Map<String, String> sourceByProperties) {}
     private record DraftSource(Scope owner, String id, String product, List<Line> lines, long productCount) {
         String aad() { return owner.aad(id) + ":item:" + product; }
     }
@@ -453,7 +448,6 @@ public class YouzanImportService {
         if (totalStock > Integer.MAX_VALUE) throw invalid("商品总库存超过商城上限");
         validateDelivery(scope, form);
         form.setSalesCount(0); form.setBrowseCount(0); form.setVirtualSalesCount(0);
-        form.setGroupIds(null);
         form.setKeyword(Objects.toString(form.getKeyword(), ""));
         form.setIntroduction(Objects.toString(form.getIntroduction(), ""));
         Long spu = spus.createUnlistedSpu(form);
