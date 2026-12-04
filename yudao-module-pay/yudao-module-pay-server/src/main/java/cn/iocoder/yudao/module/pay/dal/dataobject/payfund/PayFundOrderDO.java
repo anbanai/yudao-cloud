@@ -11,6 +11,7 @@ import lombok.ToString;
 import lombok.experimental.Accessors;
 
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
 
 /**
  * 资金订单 DO。
@@ -46,6 +47,7 @@ public class PayFundOrderDO extends TenantBaseDO {
     private Long tradeOrderId;
     private Long tradeOrderSubId;
     private String dividePlanData;
+    private BigDecimal platformDivideProportion;
 
     /** 资金总额，单位：分。 */
     private Integer amount;
@@ -64,6 +66,10 @@ public class PayFundOrderDO extends TenantBaseDO {
     /** 易宝请求使用的商编快照，后续配置变更不得影响原订单。 */
     private String parentMerchantNo;
     private String collectionMerchantNo;
+    /** 易宝平台商合单创建请求及返回凭证快照。 */
+    private String combineSubOrderDetail;
+    private String combineOrderToken;
+    private String combineUniqueOrderNo;
 
     /** 枚举 {@link PayFundOrderStatusEnum}。 */
     private Integer status;

@@ -17,6 +17,7 @@ import cn.iocoder.yudao.module.pay.enums.order.PayOrderStatusEnum;
 import cn.iocoder.yudao.module.pay.framework.pay.config.PayProperties;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.PayClient;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.dto.order.PayOrderUnifiedReqDTO;
+import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayPayClient;
 import cn.iocoder.yudao.module.pay.service.app.PayAppService;
 import cn.iocoder.yudao.module.pay.service.channel.PayChannelService;
 import cn.iocoder.yudao.module.pay.service.notify.PayNotifyService;
@@ -29,11 +30,13 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomPojo;
 import static cn.iocoder.yudao.module.pay.enums.ErrorCodeConstants.PAY_ORDER_DIVIDE_PLAN_INVALID;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -73,8 +76,10 @@ class PayOrderYeepaySubmissionTest extends BaseDbUnitTest {
         verify(client, times(2)).unifiedOrder(requests.capture());
         assertThat(requests.getAllValues()).extracting(PayOrderUnifiedReqDTO::getOutTradeNo)
                 .containsExactly("P-STABLE-1", "P-STABLE-1");
+        verify(fundService, times(2)).ensureCombineOrder(order.getId());
         assertThat(JsonUtils.toJsonString(requests.getValue())).contains("\"parentMerchantNo\":\"ORIGINAL-PARENT\"")
-                .contains("\"collectionMerchantNo\":\"ORIGINAL-COLLECTION\"");
+                .contains("\"token\":\"COMBINE-TOKEN\"")
+                .doesNotContain("collectionMerchantNo", "divideDetail");
     }
 
     @Test
@@ -87,6 +92,63 @@ class PayOrderYeepaySubmissionTest extends BaseDbUnitTest {
         orderService.submitOrder(request, "127.0.0.1");
 
         assertThat(extensionMapper.selectListByOrderId(order.getId())).hasSize(2);
+    }
+
+    @Test
+    void queryCombinedPayment_rejectsMixedChildStatuses() {
+        Map<String, Object> response = combinedResponse();
+        response.put("subOrderInfoList", List.of(queryChild("SUB-1", "SELLER-1", "1.00", "SUCCESS"),
+                queryChild("SUB-2", "SELLER-2", "2.00", "PROCESSING")));
+        assertThrows(RuntimeException.class, () -> queryCombined(response));
+    }
+
+    @Test
+    void queryCombinedPayment_validatesEveryChildAndUsesProviderCompletionTime() {
+        var response = queryCombined(combinedResponse());
+        assertThat(response.getStatus()).isEqualTo(PayOrderStatusEnum.SUCCESS.getStatus());
+        assertThat(response.getSuccessTime()).isEqualTo(LocalDateTime.of(2026, 12, 2, 12, 0));
+        assertThat(response.getOutTradeNo()).isEqualTo("P-STABLE-1");
+    }
+
+    @Test
+    void queryCombinedPayment_rejectsDuplicateOrMismatchedChildrenAndParent() {
+        Map<String, Object> response = combinedResponse();
+        response.put("subOrderInfoList", List.of(queryChild("SUB-1", "SELLER-1", "1.00", "SUCCESS"),
+                queryChild("SUB-1", "SELLER-1", "1.00", "SUCCESS")));
+        assertThrows(RuntimeException.class, () -> queryCombined(response));
+        response.put("subOrderInfoList", List.of(queryChild("SUB-1", "WRONG", "1.00", "SUCCESS"),
+                queryChild("SUB-2", "SELLER-2", "2.00", "SUCCESS")));
+        assertThrows(RuntimeException.class, () -> queryCombined(response));
+        response.put("subOrderInfoList", List.of(queryChild("SUB-1", "SELLER-1", "9.99", "SUCCESS"),
+                queryChild("SUB-2", "SELLER-2", "2.00", "SUCCESS")));
+        assertThrows(RuntimeException.class, () -> queryCombined(response));
+        Map<String, Object> wrongParent = combinedResponse();
+        wrongParent.put("parentMerchantNo", "WRONG-PARENT");
+        assertThrows(RuntimeException.class, () -> queryCombined(wrongParent));
+    }
+
+    private Map<String, Object> combinedResponse() {
+        return new java.util.LinkedHashMap<>(Map.of("code", "OPR00000", "orderId", "P-STABLE-1",
+                "parentMerchantNo", "ORIGINAL-PARENT", "subOrderInfoList", List.of(
+                        queryChild("SUB-1", "SELLER-1", "1.00", "SUCCESS"),
+                        queryChild("SUB-2", "SELLER-2", "2.00", "SUCCESS"))));
+    }
+
+    private Map<String, Object> queryChild(String id, String seller, String amount, String status) {
+        return Map.of("orderId", id, "merchantNo", seller, "orderAmount", amount,
+                "uniqueOrderNo", "Y-" + id, "status", status, "paySuccessDate", "2026-12-02 12:00:00");
+    }
+
+    private cn.iocoder.yudao.module.pay.framework.pay.core.client.dto.order.PayOrderRespDTO queryCombined(
+            Map<String, Object> response) {
+        YeepayPayClient client = mock(YeepayPayClient.class);
+        when(client.queryCombineOrder("P-STABLE-1", "ORIGINAL-PARENT")).thenReturn(response);
+        PayFundOrderDO fundOrder = new PayFundOrderDO().setPayOrderNo("P-STABLE-1").setAmount(300)
+                .setParentMerchantNo("ORIGINAL-PARENT").setCombineUniqueOrderNo("Y-MAIN")
+                .setCombineSubOrderDetail("[{\"orderId\":\"SUB-1\",\"merchantNo\":\"SELLER-1\",\"orderAmount\":\"1.00\"},"
+                        + "{\"orderId\":\"SUB-2\",\"merchantNo\":\"SELLER-2\",\"orderAmount\":\"2.00\"}]");
+        return orderService.queryCombineOrderWithSnapshot(client,
+                new PayOrderExtensionDO().setNo("P-STABLE-1"), fundOrder);
     }
 
     @Test
@@ -152,9 +214,8 @@ class PayOrderYeepaySubmissionTest extends BaseDbUnitTest {
         when(channelService.validPayChannel(1L, channelCode.getCode())).thenReturn(channel);
         PayClient<?> client = mock(PayClient.class);
         when(channelService.getPayClient(10L)).thenReturn(client);
-        when(fundService.buildPrePayDivideDetail(any())).thenReturn("[]");
         when(fundService.getFundOrderByPayOrderId(anyLong())).thenReturn(new PayFundOrderDO()
-                .setParentMerchantNo("ORIGINAL-PARENT").setCollectionMerchantNo("ORIGINAL-COLLECTION"));
+                .setParentMerchantNo("ORIGINAL-PARENT").setCombineOrderToken("COMBINE-TOKEN"));
         return client;
     }
 

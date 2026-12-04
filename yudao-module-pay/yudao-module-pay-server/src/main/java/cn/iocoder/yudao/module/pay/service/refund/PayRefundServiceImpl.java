@@ -43,6 +43,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.validation.annotation.Validated;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.time.LocalDateTime;
 
@@ -204,6 +205,9 @@ public class PayRefundServiceImpl implements PayRefundService {
             PayFundOrderDO fundOrder = requireRefundFundOrder(refund);
             request.setParentMerchantNo(fundOrder.getParentMerchantNo())
                     .setCollectionMerchantNo(fundOrder.getCollectionMerchantNo());
+            if (StrUtil.isNotBlank(fundOrder.getCombineSubOrderDetail())) {
+                request.setCombinedOrder(true).setOutTradeNo(fundOrder.getPayOrderNo());
+            }
         }
         return request;
     }
@@ -212,7 +216,9 @@ public class PayRefundServiceImpl implements PayRefundService {
         PayFundService service = getPayFundService();
         PayFundOrderDO fundOrder = service == null ? null : service.getFundOrderByPayOrderId(refund.getOrderId());
         if (fundOrder == null || !Objects.equals(fundOrder.getChannelId(), refund.getChannelId())
-                || StrUtil.isBlank(fundOrder.getParentMerchantNo()) || StrUtil.isBlank(fundOrder.getCollectionMerchantNo())) {
+                || StrUtil.isBlank(fundOrder.getParentMerchantNo())
+                || (StrUtil.isBlank(fundOrder.getCombineSubOrderDetail())
+                    ? StrUtil.isBlank(fundOrder.getCollectionMerchantNo()) : StrUtil.isBlank(fundOrder.getPayOrderNo()))) {
             throw new IllegalStateException("易宝退款缺少原支付渠道及商编快照，需人工核实");
         }
         return fundOrder;
@@ -308,6 +314,19 @@ public class PayRefundServiceImpl implements PayRefundService {
         }
         if (!PayRefundStatusEnum.WAITING.getStatus().equals(refund.getStatus())) {
             throw exception(REFUND_STATUS_IS_NOT_WAITING);
+        }
+        if (PayChannelEnum.YEEPAY_WX_LITE.getCode().equals(refund.getChannelCode())) {
+            PayFundOrderDO fundOrder = requireRefundFundOrder(refund);
+            if (StrUtil.isNotBlank(fundOrder.getCombineSubOrderDetail())) {
+                Map<String, Object> response = cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseMap(
+                        toJsonString(notify.getRawData()));
+                if (response == null || !"SUCCESS".equals(response.get("status"))) {
+                    throw new IllegalArgumentException("易宝合单退款成功通知缺少可核对的原始结果");
+                }
+                YeepayPayClient.validateCombinedRefundResponse(response, fundOrder.getPayOrderNo(), refund.getNo(),
+                        fundOrder.getParentMerchantNo(), refund.getRefundPrice(),
+                        parseArray(refund.getFundAllocationData(), PayRefundFundAllocationDTO.class));
+            }
         }
         // 1.2 更新 PayRefundDO
         PayRefundDO updateRefundObj = new PayRefundDO()
@@ -426,8 +445,14 @@ public class PayRefundServiceImpl implements PayRefundService {
                     throw new IllegalStateException("易宝退款渠道客户端不匹配");
                 }
                 PayFundOrderDO fundOrder = requireRefundFundOrder(refund);
-                respDTO = yeepayClient.getRefund(refund.getOrderNo(), refund.getNo(),
-                        fundOrder.getParentMerchantNo(), fundOrder.getCollectionMerchantNo(), refund.getRefundPrice());
+                if (StrUtil.isNotBlank(fundOrder.getCombineSubOrderDetail())) {
+                    respDTO = yeepayClient.getCombineRefund(fundOrder.getPayOrderNo(), refund.getNo(),
+                            fundOrder.getParentMerchantNo(), refund.getRefundPrice(),
+                            parseArray(refund.getFundAllocationData(), PayRefundFundAllocationDTO.class));
+                } else {
+                    respDTO = yeepayClient.getRefund(refund.getOrderNo(), refund.getNo(),
+                            fundOrder.getParentMerchantNo(), fundOrder.getCollectionMerchantNo(), refund.getRefundPrice());
+                }
             } else {
                 respDTO = payClient.getRefund(refund.getOrderNo(), refund.getNo());
             }

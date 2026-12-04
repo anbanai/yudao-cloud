@@ -40,7 +40,9 @@ import cn.iocoder.yudao.module.pay.framework.pay.core.client.PayClient;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.dto.order.PayOrderRespDTO;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.dto.refund.PayRefundRespDTO;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayPayClient;
+import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayCombinedOrderValidator;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayPayClientConfig;
+import cn.iocoder.yudao.module.pay.framework.pay.config.PayProperties;
 import cn.iocoder.yudao.module.pay.service.channel.PayChannelService;
 import cn.iocoder.yudao.module.pay.service.app.PayAppService;
 import lombok.extern.slf4j.Slf4j;
@@ -51,6 +53,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.validation.annotation.Validated;
 
 import jakarta.annotation.Resource;
@@ -84,6 +88,7 @@ import static cn.iocoder.yudao.module.pay.enums.ErrorCodeConstants.PAY_ORDER_DIV
 public class PayFundServiceImpl implements PayFundService {
 
     private static final int DEFAULT_MAX_RECIPIENTS = 5;
+    private static final int MAX_MERCHANT_SUBORDERS = 30;
     private static final int MAX_AUTO_RETRY = 3;
     private static final int MERCHANT_SUBMISSION_LEASE_SECONDS = 300;
     private static final String FUND_NO_PREFIX = "F";
@@ -112,6 +117,8 @@ public class PayFundServiceImpl implements PayFundService {
     private PayRefundMapper refundMapper;
     @Resource
     private PayOrderMapper payOrderMapper;
+    @Resource
+    private PayProperties payProperties;
     @Resource
     private PayAppService appService;
     @Resource
@@ -346,7 +353,6 @@ public class PayFundServiceImpl implements PayFundService {
         if (!isYeepay(channel) || order == null) {
             return;
         }
-        ((YeepayPayClientConfig) channel.getConfig()).validateFullAmountDivideGuarantee();
         if (StrUtil.isBlank(payOrderNo)) {
             throw exception(PAY_ORDER_DIVIDE_PLAN_INVALID);
         }
@@ -360,8 +366,7 @@ public class PayFundServiceImpl implements PayFundService {
         if (CollUtil.isEmpty(rawPlans)) {
             throw exception(PAY_ORDER_DIVIDE_PLAN_INVALID);
         }
-        int maxRecipients = getMaxRecipients(channel);
-        validateDividePlan(order.getPrice(), rawPlans, maxRecipients);
+        validateDividePlan(order.getPrice(), rawPlans, MAX_MERCHANT_SUBORDERS);
         List<PayOrderDividePlanDTO> plans = resolveMerchantSnapshots(order.getAppId(), rawPlans);
 
         String fundNo = noRedisDAO.generate(FUND_NO_PREFIX);
@@ -371,12 +376,13 @@ public class PayFundServiceImpl implements PayFundService {
                 .setMerchantOrderId(order.getMerchantOrderId()).setUserId(order.getUserId()).setUserType(order.getUserType())
                 .setTradeOrderId(plans.get(0).getTradeOrderId()).setTradeOrderSubId(plans.get(0).getTradeOrderSubId())
                 .setDividePlanData(toJsonString(plans)).setAmount(order.getPrice()).setPrice(order.getPrice())
+                .setPlatformDivideProportion(requirePlatformProportion(
+                        ((YeepayPayClientConfig) channel.getConfig()).getPlatformDivideProportion()))
                 .setDividePrice(plans.stream().mapToInt(PayOrderDividePlanDTO::getAmount).sum())
                 .setRefundPrice(0).setStatus(PayFundOrderStatusEnum.PENDING.getStatus())
                 .setClearingStatus(PayFundOrderStatusEnum.PENDING.getStatus())
                 .setDivideStatus(PayFundOrderStatusEnum.PENDING.getStatus()).setRetryCount(0)
                 .setParentMerchantNo(((YeepayPayClientConfig) channel.getConfig()).getParentMerchantNo())
-                .setCollectionMerchantNo(((YeepayPayClientConfig) channel.getConfig()).getCollectionMerchantNo())
                 .setCurrency("CNY")
                 .setNotifyUrl(order.getNotifyUrl());
         fundOrderMapper.insert(fundOrder);
@@ -434,13 +440,92 @@ public class PayFundServiceImpl implements PayFundService {
         return toJsonString(officialDetails);
     }
 
+    @Override
+    public void ensureCombineOrder(Long payOrderId) {
+        PayFundOrderDO fundOrder = fundOrderMapper.selectByPayOrderId(payOrderId);
+        if (fundOrder == null || StrUtil.isBlank(fundOrder.getPayOrderNo())
+                || StrUtil.isBlank(fundOrder.getParentMerchantNo())) {
+            throw exception(PAY_ORDER_DIVIDE_PLAN_INVALID);
+        }
+        if (StrUtil.isNotBlank(fundOrder.getCombineOrderToken())) {
+            return;
+        }
+        PayOrderDO order = payOrderMapper.selectById(payOrderId);
+        if (order == null || order.getPrice() == null || !Objects.equals(order.getPrice(), fundOrder.getAmount())) {
+            throw exception(PAY_ORDER_DIVIDE_PLAN_INVALID);
+        }
+        PayChannelDO channel = channelService.getChannel(fundOrder.getChannelId());
+        YeepayPayClientConfig config = (YeepayPayClientConfig) channel.getConfig();
+        boolean hasSavedRequest = StrUtil.isNotBlank(fundOrder.getCombineSubOrderDetail());
+        String subOrderDetail = hasSavedRequest ? fundOrder.getCombineSubOrderDetail()
+                : buildTradeSubOrderDetail(fundOrder);
+        if (!hasSavedRequest) {
+            fundOrderMapper.updateById(new PayFundOrderDO().setId(fundOrder.getId())
+                    .setCombineSubOrderDetail(subOrderDetail));
+        }
+        YeepayPayClient client = getYeepayClient(channel);
+        if (hasSavedRequest) {
+            Map<String, Object> existing = client.queryCombineOrder(fundOrder.getPayOrderNo(),
+                    fundOrder.getParentMerchantNo());
+            String existingToken = text(existing, "token");
+            if (StrUtil.isNotBlank(existingToken)) {
+                fundOrderMapper.updateById(new PayFundOrderDO().setId(fundOrder.getId())
+                        .setCombineOrderToken(existingToken).setCombineUniqueOrderNo(text(existing, "uniqueOrderNo")));
+                return;
+            }
+        }
+        String notifyUrl = StrUtil.isNotBlank(config.getPaymentNotifyUrl())
+                ? config.getPaymentNotifyUrl() : payProperties.getOrderNotifyUrl() + "/" + channel.getId();
+        Map<String, Object> response = client.createCombineOrder(fundOrder.getPayOrderNo(),
+                fundOrder.getParentMerchantNo(), fundOrder.getAmount(), notifyUrl,
+                config.getClearingNotifyUrl(), subOrderDetail);
+        String token = text(response, "token");
+        if (StrUtil.isBlank(token)) {
+            throw new IllegalStateException("易宝合单交易下单未返回 token");
+        }
+        fundOrderMapper.updateById(new PayFundOrderDO().setId(fundOrder.getId())
+                .setCombineOrderToken(token).setCombineUniqueOrderNo(text(response, "uniqueOrderNo")));
+    }
+
+    private String buildTradeSubOrderDetail(PayFundOrderDO fundOrder) {
+        if (fundOrder == null || StrUtil.isBlank(fundOrder.getDividePlanData())) {
+            throw exception(PAY_ORDER_DIVIDE_PLAN_INVALID);
+        }
+        List<PayOrderDividePlanDTO> plans = JsonUtils.parseArray(fundOrder.getDividePlanData(), PayOrderDividePlanDTO.class);
+        Map<Long, PayOrderDividePlanDTO> plansBySubOrderId = new LinkedHashMap<>();
+        plans.forEach(plan -> plansBySubOrderId.put(plan.getTradeOrderSubId(), plan));
+        List<PayFundDetailDO> details = fundDetailMapper.selectListByFundOrderId(fundOrder.getId()).stream()
+                .sorted(Comparator.comparing(PayFundDetailDO::getId,
+                        Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+        if (CollUtil.isEmpty(details)) {
+            throw exception(PAY_ORDER_DIVIDE_PLAN_INVALID);
+        }
+        List<Map<String, Object>> subOrders = new ArrayList<>(details.size());
+        for (PayFundDetailDO detail : details) {
+            PayOrderDividePlanDTO plan = plansBySubOrderId.get(detail.getTradeOrderSubId());
+            if (plan == null || StrUtil.isBlank(plan.getGoodsName()) || StrUtil.isBlank(plan.getMemo())) {
+                throw exception(PAY_ORDER_DIVIDE_PLAN_INVALID);
+            }
+            Map<String, Object> subOrder = new LinkedHashMap<>();
+            subOrder.put("merchantNo", detail.getMerchantNo());
+            subOrder.put("orderId", detail.getNo());
+            subOrder.put("orderAmount", YeepayPayClient.money(detail.getAmount()));
+            subOrder.put("goodsName", plan.getGoodsName());
+            subOrder.put("memo", plan.getMemo());
+            subOrder.put("fundProcessType", "DELAY_SETTLE");
+            subOrders.add(subOrder);
+        }
+        return toJsonString(subOrders);
+    }
+
     /** 便于主流程调用的订单对象版本。 */
     public void validateDividePlan(PayOrderDO order, PayChannelDO channel) {
         if (!isYeepay(channel) || order == null || StrUtil.isBlank(order.getDividePlanData())) {
             return;
         }
         List<PayOrderDividePlanDTO> plans = JsonUtils.parseArray(order.getDividePlanData(), PayOrderDividePlanDTO.class);
-        validateDividePlan(order.getPrice(), plans, getMaxRecipients(channel));
+        validateDividePlan(order.getPrice(), plans, MAX_MERCHANT_SUBORDERS);
         resolveMerchantSnapshots(order.getAppId(), plans);
     }
 
@@ -488,6 +573,11 @@ public class PayFundServiceImpl implements PayFundService {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void processDivide(Long fundOrderId) {
         PayFundOrderDO order = fundOrderMapper.selectById(fundOrderId);
+        if (isCombinedOrder(order)) {
+            if (order.getSuccessTime() != null) processCombinedDivides(order,
+                    getYeepayClient(channelService.getChannel(order.getChannelId())));
+            return;
+        }
         if (order == null || order.getSuccessTime() == null || StrUtil.isBlank(yeepayOrderId(order))
                 || Objects.equals(order.getClearingStatus(), PayFundOrderStatusEnum.MANUAL_REQUIRED.getStatus())) return;
         if (order.getNextRetryTime() != null && order.getNextRetryTime().isAfter(LocalDateTime.now())) return;
@@ -526,6 +616,202 @@ public class PayFundServiceImpl implements PayFundService {
             // 超时、断连或无法校验的响应都可能已经被受理。保持 PROCESSING，仅查询原请求号。
             self.recordUnknownDivideResult(fundOrderId, e.getClass().getSimpleName());
         }
+    }
+
+    private static boolean isCombinedOrder(PayFundOrderDO order) {
+        return order != null && StrUtil.isNotBlank(order.getCombineSubOrderDetail());
+    }
+
+    private void processCombinedDivides(PayFundOrderDO order, YeepayPayClient client) {
+        for (PayFundDetailDO child : fundDetailMapper.selectListByFundOrderId(order.getId())) {
+            try {
+                if (!PayFundOrderStatusEnum.isSuccess(child.getClearingStatus())) {
+                    if (!self.claimChildClearingQuery(order.getId(), child.getId())) continue;
+                    Map<String, Object> clearing = client.queryClearing(child.getNo(), child.getChannelOrderNo(),
+                            order.getParentMerchantNo(), child.getMerchantNo());
+                    // 查询的 status 是支付状态，仅 clearStatus 能证明清算成功。
+                    Map<String, Object> result = new LinkedHashMap<>(clearing);
+                    result.put("status", StrUtil.blankToDefault(text(clearing, "clearStatus"), "PROCESSING"));
+                    result.remove("clearStatus");
+                    self.handleClearing(result);
+                }
+                processChildDivide(order, child, client);
+            } catch (Exception e) {
+                // 请求已预留稳定请求号；超时或校验失败后只查询，不能换号再次申请。
+                log.warn("[processCombinedDivides][child({}) 待查询: {}]", child.getId(), e.getClass().getSimpleName());
+            }
+        }
+    }
+
+    /** 清算提交后只推进本子单，不能再次扫描其他子单而递归触发清算事务。 */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void processClearedChildDivide(Long fundOrderId, Long childId) {
+        PayFundOrderDO order = fundOrderMapper.selectById(fundOrderId);
+        PayFundDetailDO child = fundDetailMapper.selectById(childId);
+        if (!isCombinedOrder(order) || order.getSuccessTime() == null || child == null
+                || !Objects.equals(fundOrderId, child.getFundOrderId())) return;
+        processChildDivide(order, child, getYeepayClient(channelService.getChannel(order.getChannelId())));
+    }
+
+    private void processChildDivide(PayFundOrderDO order, PayFundDetailDO child, YeepayPayClient client) {
+        ChildDivideAttempt attempt = self.prepareChildDivide(order.getId(), child.getId());
+        if (attempt == null) return;
+        Map<String, Object> response = attempt.query()
+                ? client.queryDivide(child.getNo(), null, attempt.request().getRequestNo(),
+                        order.getParentMerchantNo(), child.getMerchantNo())
+                : client.applyProportionDivide(child.getNo(), attempt.request().getRequestNo(),
+                        attempt.request().getAmount(), attempt.details(), order.getParentMerchantNo(), child.getMerchantNo());
+        self.completeChildDivide(order.getId(), child.getId(), response);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public boolean claimChildClearingQuery(Long fundOrderId, Long childId) {
+        fundOrderMapper.lockById(fundOrderId);
+        PayFundDetailDO child = fundDetailMapper.selectById(childId);
+        if (child == null || !Objects.equals(fundOrderId, child.getFundOrderId())
+                || PayFundOrderStatusEnum.isSuccess(child.getClearingStatus())
+                || child.getClearingNextRetryTime() != null && child.getClearingNextRetryTime().isAfter(LocalDateTime.now())) return false;
+        int count = child.getClearingRetryCount() == null ? 0 : child.getClearingRetryCount();
+        YeepayPayClientConfig config = (YeepayPayClientConfig) channelService.getChannel(
+                fundOrderMapper.selectById(fundOrderId).getChannelId()).getConfig();
+        if (count > config.getMaxRetries()) return false;
+        fundDetailMapper.updateById(new PayFundDetailDO().setId(childId).setClearingRetryCount(count + 1)
+                .setClearingNextRetryTime(LocalDateTime.now().plusSeconds(networkLeaseSeconds(config))));
+        return true;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public ChildDivideAttempt prepareChildDivide(Long fundOrderId, Long childId) {
+        fundOrderMapper.lockById(fundOrderId);
+        PayFundOrderDO order = fundOrderMapper.selectById(fundOrderId);
+        PayFundDetailDO child = fundDetailMapper.selectById(childId);
+        if (!isCombinedOrder(order) || child == null || !Objects.equals(fundOrderId, child.getFundOrderId())
+                || !PayFundOrderStatusEnum.isSuccess(child.getClearingStatus())) return null;
+        YeepayPayClientConfig config = (YeepayPayClientConfig) channelService.getChannel(order.getChannelId()).getConfig();
+        PayDivideRequestDO request = divideRequestMapper.selectByFundDetailId(childId);
+        if (request != null && (PayDivideRequestStatusEnum.isSuccess(request.getStatus())
+                || Objects.equals(request.getStatus(), PayDivideRequestStatusEnum.MANUAL_REQUIRED.getStatus())
+                || request.getNextRetryTime() != null && request.getNextRetryTime().isAfter(LocalDateTime.now()))) return null;
+        boolean query = request != null && PayDivideRequestStatusEnum.isProcessing(request.getStatus());
+        int count = request == null || request.getRetryCount() == null ? 0 : request.getRetryCount();
+        if (count > config.getMaxRetries()) {
+            request.setStatus(PayDivideRequestStatusEnum.MANUAL_REQUIRED.getStatus())
+                    .setChannelErrorMsg("子单分账未闭环，需人工核实原请求");
+            divideRequestMapper.updateById(request);
+            return null;
+        }
+        if (request == null) {
+            // 合单退款等待原分账成功；退款预留不能反过来阻塞这笔原分账。
+            Integer amount = child.getUnSplitAmount();
+            if (amount == null || amount <= 0) return null;
+            BigDecimal platform = requirePlatformProportion(order.getPlatformDivideProportion());
+            List<Map<String, Object>> details = List.of(
+                    Map.of("ledgerNo", child.getMerchantNo(), "ledgerType", "MERCHANT2MERCHANT",
+                            "proportion", new BigDecimal("100.00").subtract(platform).toPlainString(),
+                            "divideDetailDesc", "商家商品款"),
+                    Map.of("ledgerNo", order.getParentMerchantNo(), "ledgerNoFrom", child.getMerchantNo(),
+                            "ledgerType", "MERCHANT2MERCHANT", "proportion", platform.toPlainString(),
+                            "divideDetailDesc", "平台技术服务费"));
+            request = new PayDivideRequestDO().setNo(noRedisDAO.generate(DIVIDE_NO_PREFIX))
+                    .setRequestNo("DIVIDE_" + childId).setAppId(order.getAppId())
+                    .setChannelId(order.getChannelId()).setChannelCode(order.getChannelCode())
+                    .setFundOrderId(fundOrderId).setFundOrderNo(order.getNo()).setFundDetailId(childId)
+                    .setFundDetailNo(child.getNo()).setTradeOrderId(child.getTradeOrderId())
+                    .setTradeOrderSubId(child.getTradeOrderSubId()).setMerchantId(child.getMerchantId())
+                    .setAmount(amount).setPrice(amount).setRequestData(toJsonString(details))
+                    .setStatus(PayDivideRequestStatusEnum.PENDING.getStatus()).setRetryCount(0);
+            divideRequestMapper.insert(request);
+            fundDetailMapper.updateById(new PayFundDetailDO().setId(childId).setDivideAmount(amount));
+        }
+        request.setStatus(PayDivideRequestStatusEnum.PROCESSING.getStatus()).setRetryCount(count + 1)
+                .setNextRetryTime(LocalDateTime.now().plusSeconds(networkLeaseSeconds(config)));
+        divideRequestMapper.updateById(request);
+        fundOrderMapper.updateById(new PayFundOrderDO().setId(fundOrderId)
+                .setDivideStatus(PayFundOrderStatusEnum.PROCESSING.getStatus()));
+        return new ChildDivideAttempt(request, query ? List.of() : (List) JsonUtils.parseArray(request.getRequestData(), Map.class), query);
+    }
+
+    public record ChildDivideAttempt(PayDivideRequestDO request, List<Map<String, Object>> details, boolean query) { }
+
+    private static BigDecimal requirePlatformProportion(BigDecimal value) {
+        if (value == null) throw new IllegalArgumentException("平台分账比例不能为空");
+        BigDecimal proportion = value.setScale(2, RoundingMode.UNNECESSARY);
+        if (proportion.signum() <= 0 || proportion.compareTo(new BigDecimal("100.00")) >= 0) {
+            throw new IllegalArgumentException("平台分账比例必须大于 0 且小于 100");
+        }
+        return proportion;
+    }
+
+    private static long networkLeaseSeconds(YeepayPayClientConfig config) {
+        return Math.max(60L, (long) (config.getConnectTimeoutSeconds() + config.getTimeoutSeconds())
+                * (config.getMaxRetries() + 1) + 3);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void completeChildDivide(Long fundOrderId, Long childId, Map<String, Object> response) {
+        fundOrderMapper.lockById(fundOrderId);
+        PayDivideRequestDO request = divideRequestMapper.selectByFundDetailId(childId);
+        if (request == null || PayDivideRequestStatusEnum.isSuccess(request.getStatus())) return;
+        applyChildDivideResponse(fundOrderMapper.selectById(fundOrderId),
+                fundDetailMapper.selectById(childId), request, response);
+    }
+
+    private void applyChildDivideResponse(PayFundOrderDO order, PayFundDetailDO child,
+                                           PayDivideRequestDO request, Map<String, Object> response) {
+        validateTrustedChannel(order, response);
+        for (String key : List.of("orderId", "merchantNo", "parentMerchantNo", "divideRequestId")) {
+            String expected = switch (key) {
+                case "orderId" -> child.getNo();
+                case "merchantNo" -> child.getMerchantNo();
+                case "parentMerchantNo" -> order.getParentMerchantNo();
+                default -> request.getRequestNo();
+            };
+            String actual = text(response, key);
+            if (actual != null && !Objects.equals(actual, expected)) throw new IllegalArgumentException("易宝子单分账身份不一致");
+        }
+        Integer status = parseChannelStatus(response);
+        if (PayDivideRequestStatusEnum.isSuccess(status)) {
+            List<Map<String, Object>> details = callbackDetails(response);
+            if (details.size() != 2) throw new IllegalArgumentException("子单比例分账成功必须包含平台和商家两条明细");
+            Set<String> receivers = new HashSet<>();
+            Set<String> detailNos = new HashSet<>();
+            int platformAmount = 0, merchantAmount = 0;
+            String merchantDetailNo = null;
+            for (Map<String, Object> row : details) {
+                String ledger = text(row, "ledgerNo");
+                String detailNo = requiredText(row, "divideDetailNo", "divideDetailNo", "divideDetailNo", "分账成功缺少明细号");
+                int amount = requiredAmount(row, "amount", "分账成功缺少明细金额");
+                if (ledger == null || !receivers.add(ledger) || !detailNos.add(detailNo)) {
+                    throw new IllegalArgumentException("子单分账接收方或明细号重复");
+                }
+                if (Objects.equals(ledger, order.getParentMerchantNo())) platformAmount = amount;
+                else if (Objects.equals(ledger, child.getMerchantNo())) { merchantAmount = amount; merchantDetailNo = detailNo; }
+                else throw new IllegalArgumentException("子单分账接收方与原快照不一致");
+            }
+            if (merchantDetailNo == null || (long) platformAmount + merchantAmount != request.getAmount()
+                    || text(response, "divideAmount") != null
+                    && requiredAmount(response, "divideAmount", "分账总金额不合法") != request.getAmount()) {
+                throw new IllegalArgumentException("子单分账实际金额合计与原申请不一致");
+            }
+            LocalDateTime successTime = channelCompletionTime(response, "divideSuccessDate");
+            request.setPlatformAmount(platformAmount).setMerchantAmount(merchantAmount)
+                    .setStatus(PayDivideRequestStatusEnum.SUCCESS.getStatus()).setSuccessTime(successTime);
+            child.setStatus(PayFundDetailStatusEnum.SUCCESS.getStatus()).setSuccessTime(successTime)
+                    .setChannelDetailNo(merchantDetailNo);
+            fundDetailMapper.updateById(child);
+        } else if (PayDivideRequestStatusEnum.isFailed(status)) {
+            markDivideFailure(request, List.of(child), text(response, "code"), text(response, "message", "msg"));
+        } else {
+            request.setStatus(PayDivideRequestStatusEnum.PROCESSING.getStatus())
+                    .setNextRetryTime(LocalDateTime.now().plusSeconds(3));
+        }
+        request.setResponseData(toJsonString(sanitizeEventPayload(response)));
+        divideRequestMapper.updateById(request);
+        List<PayFundDetailDO> children = fundDetailMapper.selectListByFundOrderId(order.getId());
+        boolean allSucceeded = !children.isEmpty() && children.stream().allMatch(row -> PayFundDetailStatusEnum.isSuccess(row.getStatus()));
+        fundOrderMapper.updateById(new PayFundOrderDO().setId(order.getId())
+                .setStatus(allSucceeded ? PayFundOrderStatusEnum.SUCCESS.getStatus() : PayFundOrderStatusEnum.PROCESSING.getStatus())
+                .setDivideStatus(allSucceeded ? PayFundOrderStatusEnum.SUCCESS.getStatus() : PayFundOrderStatusEnum.PROCESSING.getStatus()));
     }
 
     /** 在短事务中预留查询租约与一次重试；并发扫描不能重复消耗重试次数。 */
@@ -881,7 +1167,8 @@ public class PayFundServiceImpl implements PayFundService {
             throw new IllegalStateException("易宝支付单缺少资金快照");
         }
         fundOrderMapper.lockById(fundOrder.getId());
-        PayDivideRequestDO activeDivide = divideRequestMapper.selectByFundOrderId(fundOrder.getId());
+        boolean combined = isCombinedOrder(fundOrder);
+        PayDivideRequestDO activeDivide = combined ? null : divideRequestMapper.selectByFundOrderId(fundOrder.getId());
         if (activeDivide != null && !PayDivideRequestStatusEnum.isSuccess(activeDivide.getStatus())) {
             throw new IllegalStateException("分账请求尚未确认完成，暂不可退款，请查询或人工核实后重试");
         }
@@ -922,7 +1209,7 @@ public class PayFundServiceImpl implements PayFundService {
             if (refunded + allocation.getAmount() > detail.getAmount()) {
                 throw new IllegalArgumentException("累计退款超过商家原分账金额");
             }
-            boolean divided = PayFundDetailStatusEnum.isSuccess(detail.getStatus())
+            boolean divided = !combined && PayFundDetailStatusEnum.isSuccess(detail.getStatus())
                     && StrUtil.isNotBlank(detail.getChannelDetailNo());
             if (StrUtil.isNotBlank(allocation.getDivideDetailNo())
                     && !Objects.equals(allocation.getDivideDetailNo(), detail.getChannelDetailNo())) {
@@ -932,7 +1219,7 @@ public class PayFundServiceImpl implements PayFundService {
                     .setLedgerNo(detail.getMerchantNo())
                     .setDivideDetailNo(divided
                             ? detail.getChannelDetailNo() : null)
-                    .setDivBackAccountType(divided ? null : "DIVIDE_ACCOUNT");
+                    .setDivBackAccountType(combined || divided ? null : "DIVIDE_ACCOUNT");
             resolved.add(allocation);
             PayRefundFundDetailDO refundDetail = existing;
             if (refundDetail == null) {
@@ -945,13 +1232,17 @@ public class PayFundServiceImpl implements PayFundService {
                         .setMerchantRefundId(refund.getMerchantRefundId()).setAmount(allocation.getAmount())
                         .setPrice(allocation.getAmount())
                         .setRefundStatus(PayRefundFundDetailStatusEnum.PENDING.getStatus())
-                        .setDivideBackStatus(PayFundDetailStatusEnum.isSuccess(detail.getStatus())
+                        .setDivideBackStatus(!combined && PayFundDetailStatusEnum.isSuccess(detail.getStatus())
                                 && StrUtil.isNotBlank(detail.getChannelDetailNo())
                                 ? PayRefundFundDetailStatusEnum.PENDING.getStatus()
                                 : PayRefundFundDetailStatusEnum.SUCCESS.getStatus())
                         .setStatus(PayRefundFundDetailStatusEnum.PENDING.getStatus())
                         .setReason(refund.getReason());
                 refundFundDetailMapper.insert(refundDetail);
+            }
+            if (combined) {
+                allocation.setMerchantNo(detail.getMerchantNo()).setOrderId(detail.getNo())
+                        .setRefundRequestId(refundDetail.getNo());
             }
             if (divided && !PayRefundFundDetailStatusEnum.isSuccess(refundDetail.getDivideBackStatus())) {
                 refundDetail.setDivideBackRequestId(StrUtil.blankToDefault(refundDetail.getDivideBackRequestId(),
@@ -968,7 +1259,7 @@ public class PayFundServiceImpl implements PayFundService {
             PayFundDetailDO fundDetail = details.stream()
                     .filter(item -> Objects.equals(item.getId(), allocation.getFundDetailId()))
                     .findFirst().orElse(null);
-            boolean divided = fundDetail != null && PayFundDetailStatusEnum.isSuccess(fundDetail.getStatus())
+            boolean divided = !combined && fundDetail != null && PayFundDetailStatusEnum.isSuccess(fundDetail.getStatus())
                     && StrUtil.isNotBlank(fundDetail.getChannelDetailNo());
             allocation.setDivideBackCompleted(divided && row != null
                     && PayRefundFundDetailStatusEnum.isSuccess(row.getDivideBackStatus()));
@@ -1142,6 +1433,16 @@ public class PayFundServiceImpl implements PayFundService {
         List<PayRefundFundDetailDO> details = refundFundDetailMapper.selectListByRefundNo(refund.getNo());
         if (CollUtil.isEmpty(details)) {
             return false;
+        }
+        PayFundOrderDO order = fundOrderMapper.selectById(details.get(0).getFundOrderId());
+        if (isCombinedOrder(order)) {
+            return details.stream().allMatch(item -> {
+                PayFundDetailDO child = fundDetailMapper.selectById(item.getFundDetailId());
+                PayDivideRequestDO divide = divideRequestMapper.selectByFundDetailId(item.getFundDetailId());
+                return child != null && Objects.equals(order.getId(), child.getFundOrderId())
+                        && PayFundOrderStatusEnum.isSuccess(child.getClearingStatus())
+                        && divide != null && PayDivideRequestStatusEnum.isSuccess(divide.getStatus());
+            });
         }
         return details.stream()
                 .allMatch(item -> item.getDivideBackStatus() == null
@@ -1521,6 +1822,15 @@ public class PayFundServiceImpl implements PayFundService {
         if (fundOrder == null) {
             return false;
         }
+        if (isCombinedOrder(fundOrder)) {
+            validateTrustedChannel(fundOrder, payload);
+            if (!Objects.equals(fundOrder.getAmount(), requiredAmount(payload, "orderAmount", "支付通知缺少合单金额"))) {
+                throw new IllegalArgumentException("易宝合单支付金额与原快照不一致");
+            }
+            YeepayCombinedOrderValidator.validate(payload, fundOrder.getPayOrderNo(),
+                    fundOrder.getParentMerchantNo(), fundOrder.getAmount(), fundOrder.getCombineSubOrderDetail());
+            return true;
+        }
         validateFundOrderCallback(fundOrder, payload, "支付");
         return true;
     }
@@ -1536,6 +1846,14 @@ public class PayFundServiceImpl implements PayFundService {
         if (fundOrder == null || refundFundDetailMapper.selectListByRefundNo(refund.getNo()).isEmpty()) {
             return false;
         }
+        if (isCombinedOrder(fundOrder)) {
+            validateTrustedChannel(fundOrder, payload);
+            if (!Objects.equals(fundOrder.getParentMerchantNo(), text(payload, "parentMerchantNo"))
+                    || !Objects.equals(fundOrder.getPayOrderNo(), text(payload, "orderId"))) {
+                throw new IllegalArgumentException("易宝合单退款通知与原商编或主单不一致");
+            }
+            return true;
+        }
         validateFundOrderReferenceAndMerchant(fundOrder, payload, "退款");
         int amount = requiredAmount(payload, "refundAmount", "amount", "refundPrice", "退款回调金额");
         if (!Objects.equals(amount, refund.getRefundPrice())) {
@@ -1547,6 +1865,60 @@ public class PayFundServiceImpl implements PayFundService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void handleClearing(Map<String, Object> payload) {
+        String orderId = text(payload, "orderId");
+        String merchantNo = text(payload, "merchantNo");
+        if (StrUtil.isBlank(orderId) || StrUtil.isBlank(merchantNo)) return;
+        PayFundDetailDO detail = fundDetailMapper.selectByNo(orderId);
+        if (detail == null) { handleLegacyClearing(payload); return; }
+        if (!Objects.equals(detail.getMerchantNo(), merchantNo)) throw new IllegalArgumentException("清算通知商编与子单不一致");
+        fundOrderMapper.lockById(detail.getFundOrderId());
+        // 锁定读绕过 MySQL REPEATABLE READ 下加锁前建立的一致性快照。
+        detail = fundDetailMapper.selectByNoForUpdate(orderId);
+        PayFundOrderDO fundOrder = fundOrderMapper.selectById(detail.getFundOrderId());
+        validateTrustedChannel(fundOrder, payload);
+        if (!Objects.equals(fundOrder.getParentMerchantNo(), text(payload, "parentMerchantNo"))) {
+            throw new IllegalArgumentException("易宝清算平台商编与本地快照不一致");
+        }
+        int amount = requiredAmount(payload, "orderAmount", "amount", "清算通知缺少子单金额");
+        if (!Objects.equals(amount, detail.getAmount())) {
+            throw new IllegalArgumentException("易宝清算子单金额与本地资金快照不一致");
+        }
+        Integer status = parseChannelStatus(payload);
+        if (PayFundOrderStatusEnum.isSuccess(detail.getClearingStatus())) return;
+        PayFundDetailDO update = new PayFundDetailDO().setId(detail.getId())
+                .setClearingStatus(status == null ? PayFundOrderStatusEnum.PROCESSING.getStatus() : status)
+                .setChannelOrderNo(text(payload, "uniqueOrderNo"))
+                .setChannelErrorCode(text(payload, "code"))
+                .setChannelErrorMsg(StrUtil.sub(text(payload, "message", "msg"), 0, 256));
+        if (PayFundOrderStatusEnum.isSuccess(status)) {
+            update.setFeePrice(requiredAmount(payload, "merchantFee", "清算成功通知缺少 merchantFee"))
+                    .setSettleAmount(requiredAmount(payload, "ypSettleAmount", "清算成功通知缺少 ypSettleAmount"))
+                    .setUnSplitAmount(requiredAmount(payload, "unSplitAmount", "清算成功通知缺少 unSplitAmount"))
+                    .setClearingSuccessTime(channelCompletionTime(payload, "csSuccessDate"));
+        }
+        fundDetailMapper.updateById(update);
+        updateFundOrderClearingAggregate(detail.getFundOrderId());
+        if (PayFundOrderStatusEnum.isSuccess(status)
+                && !PayFundOrderStatusEnum.isSuccess(detail.getClearingStatus())
+                && TransactionSynchronizationManager.isSynchronizationActive()) {
+            Long fundOrderId = detail.getFundOrderId();
+            Long childId = detail.getId();
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    // 清算结果和分账请求均先提交，再进行网络调用；失败由原单补偿任务接续。
+                    try {
+                        self.processClearedChildDivide(fundOrderId, childId);
+                    } catch (Exception ex) {
+                        log.warn("[handleClearing][fundOrder({}) 等待分账补偿: {}]",
+                                fundOrderId, ex.getClass().getSimpleName());
+                    }
+                }
+            });
+        }
+    }
+
+    private void handleLegacyClearing(Map<String, Object> payload) {
         // 清算回调只负责记录/触发分账，支付成功和清算成功保持独立。
         String orderNo = text(payload, "orderId", "outTradeNo", "uniqueOrderNo", "channelOrderId", "channelOrderNo");
         if (StrUtil.isBlank(orderNo)) return;
@@ -1574,6 +1946,18 @@ public class PayFundServiceImpl implements PayFundService {
         }
     }
 
+
+    private void updateFundOrderClearingAggregate(Long fundOrderId) {
+        List<PayFundDetailDO> details = fundDetailMapper.selectListByFundOrderIdForUpdate(fundOrderId);
+        boolean allSucceeded = !details.isEmpty() && details.stream()
+                .allMatch(detail -> PayFundOrderStatusEnum.isSuccess(detail.getClearingStatus()));
+        boolean anyFailed = details.stream().anyMatch(detail -> PayFundOrderStatusEnum.isFailed(detail.getClearingStatus()));
+        fundOrderMapper.updateById(new PayFundOrderDO().setId(fundOrderId)
+                .setClearingStatus(allSucceeded ? PayFundOrderStatusEnum.SUCCESS.getStatus()
+                        : anyFailed ? PayFundOrderStatusEnum.FAILED.getStatus()
+                        : PayFundOrderStatusEnum.PROCESSING.getStatus()));
+    }
+
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void handleDivide(Map<String, Object> payload) {
@@ -1587,6 +1971,14 @@ public class PayFundServiceImpl implements PayFundService {
         request = divideRequestMapper.selectByRequestNo(requestNo);
         if (PayDivideRequestStatusEnum.isSuccess(request.getStatus())) return;
         Integer status = parseChannelStatus(payload);
+        if (isCombinedOrder(fundOrder)) {
+            PayFundDetailDO child = fundDetailMapper.selectById(request.getFundDetailId());
+            if (child == null || !Objects.equals(child.getFundOrderId(), fundOrder.getId())) {
+                throw new IllegalArgumentException("分账通知未关联原合单子单");
+            }
+            applyChildDivideResponse(fundOrder, child, request, payload);
+            return;
+        }
         List<DivideCallbackMatch> matches = validateDivideCallback(fundOrder, request, payload, status);
         request.setResponseData(toJsonString(sanitizeEventPayload(payload)));
         if (PayDivideRequestStatusEnum.isSuccess(request.getStatus())
@@ -1866,6 +2258,23 @@ public class PayFundServiceImpl implements PayFundService {
         fundOrderMapper.lockById(fundOrderId);
         PayFundOrderDO order = fundOrderMapper.selectById(fundOrderId);
         if (order == null) throw new IllegalArgumentException("资金主单不存在");
+        if (isCombinedOrder(order)) {
+            LocalDateTime now = LocalDateTime.now().minusSeconds(1);
+            for (PayFundDetailDO child : fundDetailMapper.selectListByFundOrderId(fundOrderId)) {
+                if (!PayFundOrderStatusEnum.isSuccess(child.getClearingStatus())) {
+                    fundDetailMapper.updateById(new PayFundDetailDO().setId(child.getId())
+                            .setClearingRetryCount(0).setClearingNextRetryTime(now));
+                }
+                PayDivideRequestDO childRequest = divideRequestMapper.selectByFundDetailId(child.getId());
+                if (childRequest != null && Objects.equals(childRequest.getStatus(),
+                        PayDivideRequestStatusEnum.MANUAL_REQUIRED.getStatus())) {
+                    divideRequestMapper.updateById(new PayDivideRequestDO().setId(childRequest.getId())
+                            .setStatus(PayDivideRequestStatusEnum.PROCESSING.getStatus())
+                            .setRetryCount(0).setNextRetryTime(now).setChannelErrorMsg(""));
+                }
+            }
+            return;
+        }
         if (Objects.equals(order.getClearingStatus(), PayFundOrderStatusEnum.MANUAL_REQUIRED.getStatus())) {
             fundOrderMapper.updateById(new PayFundOrderDO().setId(fundOrderId)
                     .setClearingStatus(PayFundOrderStatusEnum.PROCESSING.getStatus()).setRetryCount(0));
@@ -1968,12 +2377,6 @@ public class PayFundServiceImpl implements PayFundService {
 
     private boolean isYeepay(PayChannelDO channel) {
         return channel != null && PayChannelEnum.YEEPAY_WX_LITE.getCode().equals(channel.getCode());
-    }
-
-    private int getMaxRecipients(PayChannelDO channel) {
-        if (channel == null || !(channel.getConfig() instanceof YeepayPayClientConfig config)
-                || config.getMaxDivideRecipients() == null) return DEFAULT_MAX_RECIPIENTS;
-        return Math.min(DEFAULT_MAX_RECIPIENTS, config.getMaxDivideRecipients());
     }
 
     private YeepayPayClient getYeepayClient(PayChannelDO channel) {

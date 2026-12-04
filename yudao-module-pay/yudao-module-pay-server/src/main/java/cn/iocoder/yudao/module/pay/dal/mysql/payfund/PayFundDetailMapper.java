@@ -15,8 +15,18 @@ public interface PayFundDetailMapper extends BaseMapperX<PayFundDetailDO> {
         return selectOne(PayFundDetailDO::getNo, no);
     }
 
+    default PayFundDetailDO selectByNoForUpdate(String no) {
+        return selectOne(new LambdaQueryWrapper<PayFundDetailDO>()
+                .eq(PayFundDetailDO::getNo, no).last("FOR UPDATE"));
+    }
+
     default List<PayFundDetailDO> selectListByFundOrderId(Long fundOrderId) {
         return selectList(PayFundDetailDO::getFundOrderId, fundOrderId);
+    }
+
+    default List<PayFundDetailDO> selectListByFundOrderIdForUpdate(Long fundOrderId) {
+        return selectList(new LambdaQueryWrapper<PayFundDetailDO>()
+                .eq(PayFundDetailDO::getFundOrderId, fundOrderId).last("FOR UPDATE"));
     }
 
     default List<PayFundDetailDO> selectListByPayOrderId(Long payOrderId) {

@@ -39,6 +39,14 @@ public class PayFundDetailDO extends TenantBaseDO {
     private String merchantNo;
     private String merchantName;
     private String divideDetailNo;
+    private Integer clearingStatus;
+    private Integer clearingRetryCount;
+    private LocalDateTime clearingNextRetryTime;
+    private LocalDateTime clearingSuccessTime;
+    private String channelOrderNo;
+    private Integer settleAmount;
+    /** 易宝清算成功后返回的待分账金额，单位：分。 */
+    private Integer unSplitAmount;
 
     /** 业务类型和资金方向由调用方约定，避免耦合支付 API。 */
     private Integer bizType;

@@ -26,6 +26,7 @@ import cn.iocoder.yudao.module.pay.framework.pay.core.client.dto.refund.PayRefun
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayPayClient;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayPayClientConfig;
 import cn.iocoder.yudao.module.pay.service.app.PayAppService;
+import cn.iocoder.yudao.module.pay.framework.pay.config.PayProperties;
 import cn.iocoder.yudao.module.pay.service.channel.PayChannelService;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,7 +64,7 @@ class PayFundTransactionTest extends BaseDbUnitTest {
     private PayFundServiceImpl service;
     @Resource
     private PayFundOrderMapper fundOrderMapper;
-    @Resource
+    @MockitoSpyBean
     private PayFundDetailMapper fundDetailMapper;
     @Resource
     private PayDivideRequestMapper divideMapper;
@@ -79,6 +80,7 @@ class PayFundTransactionTest extends BaseDbUnitTest {
     private PayChannelService channelService;
     @MockitoBean
     private PayAppService appService;
+    @MockitoBean private PayProperties payProperties;
 
     private PayChannelDO channel;
     private YeepayPayClient client;
@@ -92,6 +94,87 @@ class PayFundTransactionTest extends BaseDbUnitTest {
         client = mock(YeepayPayClient.class);
         when(channelService.getChannel(10L)).thenReturn(channel);
         when(channelService.getPayClient(10L)).thenReturn(client);
+    }
+
+    @Test
+    void combinedClearing_startsOneDivisionAfterClearingCommit() {
+        Snapshot snapshot = snapshot(false);
+        fundOrderMapper.updateById(new PayFundOrderDO().setId(snapshot.order().getId())
+                .setCombineSubOrderDetail("[]").setPlatformDivideProportion(new java.math.BigDecimal("1.00")));
+        fundDetailMapper.insert(new PayFundDetailDO().setNo("FD-2").setFundOrderId(snapshot.order().getId())
+                .setMerchantId(41L).setMerchantNo("SUB-2").setAmount(200).setPrice(200)
+                .setClearingStatus(PayFundOrderStatusEnum.PENDING.getStatus()));
+        when(client.applyProportionDivide(eq("FD-1"), anyString(), eq(299), anyList(),
+                eq("PARENT-OLD"), eq("SUB-1"))).thenAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            ExecutorService reader = Executors.newSingleThreadExecutor();
+            try {
+                assertThat(reader.submit(() -> fundDetailMapper.selectById(snapshot.detail().getId()).getClearingStatus())
+                        .get(5, TimeUnit.SECONDS)).isEqualTo(PayFundOrderStatusEnum.SUCCESS.getStatus());
+                assertThat(reader.submit(() -> divideMapper.selectByFundDetailId(snapshot.detail().getId()).getRequestNo())
+                        .get(5, TimeUnit.SECONDS)).isEqualTo(invocation.getArgument(1));
+            } finally {
+                reader.shutdownNow();
+            }
+            return Map.of("status", "PROCESSING");
+        });
+        Map<String, Object> clearing = Map.of("orderId", "FD-1", "parentMerchantNo", "PARENT-OLD",
+                "merchantNo", "SUB-1", "orderAmount", "3.00", "status", "SUCCESS",
+                "merchantFee", "0.01", "ypSettleAmount", "2.99", "unSplitAmount", "2.99");
+
+        service.handleClearing(clearing);
+        service.handleClearing(clearing);
+
+        verify(client).applyProportionDivide(eq("FD-1"), anyString(), eq(299), anyList(),
+                eq("PARENT-OLD"), eq("SUB-1"));
+        verify(client, never()).queryClearing(eq("FD-2"), any(), any(), any());
+        assertThat(divideMapper.selectCount()).isEqualTo(1L);
+    }
+
+    @Test
+    void combinedClearing_staleInitialReadCannotRevertCommittedSuccess() {
+        Snapshot snapshot = snapshot(false);
+        fundOrderMapper.updateById(new PayFundOrderDO().setId(snapshot.order().getId())
+                .setCombineSubOrderDetail("[]"));
+        fundDetailMapper.updateById(new PayFundDetailDO().setId(snapshot.detail().getId())
+                .setClearingStatus(PayFundOrderStatusEnum.SUCCESS.getStatus()).setUnSplitAmount(299));
+        // 模拟加锁前的一致性读：普通 SELECT 仍返回未清算快照，锁定读必须看到已提交的成功状态。
+        doReturn(snapshot.detail()).when(fundDetailMapper).selectByNo("FD-1");
+
+        service.handleClearing(Map.of("orderId", "FD-1", "parentMerchantNo", "PARENT-OLD",
+                "merchantNo", "SUB-1", "orderAmount", "3.00", "status", "PROCESSING"));
+
+        assertThat(fundDetailMapper.selectById(snapshot.detail().getId()).getClearingStatus())
+                .isEqualTo(PayFundOrderStatusEnum.SUCCESS.getStatus());
+        assertThat(fundDetailMapper.selectById(snapshot.detail().getId()).getUnSplitAmount()).isEqualTo(299);
+    }
+
+    @Test
+    void combinedRefund_waitsForDivisionAndKeepsEarnedPlatformFee() {
+        Snapshot snapshot = snapshot(false);
+        fundOrderMapper.updateById(new PayFundOrderDO().setId(snapshot.order().getId())
+                .setCombineSubOrderDetail("[]").setPlatformDivideProportion(new java.math.BigDecimal("1.00")));
+        fundDetailMapper.updateById(new PayFundDetailDO().setId(snapshot.detail().getId())
+                .setClearingStatus(PayFundOrderStatusEnum.SUCCESS.getStatus()).setUnSplitAmount(299));
+        PayRefundDO refund = reserveRefund(snapshot);
+        assertThat(service.executeRefundPreparation(refund.getId())).isFalse();
+        when(client.applyProportionDivide(eq("FD-1"), anyString(), eq(299), anyList(),
+                eq("PARENT-OLD"), eq("SUB-1"))).thenAnswer(invocation -> Map.of(
+                        "status", "SUCCESS", "orderId", "FD-1", "merchantNo", "SUB-1",
+                        "parentMerchantNo", "PARENT-OLD", "divideRequestId", invocation.getArgument(1),
+                        "divideAmount", "2.99", "divideDetail", List.of(
+                                Map.of("ledgerNo", "PARENT-OLD", "amount", "0.03", "divideDetailNo", "YP-P"),
+                                Map.of("ledgerNo", "SUB-1", "amount", "2.96", "divideDetailNo", "YP-M"))));
+
+        service.processDivide(snapshot.order().getId());
+
+        assertThat(service.executeRefundPreparation(refund.getId())).isTrue();
+        verify(client).applyProportionDivide(eq("FD-1"), anyString(), eq(299), anyList(),
+                eq("PARENT-OLD"), eq("SUB-1"));
+        verify(client, never()).applyDivideBack(any(), any(), any(), any());
+        service.onRefundResult(refund, PayRefundRespDTO.successOf("YR-1", LocalDateTime.now(), refund.getNo(), Map.of()));
+        assertThat(divideMapper.selectByFundDetailId(snapshot.detail().getId()).getPlatformAmount()).isEqualTo(3);
+        assertThat(fundDetailMapper.selectById(snapshot.detail().getId()).getRefundedAmount()).isEqualTo(100);
     }
 
     @Test

@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.pay.service.refund;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.pay.api.refund.dto.PayRefundCreateReqDTO;
+import cn.iocoder.yudao.module.pay.api.refund.dto.PayRefundFundAllocationDTO;
 import cn.iocoder.yudao.module.pay.api.fund.dto.PayFundRetryReqDTO;
 import cn.iocoder.yudao.module.pay.dal.dataobject.app.PayAppDO;
 import cn.iocoder.yudao.module.pay.dal.dataobject.channel.PayChannelDO;
@@ -200,6 +201,83 @@ class PayRefundYeepaySubmissionTest extends BaseDbUnitTest {
         assertThat(refundMapper.selectById(refundId).getNo()).isEqualTo("R-STABLE-1");
         verify(client, times(1)).unifiedRefund(any());
         verify(client, times(2)).getRefund("P-STABLE-1", "R-STABLE-1", "ORIGINAL-PARENT", "ORIGINAL-COLLECTOR", 100);
+    }
+
+    @Test
+    void createRefund_combinedUsesFrozenOriginalOrderAndMerchantChildrenWithoutCollector() {
+        combinedSnapshot();
+
+        Long refundId = refundService.createRefund(request());
+
+        verify(client).unifiedRefund(argThat(request -> Boolean.TRUE.equals(request.getCombinedOrder())
+                && "ORIGINAL-COMBINE-1".equals(request.getOutTradeNo())
+                && "ORIGINAL-PARENT".equals(request.getParentMerchantNo())
+                && request.getFundAllocation().size() == 1
+                && "SELLER-1".equals(request.getFundAllocation().get(0).getMerchantNo())
+                && "SUB-1".equals(request.getFundAllocation().get(0).getOrderId())
+                && "R-STABLE-1-SUB-1".equals(request.getFundAllocation().get(0).getRefundRequestId())));
+        assertThat(refundMapper.selectById(refundId).getFundAllocationData()).contains("R-STABLE-1-SUB-1");
+    }
+
+    @Test
+    void createRefund_combinedUnknownOutcomeOnlyQueriesSameFrozenRefund() {
+        combinedSnapshot();
+        when(client.unifiedRefund(any())).thenThrow(new IllegalStateException("accepted then timed out"));
+        when(client.getCombineRefund(eq("ORIGINAL-COMBINE-1"), eq("R-STABLE-1"), eq("ORIGINAL-PARENT"),
+                eq(100), anyList())).thenReturn(PayRefundRespDTO.waitingOf("PARENT-REFUND", "R-STABLE-1", Map.of()));
+
+        Long refundId = refundService.createRefund(request());
+        refundService.retryRefund(refundId);
+        refundService.retryRefund(refundId);
+
+        verify(client, times(1)).unifiedRefund(any());
+        verify(client, times(2)).getCombineRefund(eq("ORIGINAL-COMBINE-1"), eq("R-STABLE-1"), eq("ORIGINAL-PARENT"),
+                eq(100), argThat(details -> details.size() == 1 && "R-STABLE-1-SUB-1".equals(details.get(0).getRefundRequestId())));
+        verify(client, never()).getRefund(anyString(), anyString(), anyString(), anyString(), anyInt());
+        assertThat(refundMapper.selectById(refundId).getChannelRefundNo()).isEqualTo("PARENT-REFUND");
+        assertThat(refundMapper.selectById(refundId).getStatus()).isEqualTo(PayRefundStatusEnum.WAITING.getStatus());
+    }
+
+    @Test
+    void notifyRefund_combinedVerifiedChildrenCompleteOnlyOnce() {
+        combinedSnapshot();
+        Long refundId = refundService.createRefund(request());
+        Map<String, Object> response = Map.of("orderId", "ORIGINAL-COMBINE-1", "refundRequestId", "R-STABLE-1",
+                "parentMerchantNo", "ORIGINAL-PARENT", "parentUniqueRefundNo", "PARENT-REFUND", "status", "SUCCESS",
+                "subRefundOrderDTOs", List.of(Map.of("parentMerchantNo", "ORIGINAL-PARENT", "merchantNo", "SELLER-1",
+                        "orderId", "SUB-1", "refundRequestId", "R-STABLE-1-SUB-1", "refundAmount", "1.00", "status", "SUCCESS")));
+        PayRefundRespDTO result = PayRefundRespDTO.successOf("PARENT-REFUND", LocalDateTime.now(), "R-STABLE-1", response);
+        PayChannelDO channel = new PayChannelDO().setId(10L).setAppId(1L);
+
+        refundService.notifyRefund(channel, result);
+        refundService.notifyRefund(channel, result);
+
+        assertThat(refundMapper.selectById(refundId).getStatus()).isEqualTo(PayRefundStatusEnum.SUCCESS.getStatus());
+        verify(orderService, times(1)).updateOrderRefundPrice(30L, 100);
+        verify(fundService, times(1)).onRefundResult(any(), eq(result));
+    }
+
+    @Test
+    void notifyRefund_combinedParentSuccessWithoutVerifiedChildrenDoesNotComplete() {
+        combinedSnapshot();
+        Long refundId = refundService.createRefund(request());
+        clearInvocations(orderService, notifyService);
+
+        assertThrows(IllegalArgumentException.class, () -> refundService.notifyRefund(
+                new PayChannelDO().setId(10L).setAppId(1L), PayRefundRespDTO.successOf("PARENT-REFUND", LocalDateTime.now(),
+                        "R-STABLE-1", Map.of("orderId", "ORIGINAL-COMBINE-1", "refundRequestId", "R-STABLE-1",
+                                "parentMerchantNo", "ORIGINAL-PARENT", "status", "SUCCESS"))));
+
+        assertThat(refundMapper.selectById(refundId).getStatus()).isEqualTo(PayRefundStatusEnum.WAITING.getStatus());
+        verifyNoInteractions(orderService, notifyService);
+    }
+
+    private void combinedSnapshot() {
+        when(fundService.getFundOrderByPayOrderId(30L)).thenReturn(new PayFundOrderDO().setChannelId(10L)
+                .setParentMerchantNo("ORIGINAL-PARENT").setPayOrderNo("ORIGINAL-COMBINE-1")
+                .setCombineSubOrderDetail("[{\"merchantNo\":\"SELLER-1\",\"orderId\":\"SUB-1\",\"orderAmount\":\"3.00\"}]"));
+        when(fundService.prepareRefund(any(), any(), any(), any())).thenReturn(List.of(new PayRefundFundAllocationDTO()
+                .setMerchantNo("SELLER-1").setOrderId("SUB-1").setRefundRequestId("R-STABLE-1-SUB-1").setAmount(100)));
     }
 
     @Test

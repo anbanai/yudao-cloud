@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.pay.enums.PayChannelEnum;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayPayClient;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayPayClientConfig;
 import cn.iocoder.yudao.module.pay.service.app.PayAppService;
+import cn.iocoder.yudao.module.pay.framework.pay.config.PayProperties;
 import cn.iocoder.yudao.module.pay.service.channel.PayChannelService;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.AfterEach;
@@ -48,6 +49,7 @@ class PayFundMerchantTransactionTest extends BaseDbUnitTest {
     @Resource private DataSource dataSource;
     @Resource private PlatformTransactionManager transactionManager;
     @MockitoBean private PayAppService appService;
+    @MockitoBean private PayProperties payProperties;
     @MockitoBean private PayChannelService channelService;
     @MockitoBean private PayNoRedisDAO noRedisDAO;
     private YeepayPayClient client;

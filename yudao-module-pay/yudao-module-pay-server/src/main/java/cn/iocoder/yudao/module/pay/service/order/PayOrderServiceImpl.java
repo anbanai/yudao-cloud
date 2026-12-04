@@ -11,6 +11,8 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.PayClient;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.dto.order.PayOrderRespDTO;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.dto.order.PayOrderUnifiedReqDTO;
+import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayPayClient;
+import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayCombinedOrderValidator;
 import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.pay.api.order.dto.PayOrderCreateReqDTO;
 import cn.iocoder.yudao.module.pay.api.order.dto.PayOrderDividePlanDTO;
@@ -23,6 +25,7 @@ import cn.iocoder.yudao.module.pay.dal.dataobject.app.PayAppDO;
 import cn.iocoder.yudao.module.pay.dal.dataobject.channel.PayChannelDO;
 import cn.iocoder.yudao.module.pay.dal.dataobject.order.PayOrderDO;
 import cn.iocoder.yudao.module.pay.dal.dataobject.order.PayOrderExtensionDO;
+import cn.iocoder.yudao.module.pay.dal.dataobject.payfund.PayFundOrderDO;
 import cn.iocoder.yudao.module.pay.dal.mysql.order.PayOrderExtensionMapper;
 import cn.iocoder.yudao.module.pay.dal.mysql.order.PayOrderMapper;
 import cn.iocoder.yudao.module.pay.dal.redis.no.PayNoRedisDAO;
@@ -184,18 +187,17 @@ public class PayOrderServiceImpl implements PayOrderService {
                 // 订单相关字段
                 .setPrice(order.getPrice()).setExpireTime(order.getExpireTime());
         if (payFundService != null && PayChannelEnum.YEEPAY_WX_LITE.getCode().equals(channel.getCode())) {
+            payFundService.ensureCombineOrder(order.getId());
             Map<String, String> channelExtras = unifiedOrderReqDTO.getChannelExtras() == null
                     ? new LinkedHashMap<>() : new LinkedHashMap<>(unifiedOrderReqDTO.getChannelExtras());
-            // 预支付使用支付前已落库的不可变资金快照，不能从当前交易或商家资料重新计算。
-            channelExtras.put("divideDetail", payFundService.buildPrePayDivideDetail(order));
-            unifiedOrderReqDTO.setChannelExtras(channelExtras);
             var originalFund = payFundService.getFundOrderByPayOrderId(order.getId());
             if (originalFund == null || StrUtil.isBlank(originalFund.getParentMerchantNo())
-                    || StrUtil.isBlank(originalFund.getCollectionMerchantNo())) {
+                    || StrUtil.isBlank(originalFund.getCombineOrderToken())) {
                 throw exception(PAY_ORDER_DIVIDE_PLAN_INVALID);
             }
-            unifiedOrderReqDTO.setParentMerchantNo(originalFund.getParentMerchantNo())
-                    .setCollectionMerchantNo(originalFund.getCollectionMerchantNo());
+            channelExtras.put("token", originalFund.getCombineOrderToken());
+            unifiedOrderReqDTO.setChannelExtras(channelExtras)
+                    .setParentMerchantNo(originalFund.getParentMerchantNo());
         }
         PayOrderRespDTO unifiedOrderResp = client.unifiedOrder(unifiedOrderReqDTO);
 
@@ -319,16 +321,55 @@ public class PayOrderServiceImpl implements PayOrderService {
     }
 
     private PayOrderRespDTO queryOrderWithSnapshot(PayClient<?> client, PayOrderExtensionDO extension) {
-        if (!(client instanceof cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayPayClient yeepay)) {
+        if (!(client instanceof YeepayPayClient yeepay)) {
             return client.getOrder(extension.getNo());
         }
         PayFundService service = getPayFundService();
         var original = service == null ? null : service.getFundOrderByPayOrderId(extension.getOrderId());
+        if (original != null && StrUtil.isNotBlank(original.getCombineSubOrderDetail())) {
+            return queryCombineOrderWithSnapshot(yeepay, extension, original);
+        }
         if (original == null || StrUtil.isBlank(original.getParentMerchantNo())
                 || StrUtil.isBlank(original.getCollectionMerchantNo())) {
             throw exception(PAY_ORDER_DIVIDE_PLAN_INVALID);
         }
         return yeepay.getOrder(extension.getNo(), original.getParentMerchantNo(), original.getCollectionMerchantNo(), original.getAmount());
+    }
+
+    @VisibleForTesting
+    PayOrderRespDTO queryCombineOrderWithSnapshot(YeepayPayClient client, PayOrderExtensionDO extension,
+                                                  PayFundOrderDO fundOrder) {
+        Map<String, Object> response = client.queryCombineOrder(fundOrder.getPayOrderNo(), fundOrder.getParentMerchantNo());
+        if (!Objects.equals("OPR00000", String.valueOf(response.get("code")))) {
+            throw exception(PAY_ORDER_DIVIDE_PLAN_INVALID);
+        }
+        List<Map<String, Object>> children = YeepayCombinedOrderValidator.validate(response,
+                fundOrder.getPayOrderNo(), fundOrder.getParentMerchantNo(), fundOrder.getAmount(),
+                fundOrder.getCombineSubOrderDetail());
+        int successfulChildren = 0;
+        LocalDateTime successTime = null;
+        for (Map<String, Object> childData : children) {
+            String status = String.valueOf(childData.get("status"));
+            if ("SUCCESS".equalsIgnoreCase(status)) {
+                if (StrUtil.isBlank((String) childData.get("uniqueOrderNo"))
+                        || StrUtil.isBlank((String) childData.get("paySuccessDate"))) {
+                    throw exception(PAY_ORDER_DIVIDE_PLAN_INVALID);
+                }
+                LocalDateTime childTime = LocalDateTime.parse((String) childData.get("paySuccessDate"),
+                        java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+                if (successTime == null || childTime.isAfter(successTime)) successTime = childTime;
+                successfulChildren++;
+            } else if (!"PROCESSING".equalsIgnoreCase(status) && !"TIME_OUT".equalsIgnoreCase(status)) {
+                throw exception(PAY_ORDER_DIVIDE_PLAN_INVALID);
+            }
+        }
+        if (successfulChildren > 0 && successfulChildren < children.size()) {
+            throw exception(PAY_ORDER_DIVIDE_PLAN_INVALID);
+        }
+        String channelOrderNo = StrUtil.blankToDefault(fundOrder.getCombineUniqueOrderNo(), fundOrder.getPayOrderNo());
+        Integer status = successfulChildren == children.size()
+                ? PayOrderStatusEnum.SUCCESS.getStatus() : PayOrderStatusEnum.WAITING.getStatus();
+        return PayOrderRespDTO.of(status, channelOrderNo, null, successTime, extension.getNo(), response);
     }
 
     private PayChannelDO validateChannelCanSubmit(Long appId, String channelCode) {

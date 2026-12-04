@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.pay.controller.admin.channel;
 
+import cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.pay.controller.admin.channel.vo.PayChannelCreateReqVO;
 import cn.iocoder.yudao.module.pay.controller.admin.channel.vo.PayChannelRespVO;
@@ -32,6 +33,7 @@ public class PayChannelController {
     private PayChannelService channelService;
 
     @PostMapping("/create")
+    @ApiAccessLog(requestEnable = false, responseEnable = false)
     @Operation(summary = "创建支付渠道 ")
     @PreAuthorize("@ss.hasPermission('pay:channel:create')")
     public CommonResult<Long> createChannel(@Valid @RequestBody PayChannelCreateReqVO createReqVO) {
@@ -39,6 +41,7 @@ public class PayChannelController {
     }
 
     @PutMapping("/update")
+    @ApiAccessLog(requestEnable = false, responseEnable = false)
     @Operation(summary = "更新支付渠道 ")
     @PreAuthorize("@ss.hasPermission('pay:channel:update')")
     public CommonResult<Boolean> updateChannel(@Valid @RequestBody PayChannelUpdateReqVO updateReqVO) {
@@ -56,6 +59,7 @@ public class PayChannelController {
     }
 
     @GetMapping("/get")
+    @ApiAccessLog(requestEnable = false, responseEnable = false)
     @Operation(summary = "获得支付渠道")
     @Parameter(name = "id", description = "编号", required = true, example = "1024")
     @PreAuthorize("@ss.hasPermission('pay:channel:query')")

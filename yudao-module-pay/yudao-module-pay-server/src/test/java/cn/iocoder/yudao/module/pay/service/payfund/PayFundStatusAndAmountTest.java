@@ -54,8 +54,10 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.times;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -65,6 +67,311 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PayFundStatusAndAmountTest extends BaseMockitoUnitTest {
+
+    @Test
+    void handleClearing_matchesSingleMerchantChildByMerchantNoAndOrderId() {
+        PayFundOrderDO fundOrder = new PayFundOrderDO().setId(4L).setParentMerchantNo("PARENT")
+                .setAmount(500).setStatus(PayFundOrderStatusEnum.PROCESSING.getStatus());
+        PayFundDetailDO first = new PayFundDetailDO().setId(5L).setNo("SUB-5").setFundOrderId(4L)
+                .setMerchantNo("MERCHANT-5").setAmount(300);
+        PayFundDetailDO second = new PayFundDetailDO().setId(6L).setNo("SUB-6").setFundOrderId(4L)
+                .setMerchantNo("MERCHANT-6").setAmount(200)
+                .setClearingStatus(PayFundOrderStatusEnum.PENDING.getStatus());
+        when(fundDetailMapper.selectByNo("SUB-5")).thenReturn(first);
+        when(fundDetailMapper.selectByNoForUpdate("SUB-5")).thenReturn(first);
+        when(fundOrderMapper.selectById(4L)).thenReturn(fundOrder);
+
+        fundService.handleClearing(Map.of("orderId", "SUB-5", "merchantNo", "MERCHANT-5",
+                "parentMerchantNo", "PARENT", "orderAmount", "3.00", "status", "SUCCESS",
+                "merchantFee", "0.01", "ypSettleAmount", "2.99", "unSplitAmount", "2.99"));
+
+        ArgumentCaptor<PayFundDetailDO> update = ArgumentCaptor.forClass(PayFundDetailDO.class);
+        verify(fundDetailMapper).updateById(update.capture());
+        assertEquals(5L, update.getValue().getId());
+        assertEquals(PayFundOrderStatusEnum.SUCCESS.getStatus(), update.getValue().getClearingStatus());
+        assertEquals(1, update.getValue().getFeePrice());
+        assertEquals(299, update.getValue().getSettleAmount());
+        assertEquals(299, update.getValue().getUnSplitAmount());
+        assertEquals(PayFundOrderStatusEnum.PENDING.getStatus(), second.getClearingStatus());
+    }
+
+    @Test
+    void processDivide_combinedOrderSplitsOnlyClearedChildUsingProviderAmount() {
+        PayFundOrderDO order = combinedFundOrder();
+        PayFundDetailDO first = clearedChild();
+        PayFundDetailDO second = new PayFundDetailDO().setId(6L).setNo("SUB-6").setFundOrderId(4L)
+                .setMerchantNo("MERCHANT-6").setAmount(200)
+                .setClearingStatus(PayFundOrderStatusEnum.PROCESSING.getStatus())
+                .setClearingNextRetryTime(java.time.LocalDateTime.now().plusMinutes(1));
+        YeepayPayClient client = combinedClient(order, List.of(first, second));
+        when(fundDetailMapper.selectById(5L)).thenReturn(first);
+        when(noRedisDAO.generate("D")).thenReturn("D-5");
+        when(client.applyProportionDivide(eq("SUB-5"), eq("DIVIDE_5"), eq(299), any(), eq("PARENT"), eq("MERCHANT-5")))
+                .thenReturn(Map.of("status", "PROCESSING"));
+
+        fundService.processDivide(4L);
+
+        ArgumentCaptor<List<Map<String, Object>>> details = ArgumentCaptor.forClass(List.class);
+        verify(client).applyProportionDivide(eq("SUB-5"), eq("DIVIDE_5"), eq(299), details.capture(),
+                eq("PARENT"), eq("MERCHANT-5"));
+        assertEquals(List.of(Map.of("ledgerNo", "MERCHANT-5", "ledgerType", "MERCHANT2MERCHANT",
+                        "proportion", "99.00", "divideDetailDesc", "商家商品款"),
+                Map.of("ledgerNo", "PARENT", "ledgerNoFrom", "MERCHANT-5", "ledgerType", "MERCHANT2MERCHANT",
+                        "proportion", "1.00", "divideDetailDesc", "平台技术服务费")), details.getValue());
+        ArgumentCaptor<PayDivideRequestDO> request = ArgumentCaptor.forClass(PayDivideRequestDO.class);
+        verify(divideRequestMapper).insert(request.capture());
+        assertEquals(5L, request.getValue().getFundDetailId());
+        assertEquals(299, request.getValue().getAmount());
+        verify(client, never()).applyDivide(any(), any(), any(), any());
+    }
+
+    @Test
+    void processDivide_combinedUnknownOutcomeQueriesOriginalChildRequest() {
+        PayFundOrderDO order = combinedFundOrder();
+        PayFundDetailDO child = clearedChild();
+        YeepayPayClient client = combinedClient(order, List.of(child));
+        when(fundDetailMapper.selectById(5L)).thenReturn(child);
+        PayDivideRequestDO request = new PayDivideRequestDO().setId(7L).setFundOrderId(4L)
+                .setFundDetailId(5L).setRequestNo("DIVIDE_5").setAmount(299).setRetryCount(1)
+                .setStatus(PayDivideRequestStatusEnum.PROCESSING.getStatus());
+        when(divideRequestMapper.selectByFundDetailId(5L)).thenReturn(request);
+        when(client.queryDivide("SUB-5", null, "DIVIDE_5", "PARENT", "MERCHANT-5"))
+                .thenReturn(Map.of("status", "PROCESSING"));
+
+        fundService.processDivide(4L);
+
+        verify(client).queryDivide("SUB-5", null, "DIVIDE_5", "PARENT", "MERCHANT-5");
+        verify(client, never()).applyProportionDivide(any(), any(), any(), any(), any(), any());
+        verify(divideRequestMapper, never()).insert(any(PayDivideRequestDO.class));
+    }
+
+    @Test
+    void handleDivide_combinedSuccessStoresProviderAmountsWithoutCompletingOtherChild() {
+        PayFundOrderDO order = combinedFundOrder();
+        PayFundDetailDO child = clearedChild();
+        PayFundDetailDO second = new PayFundDetailDO().setId(6L).setFundOrderId(4L)
+                .setStatus(PayFundDetailStatusEnum.PENDING.getStatus());
+        PayDivideRequestDO request = new PayDivideRequestDO().setId(7L).setFundOrderId(4L)
+                .setFundDetailId(5L).setRequestNo("DIVIDE_5").setAmount(299)
+                .setStatus(PayDivideRequestStatusEnum.PROCESSING.getStatus());
+        when(divideRequestMapper.selectByRequestNo("DIVIDE_5")).thenReturn(request);
+        when(fundOrderMapper.selectById(4L)).thenReturn(order);
+        when(fundDetailMapper.selectById(5L)).thenReturn(child);
+        when(fundDetailMapper.selectListByFundOrderId(4L)).thenReturn(List.of(child, second));
+
+        fundService.handleDivide(Map.of("orderId", "SUB-5", "divideRequestId", "DIVIDE_5",
+                "divideAmount", "2.99", "status", "SUCCESS", "divideDetail", List.of(
+                        Map.of("ledgerNo", "PARENT", "amount", "0.03", "divideDetailNo", "YP-P"),
+                        Map.of("ledgerNo", "MERCHANT-5", "amount", "2.96", "divideDetailNo", "YP-M"))));
+
+        assertEquals(3, request.getPlatformAmount());
+        assertEquals(296, request.getMerchantAmount());
+        assertEquals(PayDivideRequestStatusEnum.SUCCESS.getStatus(), request.getStatus());
+        assertEquals(PayFundDetailStatusEnum.PENDING.getStatus(), second.getStatus());
+        verify(fundOrderMapper).updateById(argThat((PayFundOrderDO update) -> update.getDivideStatus() != null
+                && update.getDivideStatus().equals(PayFundOrderStatusEnum.PROCESSING.getStatus())));
+    }
+
+    @Test
+    void prepareRefund_combinedChildKeepsPlatformFeeAndSkipsDivideBack() {
+        PayFundOrderDO fundOrder = combinedFundOrder();
+        PayFundDetailDO child = clearedChild().setMerchantId(10L).setChannelDetailNo("YP-M")
+                .setStatus(PayFundDetailStatusEnum.SUCCESS.getStatus());
+        PayRefundDO refund = new PayRefundDO().setId(8L).setNo("R-8").setAppId(1L)
+                .setChannelId(20L).setRefundPrice(100);
+        when(fundOrderMapper.selectByPayOrderId(3L)).thenReturn(fundOrder);
+        when(fundDetailMapper.selectListByFundOrderId(4L)).thenReturn(List.of(child));
+        when(noRedisDAO.generate("RF")).thenReturn("RF-8");
+        PayChannelDO channel = new PayChannelDO().setCode(PayChannelEnum.YEEPAY_WX_LITE.getCode());
+
+        List<PayRefundFundAllocationDTO> resolved = fundService.prepareRefund(refund,
+                new PayOrderDO().setId(3L).setNo("P-3"), channel,
+                List.of(new PayRefundFundAllocationDTO().setFundDetailId(5L).setAmount(100)));
+
+        assertEquals("MERCHANT-5", resolved.get(0).getMerchantNo());
+        assertEquals("SUB-5", resolved.get(0).getOrderId());
+        assertEquals("RF-8", resolved.get(0).getRefundRequestId());
+        assertNull(resolved.get(0).getDivideDetailNo());
+        assertNull(resolved.get(0).getDivBackAccountType());
+        ArgumentCaptor<PayRefundFundDetailDO> row = ArgumentCaptor.forClass(PayRefundFundDetailDO.class);
+        verify(refundFundDetailMapper).insert(row.capture());
+        assertNull(row.getValue().getDivideBackRequestId());
+        assertNull(row.getValue().getDivideDetailNo());
+        assertEquals(PayRefundFundDetailStatusEnum.SUCCESS.getStatus(), row.getValue().getDivideBackStatus());
+    }
+
+    @Test
+    void validatePaymentNotify_combinedValidatesChildrenInsteadOfSingleCollector() {
+        PayFundOrderDO order = combinedFundOrder().setCombineSubOrderDetail(
+                "[{\"merchantNo\":\"MERCHANT-5\",\"orderId\":\"SUB-5\",\"orderAmount\":\"5.00\"}]");
+        when(fundOrderMapper.selectByPayOrderNo("P-3")).thenReturn(order);
+        Map<String, Object> payload = new LinkedHashMap<>(Map.of(
+                "orderId", "P-3", "parentMerchantNo", "PARENT", "merchantNo", "PROVIDER-ROOT",
+                "orderAmount", "5.00", "status", "SUCCESS", "uniqueOrderNo", "Y-P-3",
+                "subOrderInfoList", List.of(Map.of("merchantNo", "MERCHANT-5", "orderId", "SUB-5",
+                        "orderAmount", "5.00", "uniqueOrderNo", "Y-5"))));
+
+        assertTrue(fundService.validatePaymentNotify(payload));
+        payload.put("subOrderInfoList", List.of(Map.of("merchantNo", "WRONG-SELLER", "orderId", "SUB-5",
+                "orderAmount", "5.00", "uniqueOrderNo", "Y-5")));
+        assertThrows(IllegalArgumentException.class, () -> fundService.validatePaymentNotify(payload));
+    }
+
+    private PayFundOrderDO combinedFundOrder() {
+        return new PayFundOrderDO().setId(4L).setAppId(1L).setChannelId(20L).setPayOrderNo("P-3")
+                .setParentMerchantNo("PARENT").setCombineSubOrderDetail("[]").setAmount(500)
+                .setPlatformDivideProportion(new java.math.BigDecimal("1.00"))
+                .setSuccessTime(java.time.LocalDateTime.now());
+    }
+
+    private PayFundDetailDO clearedChild() {
+        return new PayFundDetailDO().setId(5L).setNo("SUB-5").setFundOrderId(4L)
+                .setMerchantNo("MERCHANT-5").setAmount(300).setUnSplitAmount(299)
+                .setClearingStatus(PayFundOrderStatusEnum.SUCCESS.getStatus());
+    }
+
+    private YeepayPayClient combinedClient(PayFundOrderDO order, List<PayFundDetailDO> details) {
+        YeepayPayClient client = mock(YeepayPayClient.class);
+        when(fundOrderMapper.selectById(4L)).thenReturn(order);
+        when(fundDetailMapper.selectListByFundOrderId(4L)).thenReturn(details);
+        when(channelService.getChannel(20L)).thenReturn(new PayChannelDO().setId(20L)
+                .setCode(PayChannelEnum.YEEPAY_WX_LITE.getCode()).setConfig(new YeepayPayClientConfig()));
+        when(channelService.getPayClient(20L)).thenReturn(client);
+        return client;
+    }
+
+    @Test
+    void validateDividePlan_allowsThirtyMerchantChildren() {
+        assertEquals(30, fundService.validateDividePlan(30, dividePlans(30), 30).size());
+    }
+
+    @Test
+    void validateDividePlan_rejectsMoreThanThirtyMerchantChildren() {
+        assertThrows(RuntimeException.class, () -> fundService.validateDividePlan(31, dividePlans(31), 30));
+    }
+
+    @Test
+    void validateDividePlan_rejectsChildAmountsThatDoNotMatchPlatformAmount() {
+        assertThrows(RuntimeException.class, () -> fundService.validateDividePlan(31, dividePlans(30), 30));
+    }
+
+    @Test
+    void ensureCombineOrder_persistsTokenAndReusesItOnRepeatSubmission() {
+        PayFundOrderDO fundOrder = new PayFundOrderDO().setId(4L).setPayOrderId(3L).setPayOrderNo("P-3")
+                .setAmount(300).setParentMerchantNo("PARENT").setChannelId(20L)
+                .setDividePlanData(JsonUtils.toJsonString(List.of(new PayOrderDividePlanDTO()
+                        .setTradeOrderId(8L).setTradeOrderSubId(9L).setMerchantId(6L).setMerchantNo("MERCHANT-6")
+                        .setAmount(300).setGoodsName("西湖龙井等商品")
+                        .setMemo("[\"西湖龙井\",\"碧螺春\"]"))));
+        PayOrderDO payOrder = new PayOrderDO().setId(3L).setPrice(300).setSubject("Order subject");
+        PayFundDetailDO detail = new PayFundDetailDO().setId(5L).setNo("F-5").setTradeOrderSubId(9L)
+                .setMerchantNo("MERCHANT-6").setMerchantName("Merchant 6").setAmount(300);
+        PayChannelDO channel = new PayChannelDO().setId(20L).setCode(PayChannelEnum.YEEPAY_WX_LITE.getCode())
+                .setConfig(new YeepayPayClientConfig().setParentMerchantNo("PARENT")
+                        .setPaymentNotifyUrl("https://pay.test/notify")
+                        .setClearingNotifyUrl("https://pay.test/clearing"));
+        YeepayPayClient client = mock(YeepayPayClient.class);
+        when(fundOrderMapper.selectByPayOrderId(3L)).thenReturn(fundOrder,
+                new PayFundOrderDO().setId(4L).setPayOrderId(3L).setPayOrderNo("P-3")
+                        .setAmount(300).setParentMerchantNo("PARENT").setChannelId(20L)
+                        .setCombineOrderToken("COMBINE-TOKEN"));
+        when(payOrderMapper.selectById(3L)).thenReturn(payOrder);
+        when(fundDetailMapper.selectListByFundOrderId(4L)).thenReturn(List.of(detail));
+        when(channelService.getChannel(20L)).thenReturn(channel);
+        when(channelService.getPayClient(20L)).thenReturn(client);
+        when(client.createCombineOrder(eq("P-3"), eq("PARENT"), eq(300), anyString(), anyString(), anyString()))
+                .thenReturn(Map.of("token", "COMBINE-TOKEN", "uniqueOrderNo", "Y-UNIQUE-3"));
+
+        fundService.ensureCombineOrder(3L);
+        fundService.ensureCombineOrder(3L);
+
+        ArgumentCaptor<PayFundOrderDO> updates = ArgumentCaptor.forClass(PayFundOrderDO.class);
+        verify(fundOrderMapper, times(2)).updateById(updates.capture());
+        assertTrue(updates.getAllValues().get(0).getCombineSubOrderDetail().contains("\"orderId\":\"F-5\""));
+        assertEquals("COMBINE-TOKEN", updates.getAllValues().get(1).getCombineOrderToken());
+        assertEquals("Y-UNIQUE-3", updates.getAllValues().get(1).getCombineUniqueOrderNo());
+        ArgumentCaptor<String> detailJson = ArgumentCaptor.forClass(String.class);
+        verify(client, times(1)).createCombineOrder(eq("P-3"), eq("PARENT"), eq(300),
+                eq("https://pay.test/notify"), eq("https://pay.test/clearing"), detailJson.capture());
+        assertTrue(detailJson.getValue().contains("\"orderId\":\"F-5\""));
+        assertTrue(detailJson.getValue().contains("\"merchantNo\":\"MERCHANT-6\""));
+        assertTrue(detailJson.getValue().contains("\"orderAmount\":\"3.00\""));
+        assertTrue(detailJson.getValue().contains("\"goodsName\":\"西湖龙井等商品\""));
+        assertTrue(detailJson.getValue().contains("\"memo\":\"[\\\"西湖龙井\\\",\\\"碧螺春\\\"]\""));
+        assertTrue(detailJson.getValue().contains("\"fundProcessType\":\"DELAY_SETTLE\""));
+    }
+
+    @Test
+    void ensureCombineOrder_recoversUnknownCreateFromSavedCombinedOrder() {
+        PayFundOrderDO fundOrder = new PayFundOrderDO().setId(4L).setPayOrderId(3L).setPayOrderNo("P-3")
+                .setAmount(300).setParentMerchantNo("PARENT").setChannelId(20L)
+                .setCombineSubOrderDetail("[{\"merchantNo\":\"MERCHANT-6\",\"orderId\":\"F-5\"}]");
+        PayOrderDO payOrder = new PayOrderDO().setId(3L).setPrice(300);
+        PayChannelDO channel = new PayChannelDO().setId(20L).setCode(PayChannelEnum.YEEPAY_WX_LITE.getCode())
+                .setConfig(new YeepayPayClientConfig().setParentMerchantNo("PARENT"));
+        YeepayPayClient client = mock(YeepayPayClient.class);
+        when(fundOrderMapper.selectByPayOrderId(3L)).thenReturn(fundOrder);
+        when(payOrderMapper.selectById(3L)).thenReturn(payOrder);
+        when(channelService.getChannel(20L)).thenReturn(channel);
+        when(channelService.getPayClient(20L)).thenReturn(client);
+        when(client.queryCombineOrder("P-3", "PARENT"))
+                .thenReturn(Map.of("code", "OPR00000", "token", "COMBINE-TOKEN", "uniqueOrderNo", "Y-3"));
+
+        fundService.ensureCombineOrder(3L);
+
+        ArgumentCaptor<PayFundOrderDO> update = ArgumentCaptor.forClass(PayFundOrderDO.class);
+        verify(fundOrderMapper).updateById(update.capture());
+        assertEquals("COMBINE-TOKEN", update.getValue().getCombineOrderToken());
+        assertEquals("Y-3", update.getValue().getCombineUniqueOrderNo());
+        verify(client, never()).createCombineOrder(anyString(), anyString(), any(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void preparePayment_persistsStableMerchantOrderIdsAndFrozenMerchantAmounts() {
+        PayOrderDO order = new PayOrderDO().setId(3L).setAppId(1L).setPrice(300)
+                .setDividePlanData(JsonUtils.toJsonString(List.of(
+                        new PayOrderDividePlanDTO().setTradeOrderId(8L).setTradeOrderSubId(9L)
+                                .setMerchantId(6L).setAmount(100),
+                        new PayOrderDividePlanDTO().setTradeOrderId(8L).setTradeOrderSubId(10L)
+                                .setMerchantId(7L).setAmount(200))));
+        PayChannelDO channel = new PayChannelDO().setId(20L).setCode(PayChannelEnum.YEEPAY_WX_LITE.getCode())
+                .setConfig(new YeepayPayClientConfig().setParentMerchantNo("PARENT"));
+        when(fundOrderMapper.selectByPayOrderId(3L)).thenReturn(null);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            ((PayFundOrderDO) invocation.getArgument(0)).setId(4L);
+            return 1;
+        }).when(fundOrderMapper).insert(any(PayFundOrderDO.class));
+        when(noRedisDAO.generate("F")).thenReturn("F-1", "F-2", "F-3");
+        when(merchantAccountMapper.selectByAppIdAndMerchantId(1L, 6L)).thenReturn(readyMerchant(6L, "SELLER-6"));
+        when(merchantAccountMapper.selectByAppIdAndMerchantId(1L, 7L)).thenReturn(readyMerchant(7L, "SELLER-7"));
+
+        fundService.preparePayment(order, channel, "P-3");
+
+        ArgumentCaptor<PayFundOrderDO> fundOrder = ArgumentCaptor.forClass(PayFundOrderDO.class);
+        verify(fundOrderMapper).insert(fundOrder.capture());
+        assertEquals("PARENT", fundOrder.getValue().getParentMerchantNo());
+        assertNull(fundOrder.getValue().getCollectionMerchantNo());
+        ArgumentCaptor<PayFundDetailDO> details = ArgumentCaptor.forClass(PayFundDetailDO.class);
+        verify(fundDetailMapper, times(2)).insert(details.capture());
+        assertEquals(List.of("F-2", "F-3"), details.getAllValues().stream().map(PayFundDetailDO::getNo).toList());
+        assertEquals(List.of("SELLER-6", "SELLER-7"),
+                details.getAllValues().stream().map(PayFundDetailDO::getMerchantNo).toList());
+        assertEquals(List.of(100, 200), details.getAllValues().stream().map(PayFundDetailDO::getAmount).toList());
+    }
+
+    private PayYeepayMerchantAccountDO readyMerchant(Long merchantId, String merchantNo) {
+        return new PayYeepayMerchantAccountDO().setMerchantId(merchantId).setMerchantNo(merchantNo)
+                .setOnboardingStatus(cn.iocoder.yudao.module.pay.enums.fund.PayYeepayOnboardingStatusEnum
+                        .COMPLETED.getStatus())
+                .setStatus(PayYeepayMerchantAccountStatusEnum.ENABLED.getStatus());
+    }
+
+    private List<PayOrderDividePlanDTO> dividePlans(int count) {
+        return java.util.stream.IntStream.range(0, count)
+                .mapToObj(index -> new PayOrderDividePlanDTO().setTradeOrderId(1L).setTradeOrderSubId((long) index + 1)
+                        .setMerchantId((long) index + 1).setAmount(1))
+                .toList();
+    }
 
     @Test
     void paymentSuccessWithoutExplicitClearingStateCannotStartDivision() {
