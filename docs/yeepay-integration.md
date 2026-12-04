@@ -1,58 +1,25 @@
 # 易宝多商家支付接入与部署
 
-## 当前接入规则：ptssfk 微信小程序合单
+## 茶引力接入方案（2026-11-29 评审版）
 
-本次仅接入易宝**平台商收付款 ptssfk** 与微信小程序。保留商城“平台主单 → 商家履约子单 → 商品项”的结构，一个商家一条子单，跨店只唤起一次支付；最多 30 个商家子单。详细字段、时序和真实表关系见[小程序合单支付方案](yeepay-mini-program-combined-payment.md)，账户归属见[商编、账户与资金流](yeepay-account-and-fund-flow.md)。
+![茶引力跨店合单、商家收款、平台分账及退款流程](yeepay-fund-flow.png)
 
-| 环节 | 当前约定 |
+| 环节 | 本次接入要求 |
 | --- | --- |
-| 合单交易下单 | 平台 `parentMerchantNo` 发起 `POST /rest/v1.0/trade/order`；`subOrderDetail` 每条使用商家快照 `merchantNo`、稳定子单 `orderId`、实付金额、`goodsName`、`memo`、`fundProcessType=DELAY_SETTLE`。`goodsName` 取首个 `spuName`，多商品追加“等商品”；`memo` 是全部商品名称的 JSON 数组字符串。支付与清算回调地址在此配置。 |
-| 小程序统一下单 | 使用已保存的合单 `token` 调用 `POST /rest/v1.0/aggpay/pre-pay`，仅传 `token`、`fundProcessType=DELAY_SETTLE`、`channel=WECHAT`、`payWay=MINI_PROGRAM`、`appId`、`userId=openId`、`userIp`、`scene=ONLINE`；不重复传订单、回调和分账明细。 |
-| 清算后分账 | 每条商家子单独立确认清算成功，以其实际 `unSplitAmount` 作为 `divideAmount`，调用 `/rest/v1.0/divide/apply`，`divideRule=PROPORTION`。平台默认 `1.00%`，商家 `99.00%`，比例合计 100%；平台不在本地计算服务费金额。 |
-| 接收商编 | 平台分账权限已确认开通。平台明细 `ledgerNo=parentMerchantNo`、`ledgerNoFrom=merchantNo`；商家明细 `ledgerNo=原 merchantNo`。本流程分完实际可分账金额，不调用 `/divide/complete`。 |
-| 退款 | 指定原商家子单，先保存申请；对应子单清算、分账均成功后，直接调用 `/rest/v1.0/trade/refund/combine`。等待退款不能阻塞原分账。子单 `refundType=REFUNDRETURN`，省略 `refundAccountType`，不传 `divideBackDetail`，不调用 `/divide/back`。平台已取得的服务费不退，消费者退款由原收款商家侧资金承担。 |
-| 手续费 | 易宝按签约规则处理，以实际清算和账单为准；不以平台费用账户或补贴安排作为新支付的前提。 |
-| 幂等与结果未知 | 冻结商编、比例和原请求号。合单、分账及退款结果未知时查询原请求；重复通知不得重复推进资金状态。支付、清算、分账、退款分别记录状态。 |
+| 买家下单 | 跨店购物车只支付一次。平台主商编发起 `POST /rest/v1.0/trade/order`，在 `subOrderDetail` 中按子单填写收款商家的 `merchantNo`、原子单号、金额、商品信息和 `fundProcessType=DELAY_SETTLE`。再以易宝返回的合单 `token` 调用 `POST /rest/v1.0/aggpay/pre-pay`，小程序唤起一次支付。各子单的款项归各自的收款商家。 |
+| 计费与分摊 | 易宝交易手续费由平台承担。技术服务费按**整笔买家实付 × 0.60%** 计算一次，四舍五入到分。按子单实付占比分摊，先取整分，再按小数余数降序逐分补齐，余数相同按原子单号升序。保存分摊结果供分账、退款和对账使用。 |
+| 清算与分账 | 支付成功可触发履约。**每个子单清算成功后立即分账**，以原收款商家商编调用 `divide/apply`，用 `AMOUNT` 向获准的平台接收商编分配该子单的服务费。零分不发起分账申请。有余款且无后续分账时，用独立请求号调用 `divide/complete`，将余款释放到原商家的待结算账户。 |
+| 售后退款 | 平台退回已分服务费，商家承担相应货款。按子单计算：累计应退服务费 = 原子单已分服务费 × 累计退款额 ÷ 原子单实付，四舍五入到分；本次归还累计应退扣除此前已退的差额，全退时退清余额。独立归还流程按原分账明细发起 `divide/back`，确认成功后再退给买家。同一笔服务费只归还一次。 |
 
-## 当前配置与部署边界
+**验收算例。** 两店各实付 1.00 元，整笔服务费为 0.01 元。两单余数相同，原子单号排在前的商家分摊这一分。单店实付 1,000 元、已分服务费 6 元时，全额退款由平台归还 6 元，商家承担 994 元，买家收回 1,000 元。
 
-渠道仍为 `yeepay_wx_lite`。服务端配置平台 `parentMerchantNo`、小程序 `appId`、`platformDivideProportion`（默认 `1.00`）、易宝应用 AppKey、商户私钥、易宝平台公钥和回调地址；商品收款商编从各商家子单快照取得。新合单不使用单一平台 `collectionMerchantNo` 收款，也不依赖历史全额分账保障开关。
+易宝文档支持合单直收与叠加分账。0.60% 费率、尾差归属和退款出资是茶引力确认的业务规则。仍需易宝书面确认本平台的合单与分账权限、主商编能否接收服务费、平台承担交易手续费的实际扣费账户，以及延迟分账下单时 `divideDetail` 的正式报文。当前阶段为方案评审，尚未完成真实资金联调。详见[完整接入评审稿与逐项依据](yeepay-merchant-collection-and-profit-sharing.md)、[账户归属说明](yeepay-account-and-fund-flow.md)、[易宝合单接入指引](https://open.yeepay.com/legacy/docs/products/ptssfk/quick-start/60e51331f66026001b9c85aa)和[易宝分账接入指引](https://open.yeepay.com/docs/products/ptssfk/quick-start/60e5136ad133ab001b90b14c)。
 
-资金持久化复用 `pay_fund_order`、`pay_fund_detail`、`pay_divide_request`、`pay_refund_fund_detail`。已有 MySQL 环境先确认 `sql/mysql/yeepay_existing_payment_upgrade.sql` 已执行，再对仍缺少本次字段的旧资金表执行一次 `sql/mysql/yeepay_ptssfk_combined_payment_upgrade.sql`。全新环境执行 `yeepay_fund.sql` 和 `yeepay_existing_payment_upgrade.sql`，不执行专项升级 SQL，因为新增字段已包含在完整建表结构中。专项升级保存合单凭证、子单清算结果、比例及逐子单分账请求。本次 MySQL 专项升级不能据此认定其他数据库结构已完成验证。
+## 现有实现与历史订单部署说明
 
-在平台商的渠道配置 JSON 中，`appKeyRef` 填易宝开放平台「我的应用」中的 AppKey 原文，`privateKeyRef` 填商户密钥工具生成的私钥原文，`publicKeyRef` 填易宝开放平台「密钥配置」中的易宝平台公钥原文。多行 PEM 在 JSON 字符串中用 `\n` 表示换行。
+以下各节记录仓库现有的固定平台收款版本，供维护现有部署和处理历史订单使用。新方案需按子单保存原收款商编、实付额和服务费分摊额。旧渠道 JSON 中的固定 `collectionMerchantNo` 和全额分账开关无法启用上述资金模型。
 
-已有 `env://变量名` 和 `sys://JVM系统属性名` 配置仍可使用。替换示例中的凭证、商编、AppID 和域名。
-
-```json
-{
-  "@class": "cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayPayClientConfig",
-  "appKeyRef": "REPLACE_WITH_YEEPAY_APP_KEY",
-  "privateKeyRef": "REPLACE_WITH_MERCHANT_PRIVATE_KEY",
-  "publicKeyRef": "REPLACE_WITH_YEEPAY_PLATFORM_PUBLIC_KEY",
-  "parentMerchantNo": "REPLACE_WITH_PLATFORM_PARENT",
-  "appId": "REPLACE_WITH_MINIPROGRAM_APPID",
-  "fundProcessType": "DELAY_SETTLE",
-  "platformDivideProportion": 1.00,
-  "paymentNotifyUrl": "https://REPLACE_DOMAIN/admin-api/pay/notify/yeepay/payment",
-  "clearingNotifyUrl": "https://REPLACE_DOMAIN/admin-api/pay/notify/yeepay/clearing",
-  "refundNotifyUrl": "https://REPLACE_DOMAIN/admin-api/pay/notify/yeepay/refund"
-}
-```
-
-客户端会在回调 URL 追加实际 `channelId`，网关须保留查询参数。使用官方 YOP SDK 完成签名、验签及通知解密；另须注入 `yudao.pay.yeepay.callback-archive` 的归档密钥，配置格式见下文。测试环境网关和证书以易宝实际提供的配置覆盖，不混用生产材料。
-
-保留既有 `payFundDivideRetryJob`、`payOrderSyncJob`、`payRefundSyncJob` 和业务通知任务：清算回调提交后立即触发分账；资金任务查询或补偿原分账请求；退款任务等待对应子单分账成功再提交，已提交且结果未知时只查询原退款号。
-
-**仍需真实联调：**真实 `prePayTn` 完整唤起样例；清算通知条数、实际手续费与分账入账、退款出资及账单。小程序 AppID 只需配置在平台商，下级商家直接绑定茶引力小程序 AppID 拉起支付。本文不声称已完成真实支付、清算、退款或银行卡到账验证。
-
-依据：[ptssfk 交易下单](https://open.yeepay.com/legacy/docs/products/ptssfk/apis/post__rest__v1.0__trade__order)、[统一下单](https://open.yeepay.com/legacy/docs/products/ptssfk/apis/post__rest__v1.0__aggpay__pre-pay)、[申请分账](https://open.yeepay.com/legacy/docs/products/ptssfk/apis/post__rest__v1.0__divide__apply)、[合单退款](https://open.yeepay.com/legacy/docs/products/ptssfk/apis/post__rest__v1.0__trade__refund__combine)。
-
-## 历史固定平台收款版本维护说明
-
-**以下全部章节仅适用于旧版固定平台收款部署和历史订单维护，不是当前多商家合单配置。** 其中固定 `collectionMerchantNo`、全额补贴开关、`AMOUNT` 分账、`divide/back` 及相关部署要求均属于旧资金模型。当前规则以[小程序合单支付方案](yeepay-mini-program-combined-payment.md)和本文上半部分为准；历史订单仍按原快照处理。
-
-### 旧版资金模型
+### 现有实现的资金模型
 
 一个平台交易订单只创建一个 `yeepay_wx_lite` 聚合支付订单，使用平台统一微信 AppID 和固定平台收款商编。平台主商编、收款商编和商家商编均保存在支付时的不可变快照中；历史支付查询、分账、退款和对账使用原快照，不使用后续修改的渠道商编。原 `wx_lite` 渠道继续兼容，历史没有商家快照的普通退款沿用原流程。
 
@@ -62,7 +29,7 @@
 
 现有版本不抽佣。手续费必须由平台费用账户承担，或采用易宝运营确认的 100% 补贴活动。`fullAmountDivideConfirmed` 默认 `false`，未确认保障时直接拒绝新支付。该开关记录费用保障的人工确认。易宝订单查询的 `unSplitAmount` 可用于核对该笔订单的剩余可分账金额。现有版本继续通过清算、分账和对账核实真实金额，不足时进入异常处理。
 
-### 官方 SDK 和实际协议
+## 官方 SDK 和实际协议
 
 使用易宝官方 `com.yeepay.yop.sdk:yop-java-sdk:4.4.15`、`yop-java-sdk-crypto-inter:4.4.15` 和 `yop-java-sdk-crypto-gm:4.4.15`，由官方 SDK 处理请求签名、响应验签、回调验签和数字信封。支持应用配置要求的 RSA2048 或 SM2/SM3，国密回调需要时使用官方 SM4 实现。默认开启响应验签；跳过验签的开关不允许写入持久化渠道配置，仅供本地协议测试。
 
@@ -84,9 +51,9 @@
 
 SDK 内部写请求重试关闭；注册、预支付、分账、归还、退款的外部幂等号在短事务内提交后才发送网络请求。超时或响应无法验证时先查原单号，不直接创建新请求。只读查询可做有限退避重试；资金任务的间隔、租约与自动重试耗尽单独管理。
 
-### 渠道和外部密钥配置
+## 渠道和外部密钥配置
 
-在支付应用中建立渠道 `yeepay_wx_lite`，首次部署保持渠道禁用。以下示例使用 `env://变量名` 引用凭证，也支持 `sys://JVM系统属性名`。显式引用未解析时配置校验会失败。
+在支付应用中建立渠道 `yeepay_wx_lite`，首次部署保持渠道禁用。渠道配置 JSON 保存密钥引用，不保存 AppKey、私钥、公钥或证书正文。引用支持 `env://变量名`、`sys://JVM系统属性名`；无前缀形式兼容同名环境变量/系统属性。`env://` 和 `sys://` 显式引用未解析时失败，不把引用字符串当作密钥。无前缀 `privateKeyRef` 保留官方 SDK 凭证别名兼容回退，生产配置建议使用显式引用以避免歧义。
 
 以下只是字段示例；商编、AppID、回调域名必须替换为实际环境值。`@class` 由项目渠道配置序列化使用。
 
@@ -143,7 +110,7 @@ yudao:
 
 归档密钥必须为 Base64 编码的 32 字节随机值，通过外部配置注入。轮换时先增加新 key ID，再切换 `active-key-id`，保留旧密钥供受控审计解密历史记录。缺少归档密钥时回调不能完成持久化，也不会提前 ACK。商家材料加密使用既有 MyBatis AES 配置，详见[商户支付入网](yeepay-merchant-onboarding.md)，两类密钥不能混用。
 
-### 退款、回调与人工补偿
+## 退款、回调与人工补偿
 
 售后按原资金明细和商家子订单创建部分退款分配，累计使用 `long` 校验，不因当前商品/商家信息变化重算金额。没有分账计划的历史普通支付不强制要求商家字段。
 
@@ -155,7 +122,7 @@ yudao:
 
 后台 `apps/web-antd` 的 `/pay/fund` 展示支付、清算、分账及退款/归还独立状态、对账差异和操作记录。分账重试、退款核查、对账重跑/关闭差异分别授权；操作前刷新实际状态，禁止迟到结果覆盖新对象。权限种子不自动授予角色。
 
-### 数据库安装与升级
+## 数据库安装与升级
 
 提供 MySQL、PostgreSQL、Oracle、SQL Server、达梦、人大金仓、海量数据库和 openGauss 八种脚本。资金模块九张表包含主单、商家明细、分账请求、退款分配、账户、回调事件、对账批次/差异、人工操作记录；商品域另有入网队列和补料版本表。
 
@@ -168,7 +135,7 @@ MySQL 支付升级脚本也包含早期试验资金表的必要补列；其他�
 
 `db/yudao.sql` 及 MySQL 全量初始化脚本已同步本次结构。Oracle/达梦 CLOB 转换需要停写且只执行一次，保留原列可空性。SQL Server 对可空商编等采用过滤唯一索引，避免多个待审商户因 NULL 冲突。支持脚本不代表已在所有厂商的生产数据库执行；最终验证范围见[审查记录](yeepay-review.md)。
 
-### 调度、对账和灰度
+## 调度、对账和灰度
 
 启动前在 XXL-JOB 配置以下租户任务，并保留现有支付、退款、业务通知和过期任务：
 
@@ -185,6 +152,6 @@ MySQL 支付升级脚本也包含早期试验资金表的必要补列；其他�
 
 回退时禁用新支付渠道，保留历史查询、归还、退款、对账和事件补偿任务，不删除资金表或改写快照。密钥轮换保留历史验证能力；部署更换服务前先检查在途请求和队列。实际收款角色、最大接收方数、手续费保障、商家权限、回调状态语义或退款顺序未完成真实易宝联调时，不得开启生产放量。
 
-### 验收边界
+## 验收边界
 
 代码验证包括官方 SDK 本地 HTTP 契约、Mockito 状态边界、H2 事务/并发、商家加密与授权、管理前端及小程序构建。真实商户开户、生产证书、易宝权限/费用账户和实际资金流并未由本地自动化替代。联调所需配置和外部能力确认是部署条件；详见[审查记录](yeepay-review.md)中的需求映射和实际验证结果。
