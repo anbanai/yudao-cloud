@@ -268,7 +268,7 @@ class YeepayPayClientTest {
             assertTrue(decodedBody.contains("payWay=MINI_PROGRAM"));
             assertTrue(decodedBody.contains("appId=wx-platform"));
             assertTrue(decodedBody.contains("userId=openid-1"));
-            assertTrue(decodedBody.contains("scene=OFFLINE"));
+            assertTrue(decodedBody.contains("scene=ONLINE"));
             assertTrue(decodedBody.contains("fundProcessType=DELAY_SETTLE"));
             assertFalse(decodedBody.contains("divideDetail="));
             assertFalse(decodedBody.contains("notifyUrl="));
@@ -364,7 +364,7 @@ class YeepayPayClientTest {
             assertTrue(fullyDecodedBody.contains("userIp=192.0.2.10"));
             assertTrue(fullyDecodedBody.contains("channel=WECHAT"));
             assertTrue(fullyDecodedBody.contains("payWay=MINI_PROGRAM"));
-            assertTrue(fullyDecodedBody.contains("scene=OFFLINE"));
+            assertTrue(fullyDecodedBody.contains("scene=ONLINE"));
             assertTrue(fullyDecodedBody.contains("appId=wx-platform"));
             assertTrue(fullyDecodedBody.contains("userId=openid-1"));
             assertTrue(fullyDecodedBody.contains("fundProcessType=DELAY_SETTLE"));

@@ -47,7 +47,7 @@
 | 资金归还与查询 | `/rest/v1.0/divide/back`、`/rest/v1.0/divide/back/query` |
 | 资质上传 | YOS `/yos/v1.0/sys/merchant/qual/upload` |
 
-预支付固定 `payWay=MINI_PROGRAM`、`channel=WECHAT`、`scene=OFFLINE`，OpenID 由现有登录体系提供。将 `prePayTn` 解码为 `appId/timeStamp/nonceStr/package/signType/paySign`，只将标准微信参数交给小程序 `uni.requestPayment`。小程序不接触易宝商编、密钥或协议字段。API 与文件/账单服务分别使用 YOP、YOS 地址。
+预支付固定 `payWay=MINI_PROGRAM`、`channel=WECHAT`、`scene=ONLINE`，OpenID 由现有登录体系提供。将 `prePayTn` 解码为 `appId/timeStamp/nonceStr/package/signType/paySign`，只将标准微信参数交给小程序 `uni.requestPayment`。小程序不接触易宝商编、密钥或协议字段。API 与文件/账单服务分别使用 YOP、YOS 地址。
 
 SDK 内部写请求重试关闭；注册、预支付、分账、归还、退款的外部幂等号在短事务内提交后才发送网络请求。超时或响应无法验证时先查原单号，不直接创建新请求。只读查询可做有限退避重试；资金任务的间隔、租约与自动重试耗尽单独管理。
 
