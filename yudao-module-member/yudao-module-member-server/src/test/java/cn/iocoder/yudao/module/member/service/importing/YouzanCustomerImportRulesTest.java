@@ -11,8 +11,8 @@ class YouzanCustomerImportRulesTest {
 
     @Test
     void testTemplateContractHasExactSourceColumns() {
-        assertEquals(39, YouzanCustomerImportRules.HEADERS.size());
-        assertEquals("客户测试名单", YouzanCustomerImportRules.SHEET_NAME);
+        assertEquals(40, YouzanCustomerImportRules.HEADERS.size());
+        assertEquals("", YouzanCustomerImportRules.HEADERS.get(39));
         assertTrue(YouzanCustomerImportRules.hasExpectedHeaders(YouzanCustomerImportRules.HEADERS));
         var reordered = new ArrayList<>(YouzanCustomerImportRules.HEADERS);
         reordered.set(0, reordered.get(1));

@@ -12,7 +12,6 @@ import cn.iocoder.yudao.module.member.service.level.*;
 import cn.iocoder.yudao.module.member.service.point.RecoveredPointCreditService;
 import cn.iocoder.yudao.module.member.service.user.MemberUserService;
 import jakarta.annotation.Resource;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -25,7 +24,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.jdbc.Sql;
 import javax.sql.DataSource;
-import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.List;
 import java.util.concurrent.*;
@@ -93,16 +92,9 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
         for (int tier = 1; tier <= 5; tier++) jdbc.update("insert into member_level (id,name,level,experience,discount_percent,icon,background_url,tenant_id) values(?,?,?,?,100,'','',1)", 100+tier,"L"+tier,tier,new int[]{0,100,1000,5000,10000}[tier-1]);
         jdbc.update("insert into member_user(id,mobile,status,register_ip,experience,level_id,point,tenant_id) values(11,'',0,'test',120,102,30,1)");
         when(profiles.getUserForUpdate(11L)).thenAnswer(call -> users.selectByIdForUpdate(11L));
-        try (var book = new XSSFWorkbook(); var bytes = new ByteArrayOutputStream(); var security = mockStatic(SecurityFrameworkUtils.class)) {
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(2L);
-            var sheet = book.createSheet(YouzanCustomerImportRules.SHEET_NAME);
-            var header = sheet.createRow(0);
-            var names = YouzanCustomerImportRules.HEADERS;
-            for (int index = 0; index < names.size(); index++) header.createCell(index).setCellValue(names.get(index));
-            var row = sheet.createRow(1);
-            row.createCell(2).setCellValue(MOBILE); row.createCell(8).setCellValue("L3"); row.createCell(11).setCellValue("100");
-            book.write(bytes);
-            var batch = imports.preview(new MockMultipartFile("file","synthetic.xlsx","application/octet-stream",bytes.toByteArray()),9L);
+            var batch = imports.preview(csvUpload(MOBILE, "L3", "100"), 9L);
             assertEquals(1,imports.confirm(batch.batchId()).importedRows());
         }
         assertEquals(30,scalar("select point from member_user where id=11"));
@@ -323,17 +315,9 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
         jdbc.update("UPDATE member_level SET tenant_id=2");
         jdbc.update("UPDATE member_level SET status=1 WHERE level=5");
         TenantContextHolder.setTenantId(2L);
-        try (var workbook = new XSSFWorkbook(); var bytes = new ByteArrayOutputStream(); var security = mockStatic(SecurityFrameworkUtils.class)) {
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(2L);
-            var sheet = workbook.createSheet(YouzanCustomerImportRules.SHEET_NAME);
-            var header = sheet.createRow(0);
-            for (int i = 0; i < YouzanCustomerImportRules.HEADERS.size(); i++) header.createCell(i).setCellValue(YouzanCustomerImportRules.HEADERS.get(i));
-            var row = sheet.createRow(1);
-            row.createCell(2).setCellValue(MOBILE);
-            row.createCell(8).setCellValue("L3");
-            row.createCell(11).setCellValue("25");
-            workbook.write(bytes);
-            long batch = imports.preview(new MockMultipartFile("file", "synthetic.xlsx", "application/octet-stream", bytes.toByteArray()), null).batchId();
+            long batch = imports.preview(csvUpload(MOBILE, "L3", "25"), null).batchId();
             assertEquals("NOT_FOUND", claims.recover(11L, MOBILE).status());
             assertEquals(1, imports.confirm(batch).importedRows());
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(11L);
@@ -346,6 +330,17 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
         assertEquals(55, scalar("SELECT point FROM member_user WHERE id=11"));
         assertEquals(103, scalar("SELECT level_id FROM member_user WHERE id=11"));
         assertEquals(0, scalar("SELECT restore_status FROM member_youzan_point_snapshot WHERE tenant_id=1"));
+    }
+
+    private MockMultipartFile csvUpload(String mobile, String level, String points) {
+        String[] row = new String[YouzanCustomerImportRules.HEADERS.size()];
+        java.util.Arrays.fill(row, "");
+        row[2] = mobile;
+        row[8] = level;
+        row[11] = points;
+        String content = "\uFEFF" + String.join(",", YouzanCustomerImportRules.HEADERS) + "\r\n"
+                + String.join(",", row) + "\r\n";
+        return new MockMultipartFile("file", "synthetic.csv", "text/csv", content.getBytes(StandardCharsets.UTF_8));
     }
 
     private void addDirectCopy() {

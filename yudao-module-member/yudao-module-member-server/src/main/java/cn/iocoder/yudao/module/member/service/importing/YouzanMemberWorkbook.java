@@ -1,69 +1,155 @@
 package cn.iocoder.yudao.module.member.service.importing;
 
-import org.apache.poi.ss.usermodel.CellType;
-import org.apache.poi.ss.util.NumberToTextConverter;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.zip.ZipInputStream;
 
 final class YouzanMemberWorkbook {
+    private static final int MAX_FILE_BYTES = 4_000_000;
+    private static final int MAX_RECORDS = 10_001;
+    private static final int MAX_FIELD_LENGTH = 1_000_000;
+    private static final List<Integer> IMPORTED_COLUMNS = List.of(2, 7, 8, 11);
+
     private YouzanMemberWorkbook() { }
 
     static List<Map<Integer, String>> read(MultipartFile file) {
-        if (!Objects.toString(file.getOriginalFilename(), "").toLowerCase(Locale.ROOT).endsWith(".xlsx") || file.getSize() > 4_000_000) {
-            throw new IllegalArgumentException("请上传不超过 4 MB 的 XLSX 模板");
+        if (!Objects.toString(file.getOriginalFilename(), "").toLowerCase(Locale.ROOT).endsWith(".csv")
+                || file.getSize() > MAX_FILE_BYTES) {
+            throw new IllegalArgumentException("请上传不超过 4 MB 的有赞 CSV 文件");
         }
-        try (var archive = new ZipInputStream(file.getInputStream())) {
-            byte[] buffer = new byte[8192];
-            int entries = 0, total = 0, size;
-            while (archive.getNextEntry() != null) {
-                if (++entries > 200) throw new IOException();
-                while ((size = archive.read(buffer)) != -1) if ((total += size) > 12_000_000) throw new IOException();
+        try {
+            byte[] bytes = file.getBytes();
+            if (bytes.length > MAX_FILE_BYTES) {
+                throw new IllegalArgumentException("请上传不超过 4 MB 的有赞 CSV 文件");
             }
-        } catch (IOException ex) { throw new IllegalArgumentException("工作簿大小或格式无效"); }
-        var headers = YouzanCustomerImportRules.HEADERS;
-        try (var input = file.getInputStream(); var book = new XSSFWorkbook(input)) {
-            var sheet = book.getSheet(YouzanCustomerImportRules.SHEET_NAME);
-            if (sheet == null || !YouzanCustomerImportRules.SHEET_NAME.equals(sheet.getSheetName()) || sheet.getLastRowNum() > 10000) throw new IOException();
-            var first = sheet.getRow(0);
-            if (first == null || first.getLastCellNum() != headers.size()) throw new IOException();
-            Map<Integer,String> head = new HashMap<>();
-            for (int index = 0; index < headers.size(); index++) {
-                var cell = first.getCell(index);
-                if (cell == null || cell.getCellType() != CellType.STRING || !headers.get(index).equals(cell.getStringCellValue())) throw new IOException();
-                head.put(index, headers.get(index));
+            String content = decodeUtf8(bytes);
+            List<List<String>> records = parseCsv(content);
+            if (records.isEmpty() || !YouzanCustomerImportRules.hasExpectedHeaders(records.get(0))) {
+                throw new IllegalArgumentException("客户 CSV 表头不匹配，请上传有赞原始导出文件");
             }
-            List<Map<Integer,String>> rows = new ArrayList<>();
-            rows.add(head);
-            for (int number = 1; number <= sheet.getLastRowNum(); number++) {
-                var row = sheet.getRow(number);
-                Map<Integer,String> fields = new HashMap<>();
+            if (records.size() > MAX_RECORDS) {
+                throw new IllegalArgumentException("单次最多导入 10000 行");
+            }
+            List<Map<Integer, String>> rows = new ArrayList<>(records.size());
+            rows.add(headerMap(records.get(0)));
+            for (int rowIndex = 1; rowIndex < records.size(); rowIndex++) {
+                List<String> record = records.get(rowIndex);
+                if (record.size() == 1 && record.get(0).isEmpty()) {
+                    rows.add(Map.of());
+                    continue;
+                }
+                if (record.size() < YouzanCustomerImportRules.HEADERS.size() - 1
+                        || record.size() > YouzanCustomerImportRules.HEADERS.size()) {
+                    throw new IllegalArgumentException("客户 CSV 列数不匹配，请上传有赞原始导出文件");
+                }
+                Map<Integer, String> fields = new HashMap<>();
+                boolean hasValue = record.stream().anyMatch(value -> !value.isBlank());
+                if (hasValue) {
+                    fields.put(-1, "present");
+                }
+                for (int column : IMPORTED_COLUMNS) {
+                    String value = record.get(column);
+                    if (!value.isEmpty()) {
+                        fields.put(column, value);
+                    }
+                }
                 rows.add(fields);
-                if (row == null) continue;
-                if (row.getLastCellNum() > headers.size()) throw new IOException();
-                for (var cell : row) {
-                    if (cell.getCellType() != CellType.BLANK) { fields.put(-1, "present"); break; }
-                }
-                for (int index : List.of(2, 7, 8, 11)) {
-                    var cell = row.getCell(index);
-                    if (cell == null || cell.getCellType() == CellType.BLANK) continue;
-                    String value = switch (cell.getCellType()) {
-                        case STRING -> cell.getStringCellValue();
-                        case NUMERIC -> NumberToTextConverter.toText(cell.getNumericCellValue());
-                        default -> "#INVALID";
-                    };
-                    fields.put(index, value.length() > 128 ? "#INVALID" : value);
-                }
             }
             return rows;
-        } catch (IOException | RuntimeException ex) { throw new IllegalArgumentException("客户模板工作表、表头或数据结构无效"); }
+        } catch (IOException exception) {
+            throw new IllegalArgumentException("客户 CSV 文件无法读取", exception);
+        }
+    }
+
+    private static String decodeUtf8(byte[] bytes) throws CharacterCodingException {
+        var decoder = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT);
+        String content = decoder.decode(ByteBuffer.wrap(bytes)).toString();
+        return content.startsWith("\uFEFF") ? content.substring(1) : content;
+    }
+
+    private static List<List<String>> parseCsv(String content) {
+        List<List<String>> records = new ArrayList<>();
+        List<String> record = new ArrayList<>();
+        StringBuilder field = new StringBuilder();
+        boolean quoted = false;
+        boolean afterQuote = false;
+        for (int index = 0; index < content.length(); index++) {
+            char current = content.charAt(index);
+            if (quoted) {
+                if (current == '"') {
+                    if (index + 1 < content.length() && content.charAt(index + 1) == '"') {
+                        field.append('"');
+                        index++;
+                    } else {
+                        quoted = false;
+                        afterQuote = true;
+                    }
+                } else {
+                    field.append(current);
+                }
+            } else if (afterQuote && current != ',' && current != '\r' && current != '\n') {
+                throw new IllegalArgumentException("客户 CSV 引号格式无效");
+            } else if (current == ',' || current == '\r' || current == '\n') {
+                addField(record, field);
+                afterQuote = false;
+                if (current != ',') {
+                    if (current == '\r' && index + 1 < content.length() && content.charAt(index + 1) == '\n') {
+                        index++;
+                    }
+                    addRecord(records, record);
+                    record = new ArrayList<>();
+                }
+            } else if (current == '"') {
+                if (!field.isEmpty()) {
+                    throw new IllegalArgumentException("客户 CSV 引号格式无效");
+                }
+                quoted = true;
+            } else {
+                field.append(current);
+            }
+            if (field.length() > MAX_FIELD_LENGTH) {
+                throw new IllegalArgumentException("客户 CSV 字段过长");
+            }
+        }
+        if (quoted) {
+            throw new IllegalArgumentException("客户 CSV 引号格式无效");
+        }
+        if (!record.isEmpty() || !field.isEmpty() || afterQuote) {
+            addField(record, field);
+            addRecord(records, record);
+        }
+        return records;
+    }
+
+    private static void addField(List<String> record, StringBuilder field) {
+        record.add(field.toString());
+        field.setLength(0);
+    }
+
+    private static void addRecord(List<List<String>> records, List<String> record) {
+        if (records.size() >= MAX_RECORDS) {
+            throw new IllegalArgumentException("单次最多导入 10000 行");
+        }
+        records.add(record);
+    }
+
+    private static Map<Integer, String> headerMap(List<String> headers) {
+        Map<Integer, String> result = new HashMap<>();
+        for (int index = 0; index < headers.size(); index++) {
+            result.put(index, headers.get(index));
+        }
+        return result;
     }
 }

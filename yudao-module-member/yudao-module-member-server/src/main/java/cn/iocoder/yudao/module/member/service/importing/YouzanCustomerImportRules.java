@@ -11,13 +11,12 @@ import javax.crypto.spec.SecretKeySpec;
 /** Fixed source-template and safe normalization rules for Youzan customer snapshots. */
 public final class YouzanCustomerImportRules {
 
-    public static final String SHEET_NAME = "客户测试名单";
     public static final List<String> HEADERS = List.of(
             "客户姓名", "客户昵称", "客户手机号", "客户生日", "客户性别", "标签", "是否会员", "成长值", "免费等级", "付费等级",
             "权益卡", "客户积分", "客户储值余额", "消费次数", "消费金额", "累计退款金额", "累计退款订单数", "笔单价", "上次消费时间",
             "分销员", "导购员", "企微好友", "来源渠道", "来源方式", "成为客户时间", "成为会员时间", "成为会员店铺", "公众号",
             "公众号关注时间", "最近浏览时间", "微信地域", "所属区域", "指定时间消费次数", "指定时间消费金额", "yz_open_id",
-            "微信公众号openid", "微信公众号unionid", "微信小程序openid", "微信小程序unionid");
+            "微信公众号openid", "微信公众号unionid", "微信小程序openid", "微信小程序unionid", "");
 
     private static final Pattern MAINLAND_MOBILE = Pattern.compile("1[3-9]\\d{9}");
     private static final Pattern INTEGER = Pattern.compile("(?:0|[1-9]\\d*)");

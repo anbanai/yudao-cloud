@@ -7,7 +7,6 @@ import cn.iocoder.yudao.module.member.service.importing.MemberYouzanImportServic
 import cn.iocoder.yudao.module.member.service.importing.YouzanCustomerImportRules;
 import cn.iocoder.yudao.module.member.service.importing.YouzanConfirmedBatchMigration;
 import jakarta.annotation.Resource;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,7 +19,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.jdbc.Sql;
 
-import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -66,21 +65,18 @@ class YouzanMemberAssignmentTest extends BaseDbUnitTest {
         TenantContextHolder.clear();
     }
 
-    private MockMultipartFile workbook(int... points) throws Exception {
-        try (var book = new XSSFWorkbook(); var bytes = new ByteArrayOutputStream()) {
-            var sheet = book.createSheet(YouzanCustomerImportRules.SHEET_NAME);
-            var header = sheet.createRow(0);
-            for (int i = 0; i < YouzanCustomerImportRules.HEADERS.size(); i++) {
-                header.createCell(i).setCellValue(YouzanCustomerImportRules.HEADERS.get(i));
-            }
-            for (int i = 0; i < points.length; i++) {
-                var row = sheet.createRow(i + 1);
-                row.createCell(2).setCellValue("1380000000" + i);
-                row.createCell(11).setCellValue(Integer.toString(points[i]));
-            }
-            book.write(bytes);
-            return new MockMultipartFile("file", "synthetic.xlsx", "application/octet-stream", bytes.toByteArray());
+    private MockMultipartFile csv(int... points) {
+        var lines = new java.util.ArrayList<String>();
+        lines.add(String.join(",", YouzanCustomerImportRules.HEADERS));
+        for (int i = 0; i < points.length; i++) {
+            String[] row = new String[YouzanCustomerImportRules.HEADERS.size()];
+            java.util.Arrays.fill(row, "");
+            row[2] = "1380000000" + i;
+            row[11] = Integer.toString(points[i]);
+            lines.add(String.join(",", row));
         }
+        return new MockMultipartFile("file", "synthetic.csv", "text/csv",
+                ("\uFEFF" + String.join("\r\n", lines) + "\r\n").getBytes(StandardCharsets.UTF_8));
     }
 
     @Test
@@ -88,7 +84,7 @@ class YouzanMemberAssignmentTest extends BaseDbUnitTest {
         try (var security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(2L);
             jdbc.update("DELETE FROM member_youzan_import_grant");
-            var uploaded = imports.preview(workbook(12, 18), null);
+            var uploaded = imports.preview(csv(12, 18), null);
             assertEquals(0, countSnapshots());
             var result = imports.confirm(uploaded.batchId());
             assertEquals(1, result.status());
@@ -98,7 +94,7 @@ class YouzanMemberAssignmentTest extends BaseDbUnitTest {
             assertFalse(result.rows().toString().contains("13800000000"));
             assertNull(jdbc.queryForObject("SELECT encrypted_payload FROM member_youzan_import_batch WHERE id=?", String.class, result.batchId()));
             assertEquals(2, countSnapshots());
-            var repeat = imports.confirm(imports.preview(workbook(12, 99), null).batchId());
+            var repeat = imports.confirm(imports.preview(csv(12, 99), null).batchId());
             assertEquals(2, repeat.skippedRows());
             assertEquals(1, repeat.changedRows());
             assertEquals(List.of("重复快照，跳过", "来源快照已变化，仅报告"), repeat.rows().stream()
@@ -108,7 +104,7 @@ class YouzanMemberAssignmentTest extends BaseDbUnitTest {
             assertThrows(AccessDeniedException.class, () -> imports.getResult(result.batchId()));
             TenantContextHolder.setTenantId(2L);
             assertThrows(AccessDeniedException.class, () -> imports.confirm(result.batchId()));
-            assertEquals(2, imports.confirm(imports.preview(workbook(12, 18), null).batchId()).importedRows());
+            assertEquals(2, imports.confirm(imports.preview(csv(12, 18), null).batchId()).importedRows());
             assertEquals(4, countSnapshots());
         }
     }
@@ -117,13 +113,13 @@ class YouzanMemberAssignmentTest extends BaseDbUnitTest {
     void startupConvertsOnlyPreviouslyConfirmedBatchesAcrossTenants() throws Exception {
         try (var security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(2L);
-            long first = imports.preview(workbook(12), null).batchId();
-            long corrupt = imports.preview(workbook(45), null).batchId();
+            long first = imports.preview(csv(12), null).batchId();
+            long corrupt = imports.preview(csv(45), null).batchId();
             String encrypted = jdbc.queryForObject("SELECT encrypted_payload FROM member_youzan_import_batch WHERE id=?", String.class, corrupt);
             jdbc.update("UPDATE member_youzan_import_batch SET status=3, expires_at=NULL, encrypted_payload='damaged' WHERE id=?", corrupt);
-            long preview = imports.preview(workbook(21), null).batchId();
+            long preview = imports.preview(csv(21), null).batchId();
             TenantContextHolder.setTenantId(7L);
-            long second = imports.preview(workbook(13), null).batchId();
+            long second = imports.preview(csv(13), null).batchId();
             jdbc.update("UPDATE member_youzan_import_batch SET status=3, expires_at=NULL WHERE id IN (?,?)", first, second);
             TenantContextHolder.clear();
             var migration = new YouzanConfirmedBatchMigration(jdbc, imports);
@@ -146,7 +142,7 @@ class YouzanMemberAssignmentTest extends BaseDbUnitTest {
     void failedDirectImportKeepsEncryptedPreviewForRetry() throws Exception {
         try (var security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(2L);
-            long id = imports.preview(workbook(12, 18), null).batchId();
+            long id = imports.preview(csv(12, 18), null).batchId();
             jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD CONSTRAINT test_direct_stop CHECK (legacy_points <> 18)");
             try {
                 var failure = assertThrows(org.springframework.dao.DataAccessException.class, () -> imports.confirm(id));

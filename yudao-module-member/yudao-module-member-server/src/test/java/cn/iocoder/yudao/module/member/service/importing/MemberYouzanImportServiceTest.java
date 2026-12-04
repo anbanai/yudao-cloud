@@ -9,14 +9,15 @@ import cn.iocoder.yudao.module.member.dal.mysql.importing.MemberYouzanImportBatc
 import cn.iocoder.yudao.module.member.dal.mysql.importing.MemberYouzanPointSnapshotMapper;
 import cn.iocoder.yudao.module.member.dal.mysql.level.MemberLevelMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -46,26 +47,24 @@ class MemberYouzanImportServiceTest {
         }
     }
 
-    private MockMultipartFile workbook(boolean wrongHeader) throws Exception {
-        try (var book = new XSSFWorkbook(); var output = new ByteArrayOutputStream()) {
-            var sheet = book.createSheet(YouzanCustomerImportRules.SHEET_NAME);
-            var header = sheet.createRow(0);
-            var columns = YouzanCustomerImportRules.HEADERS;
-            for (int index = 0; index < columns.size(); index++) header.createCell(index).setCellValue(columns.get(index));
-            if (wrongHeader) header.getCell(2).setCellValue("无效表头");
-            String[] suffixes = {"01", "01", "02", "02", "03", ""};
-            String[] points = {"7", "7", "8", "8", "-1", "0"};
-            for (int index = 0; index < points.length; index++) {
-                var row = sheet.createRow(index + 1);
-                row.createCell(2).setCellValue(suffixes[index].isEmpty() ? "" : "138000000" + suffixes[index]);
-                row.createCell(7).setCellValue(index == 3 ? "2" : "1");
-                if (index < 4) row.createCell(8).setCellValue("合成等级1");
-                if (index == 4) row.createCell(8).setCellValue("未配置等级");
-                row.createCell(11).setCellValue(points[index]);
-            }
-            book.write(output);
-            return new MockMultipartFile("file", "synthetic.xlsx", "application/octet-stream", output.toByteArray());
+    private MockMultipartFile csv(boolean wrongHeader) {
+        var columns = new ArrayList<>(YouzanCustomerImportRules.HEADERS);
+        if (wrongHeader) columns.set(2, "无效表头");
+        var lines = new ArrayList<String>();
+        lines.add(String.join(",", columns));
+        String[] suffixes = {"01", "01", "02", "02", "03", ""};
+        String[] points = {"7", "7", "8", "8", "-1", "0"};
+        for (int index = 0; index < points.length; index++) {
+            var row = new ArrayList<>(Collections.nCopies(40, ""));
+            row.set(2, suffixes[index].isEmpty() ? "" : "138000000" + suffixes[index]);
+            row.set(7, index == 3 ? "2" : "1");
+            if (index < 4) row.set(8, "合成等级1");
+            if (index == 4) row.set(8, "未配置等级");
+            row.set(11, points[index]);
+            lines.add(String.join(",", row));
         }
+        return new MockMultipartFile("file", "synthetic.csv", "text/csv",
+                ("\uFEFF" + String.join("\r\n", lines) + "\r\n").getBytes(StandardCharsets.UTF_8));
     }
 
     @Test
@@ -92,9 +91,9 @@ class MemberYouzanImportServiceTest {
         TenantContextHolder.setTenantId(1L);
         try (var security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(2L);
-            assertThrows(IllegalArgumentException.class, () -> service.preview(workbook(true), 9L));
+            assertThrows(IllegalArgumentException.class, () -> service.preview(csv(true), 9L));
             verifyNoInteractions(batches, snapshots);
-            var result = service.preview(workbook(false), 9L);
+            var result = service.preview(csv(false), 9L);
             assertEquals(1, result.validCount());
             assertEquals(5, result.invalidCount());
             assertEquals(7, result.rows().get(0).legacyPoints());
@@ -124,13 +123,13 @@ class MemberYouzanImportServiceTest {
             assertNull(historical.legacyPoints());
             assertNull(historical.levelName());
             verify(snapshots).insert(any(MemberYouzanPointSnapshotDO.class));
-            service.preview(workbook(false), 9L);
+            service.preview(csv(false), 9L);
             saved.get().setExpiresAt(LocalDateTime.now().minusSeconds(1));
             assertThrows(IllegalStateException.class, () -> service.confirm(12L));
             when(levels.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
                     MemberLevelDO.builder().id(1L).name("合成等级1").build(),
                     MemberLevelDO.builder().id(2L).name("合成等级1").build()));
-            var ambiguous = service.preview(workbook(false), 9L);
+            var ambiguous = service.preview(csv(false), 9L);
             assertEquals(0, ambiguous.validCount());
             assertNull(ambiguous.rows().get(0).levelName());
             assertTrue(ambiguous.rows().get(0).outcome().contains("启用等级"));

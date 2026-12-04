@@ -90,7 +90,7 @@ public class MemberYouzanImportService {
         }
         List<Map<Integer, String>> sourceRows = YouzanMemberWorkbook.read(file);
         if (sourceRows.isEmpty() || !readHeader(sourceRows.get(0))) {
-            throw new IllegalArgumentException("客户模板工作表或表头不匹配，请使用原始模板");
+            throw new IllegalArgumentException("有赞客户 CSV 表头不匹配，请上传原始导出文件");
         }
         if (sourceRows.size() - 1 > MAX_ROWS) {
             throw new IllegalArgumentException("单次最多导入 10000 行");

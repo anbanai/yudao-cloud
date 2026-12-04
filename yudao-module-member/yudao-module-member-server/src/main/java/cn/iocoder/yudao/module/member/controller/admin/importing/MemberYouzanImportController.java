@@ -1,7 +1,6 @@
 package cn.iocoder.yudao.module.member.controller.admin.importing;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
-import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.member.service.importing.MemberYouzanImportService;
 import cn.iocoder.yudao.module.member.service.importing.YouzanCustomerImportRules;
 import io.swagger.v3.oas.annotations.Operation;
@@ -19,7 +18,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.util.Collections;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
@@ -41,11 +39,14 @@ public class MemberYouzanImportController {
     }
 
     @GetMapping("/template")
-    @Operation(summary = "下载有赞客户积分导入空模板")
+    @Operation(summary = "下载有赞客户积分导入 CSV 表头")
     @PreAuthorize("@ss.hasPermission('member:youzan-import:query')")
     public void downloadTemplate(HttpServletResponse response) throws IOException {
-        ExcelUtils.write(response, "有赞客户积分导入模板.xlsx", YouzanCustomerImportRules.SHEET_NAME,
-                YouzanCustomerImportRules.HEADERS.stream().map(java.util.List::of).toList(), Collections.emptyList());
+        response.setContentType("text/csv;charset=UTF-8");
+        response.setHeader("Content-Disposition", "attachment; filename*=UTF-8''youzan-customer-template.csv");
+        response.getOutputStream().write("\uFEFF".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        response.getOutputStream().write((String.join(",", YouzanCustomerImportRules.HEADERS) + "\r\n")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     @PostMapping("/preview")
