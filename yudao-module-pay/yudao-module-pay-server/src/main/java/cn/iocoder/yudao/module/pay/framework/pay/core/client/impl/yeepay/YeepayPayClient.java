@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.pay.framework.pay.core.client.exception.PayClient
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.AbstractPayClient;
 import cn.iocoder.yudao.module.pay.framework.pay.core.enums.PayOrderDisplayModeEnum;
 import com.yeepay.yop.sdk.http.YopContentType;
+import com.yeepay.yop.sdk.exception.YopServiceException;
 import lombok.extern.slf4j.Slf4j;
 
 import java.math.BigDecimal;
@@ -46,6 +47,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString;
@@ -158,7 +160,7 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
         params.put("userId", firstNonBlank(extra(reqDTO, "openId"), extra(reqDTO, "openid")));
         params.put("userIp", reqDTO.getUserIp());
         params.put("fundProcessType", YeepayPayClientConfig.FUND_PROCESS_TYPE_DELAY_SETTLE);
-        Map<String, Object> response = post(PRE_PAY_PATH, params);
+        Map<String, Object> response = request(PRE_PAY_PATH, params, false, reqDTO.getOutTradeNo());
         if (!isSuccess(response)) {
             return PayOrderRespDTO.closedOf(text(response, "code"), text(response, "message", "msg"),
                     reqDTO.getOutTradeNo(), sanitizePayload(response));
@@ -205,13 +207,11 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
         params.put("csUrl", callbackUrl(null, csUrl));
         params.put("subOrderDetail", subOrderDetail);
         try {
-            return post(COMBINE_ORDER_PATH, params);
+            return request(COMBINE_ORDER_PATH, params, false, orderId);
         } catch (RuntimeException unknown) {
-            Map<String, Object> query = new LinkedHashMap<>();
-            query.put("orderId", orderId);
-            query.put("parentMerchantNo", parentMerchantNo);
-            Map<String, Object> response = query(COMBINE_ORDER_QUERY_PATH, query);
+            Map<String, Object> response = queryCombineOrder(orderId, parentMerchantNo);
             if (isSuccess(response) && StrUtil.isNotBlank(text(response, "token"))) {
+                log.info("[易宝合单下单][补查成功 channelId={} orderNo={}]", getId(), orderId);
                 return response;
             }
             throw unknown;
@@ -226,7 +226,7 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("orderId", orderId);
         params.put("parentMerchantNo", parentMerchantNo);
-        return query(COMBINE_ORDER_QUERY_PATH, params);
+        return request(COMBINE_ORDER_QUERY_PATH, params, true, orderId);
     }
 
     /**
@@ -1369,14 +1369,14 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
     }
 
     private Map<String, Object> post(String path, Map<String, ?> params) {
-        return request(path, params, false);
+        return request(path, params, false, null);
     }
 
     private Map<String, Object> query(String path, Map<String, ?> params) {
-        return request(path, params, true);
+        return request(path, params, true, null);
     }
 
-    private Map<String, Object> request(String path, Map<String, ?> params, boolean retryable) {
+    private Map<String, Object> request(String path, Map<String, ?> params, boolean retryable, String orderNo) {
         Map<String, Object> request = new TreeMap<>();
         params.forEach((key, value) -> {
             if (value != null) {
@@ -1386,25 +1386,53 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
         // A timeout or malformed response cannot establish whether a state-changing request was
         // accepted. Only read-only queries may be retried automatically at this transport layer.
         int maxAttempts = retryable ? (config.getMaxRetries() == null ? 0 : config.getMaxRetries()) + 1 : 1;
+        String method = retryable ? "GET" : "POST";
         Exception lastException = null;
         for (int attempt = 0; attempt < maxAttempts; attempt++) {
+            long startNanos = System.nanoTime();
+            String stage = "rateLimit";
             try {
+                if (orderNo != null && log.isInfoEnabled()) {
+                    log.info("[易宝支付][请求 {} {} channelId={} orderNo={} attempt={}/{} params={}]",
+                            method, path, getId(), orderNo, attempt + 1, maxAttempts, toJsonString(request));
+                }
                 acquireRateLimit();
+                stage = "requestConfig";
                 YopRequestConfig requestConfig = buildRequestConfig();
-                YopRequest yopRequest = new YopRequest(path, retryable ? "GET" : "POST", requestConfig);
+                YopRequest yopRequest = new YopRequest(path, method, requestConfig);
                 if (requestConfig.getReadTimeout() <= 0 || requestConfig.getConnectTimeout() <= 0) {
                     throw new IllegalStateException("易宝 SDK 超时配置必须大于 0");
                 }
                 request.forEach((key, value) -> yopRequest.addParameter(key, value));
-                YopResponse response = getYopClient().request(yopRequest);
-                return unwrapResult(response.getResult());
-            } catch (PayClientException e) {
-                lastException = e;
-                if (attempt + 1 >= maxAttempts) {
-                    throw safeRequestException(e);
+                stage = "clientInit";
+                YopClient client = getYopClient();
+                stage = "sdkRequest";
+                YopResponse response = client.request(yopRequest);
+                stage = "responseParsing";
+                Object result = response.getResult();
+                if (orderNo != null && log.isInfoEnabled()) {
+                    log.info("[易宝支付][响应 {} {} channelId={} orderNo={} attempt={}/{} elapsedMs={} requestId={} result={}]",
+                            method, path, getId(), orderNo, attempt + 1, maxAttempts,
+                            TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos),
+                            response.getMetadata().getYopRequestId(),
+                            StrUtil.isNotBlank(response.getStringResult()) ? response.getStringResult() : result);
                 }
-                sleepBeforeRetry(attempt);
+                return unwrapResult(result);
             } catch (Exception e) {
+                if (orderNo != null) {
+                    StackTraceElement[] trace = e.getStackTrace();
+                    YopServiceException gatewayError = e instanceof YopServiceException error ? error : null;
+                    log.warn("[易宝支付][{} {} channelId={} orderNo={} attempt={}/{} elapsedMs={} stage={} "
+                                    + "errorType={} errorAt={} httpStatus={} requestId={} code={} subCode={} subMessage={} message={}]",
+                            method, path, getId(), orderNo, attempt + 1, maxAttempts,
+                            TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos), stage,
+                            e.getClass().getSimpleName(), trace.length == 0 ? null : trace[0],
+                            gatewayError == null ? null : gatewayError.getStatusCode(),
+                            gatewayError == null ? null : gatewayError.getRequestId(),
+                            gatewayError == null ? null : gatewayError.getErrorCode(),
+                            gatewayError == null ? null : gatewayError.getSubErrorCode(),
+                            gatewayError == null ? null : gatewayError.getSubMessage(), e.getMessage());
+                }
                 lastException = e;
                 if (attempt + 1 >= maxAttempts) {
                     throw safeRequestException(e);
