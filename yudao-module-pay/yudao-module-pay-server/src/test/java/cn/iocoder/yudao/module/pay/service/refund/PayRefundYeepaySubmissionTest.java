@@ -220,6 +220,49 @@ class PayRefundYeepaySubmissionTest extends BaseDbUnitTest {
     }
 
     @Test
+    void retryBlockedCombinedRefund_queriesOriginalBeforeReleasingTheSameRequest() {
+        combinedSnapshot();
+        when(fundService.executeRefundPreparation(anyLong())).thenReturn(false, true);
+        Long refundId = refundService.createRefund(request());
+        verify(client, never()).unifiedRefund(any());
+        when(fundService.isRefundReady(refundId)).thenReturn(false, true);
+        when(client.findExistingCombineRefund(any())).thenReturn(java.util.Optional.empty());
+        Map<String, Object> orderQuery = Map.of("code", "OPR00000");
+        when(client.queryCombineOrder("ORIGINAL-COMBINE-1", "ORIGINAL-PARENT")).thenReturn(orderQuery);
+        refundService.retryRefund(refundId);
+        verify(fundService).reconcileFrozenRefund(32L, refundId, orderQuery);
+        verify(client).unifiedRefund(argThat(req -> "R-STABLE-1".equals(req.getOutRefundNo())
+                && "R-STABLE-1-SUB-1".equals(req.getFundAllocation().get(0).getRefundRequestId())));
+        assertThat(refundMapper.selectById(refundId).getRequestSubmittedTime()).isNotNull();
+    }
+
+    @Test
+    void acceptedChannelNumberPreventsAConcurrentFirstSubmission() {
+        combinedSnapshot();
+        when(fundService.executeRefundPreparation(anyLong())).thenReturn(false);
+        Long refundId = refundService.createRefund(request());
+        refundMapper.updateById(new PayRefundDO().setId(refundId).setChannelRefundNo("ACCEPTED"));
+        assertThat(refundService.markRefundSubmitted(refundId)).isFalse();
+        verify(client, never()).unifiedRefund(any());
+    }
+
+    @Test
+    void retryBlockedCombinedRefund_uncertainThenExistingRefundIsOnlyQueried() {
+        combinedSnapshot();
+        when(fundService.executeRefundPreparation(anyLong())).thenReturn(false);
+        Long refundId = refundService.createRefund(request());
+        when(client.findExistingCombineRefund(any())).thenThrow(new IllegalArgumentException("unknown result"))
+                .thenReturn(java.util.Optional.of(PayRefundRespDTO.waitingOf("EXISTING", "R-STABLE-1", Map.of())));
+        refundService.retryRefund(refundId);
+        assertThat(refundMapper.selectById(refundId).getRequestSubmittedTime()).isNull();
+        refundService.retryRefund(refundId);
+        verify(client, never()).unifiedRefund(any());
+        verify(client, never()).queryCombineOrder(anyString(), anyString());
+        assertThat(refundMapper.selectById(refundId).getChannelRefundNo()).isEqualTo("EXISTING");
+        assertThat(refundMapper.selectById(refundId).getRequestSubmittedTime()).isNotNull();
+    }
+
+    @Test
     void createRefund_combinedUnknownOutcomeOnlyQueriesSameFrozenRefund() {
         combinedSnapshot();
         when(client.unifiedRefund(any())).thenThrow(new IllegalStateException("accepted then timed out"));
@@ -273,7 +316,7 @@ class PayRefundYeepaySubmissionTest extends BaseDbUnitTest {
     }
 
     private void combinedSnapshot() {
-        when(fundService.getFundOrderByPayOrderId(30L)).thenReturn(new PayFundOrderDO().setChannelId(10L)
+        when(fundService.getFundOrderByPayOrderId(30L)).thenReturn(new PayFundOrderDO().setId(32L).setChannelId(10L)
                 .setParentMerchantNo("ORIGINAL-PARENT").setPayOrderNo("ORIGINAL-COMBINE-1")
                 .setCombineSubOrderDetail("[{\"merchantNo\":\"SELLER-1\",\"orderId\":\"SUB-1\",\"orderAmount\":\"3.00\"}]"));
         when(fundService.prepareRefund(any(), any(), any(), any())).thenReturn(List.of(new PayRefundFundAllocationDTO()

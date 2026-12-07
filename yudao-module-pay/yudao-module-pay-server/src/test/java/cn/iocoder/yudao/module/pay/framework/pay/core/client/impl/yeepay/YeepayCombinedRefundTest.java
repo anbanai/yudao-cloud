@@ -127,6 +127,22 @@ class YeepayCombinedRefundTest {
                 .setFundAllocation(List.of(allocation("SELLER-1", "SUB-1", 100), allocation("SELLER-2", "SUB-2", 200)));
     }
 
+    @Test
+    void retryLookupRequiresExplicitNotFoundOrVerifiedExistingRefund() {
+        assertTrue(client(sdk(Map.of("code", "OPR15104"))).findExistingCombineRefund(request()).isEmpty());
+        var error = mock(com.yeepay.yop.sdk.exception.YopServiceException.class);
+        when(error.getErrorCode()).thenReturn("40044");
+        when(error.getSubErrorCode()).thenReturn("OPR15104");
+        var sdk = mock(YopClient.class);
+        when(sdk.request(any(YopRequest.class))).thenThrow(error);
+        assertTrue(client(sdk).findExistingCombineRefund(request()).isEmpty());
+        assertTrue(client(sdk(success())).findExistingCombineRefund(request()).isPresent());
+        assertThrows(IllegalArgumentException.class, () ->
+                client(sdk(Map.of("code", "OPR99999"))).findExistingCombineRefund(request()));
+        assertThrows(IllegalArgumentException.class, () ->
+                client(sdk(Map.of("code", "OPR00000", "status", "PROCESSING"))).findExistingCombineRefund(request()));
+    }
+
     private PayRefundFundAllocationDTO allocation(String merchantNo, String orderId, int amount) {
         return new PayRefundFundAllocationDTO().setMerchantNo(merchantNo).setOrderId(orderId)
                 .setRefundRequestId("REFUND-1-" + orderId).setAmount(amount)

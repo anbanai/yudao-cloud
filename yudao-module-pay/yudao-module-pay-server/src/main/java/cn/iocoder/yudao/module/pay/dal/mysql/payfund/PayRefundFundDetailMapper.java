@@ -43,6 +43,11 @@ public interface PayRefundFundDetailMapper extends BaseMapperX<PayRefundFundDeta
         return selectList(PayRefundFundDetailDO::getFundDetailId, fundDetailId);
     }
 
+    default List<PayRefundFundDetailDO> selectListByFundDetailIdForUpdate(Long fundDetailId) {
+        return selectList(new LambdaQueryWrapper<PayRefundFundDetailDO>()
+                .eq(PayRefundFundDetailDO::getFundDetailId, fundDetailId).last("FOR UPDATE"));
+    }
+
     /**
      * 条件更新资金归还状态，成功状态一旦落库不可被重复回调降级。
      *

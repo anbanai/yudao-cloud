@@ -236,7 +236,8 @@ class PayFundStatusAndAmountTest extends BaseMockitoUnitTest {
         PayRefundDO refund = new PayRefundDO().setId(8L).setNo("R-8").setAppId(1L)
                 .setChannelId(20L).setRefundPrice(100);
         when(fundOrderMapper.selectByPayOrderId(3L)).thenReturn(fundOrder);
-        when(fundDetailMapper.selectListByFundOrderId(4L)).thenReturn(List.of(child));
+        when(fundOrderMapper.selectByIdForUpdate(4L)).thenReturn(fundOrder);
+        when(fundDetailMapper.selectListByFundOrderIdForUpdate(4L)).thenReturn(List.of(child));
         when(noRedisDAO.generate("RF")).thenReturn("RF-8");
         PayChannelDO channel = new PayChannelDO().setCode(PayChannelEnum.YEEPAY_WX_LITE.getCode());
 

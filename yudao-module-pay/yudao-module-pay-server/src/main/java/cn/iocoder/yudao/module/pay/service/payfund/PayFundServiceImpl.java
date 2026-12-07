@@ -563,7 +563,21 @@ public class PayFundServiceImpl implements PayFundService {
         if (fundOrder == null) return;
         Map<String, Object> payload = notify != null && notify.getRawData() instanceof Map<?, ?>
                 ? JsonUtils.parseMap(toJsonString(notify.getRawData())) : Map.of();
+        if (isCombinedOrder(fundOrder) && payload.containsKey("subOrderInfoList")) {
+            for (Map<String, Object> child : validatedChildren(fundOrder, payload)) {
+                recordChildControl(fundOrder, child);
+            }
+        }
         String status = fundControlStatus(fundOrder.getFundControlStatus(), payload);
+        if (fundOrder.getSuccessTime() != null) {
+            LocalDateTime unfrozenTime = fundUnfrozenTime(status, payload);
+            if (!Objects.equals(status, fundOrder.getFundControlStatus())
+                    || unfrozenTime != null && fundOrder.getFundUnfrozenTime() == null) {
+                fundOrderMapper.updateById(new PayFundOrderDO().setId(fundOrder.getId())
+                        .setFundControlStatus(status).setFundUnfrozenTime(unfrozenTime));
+            }
+            return;
+        }
         PayFundOrderDO update = new PayFundOrderDO().setId(fundOrder.getId())
                 .setFundControlStatus(status).setFundUnfrozenTime(fundUnfrozenTime(status, payload))
                 // 已清算或分账成功的状态不可因乱序支付通知被回退。
@@ -577,6 +591,37 @@ public class PayFundServiceImpl implements PayFundService {
                         ? LocalDateTime.now() : notify.getSuccessTime())
                 .setChannelNotifyData(notify == null ? null : toJsonString(notify));
         fundOrderMapper.updateById(update);
+    }
+
+    private static List<Map<String, Object>> validatedChildren(PayFundOrderDO order, Map<String, Object> response) {
+        return YeepayCombinedOrderValidator.validate(response, order.getPayOrderNo(), order.getParentMerchantNo(),
+                order.getAmount(), order.getCombineSubOrderDetail());
+    }
+
+    /** 调用方已锁定资金主单。支付报文只补充管控状态，清算金额仍取自清算通知或子单查询。 */
+    private PayFundDetailDO recordChildControl(PayFundOrderDO order, Map<String, Object> reported) {
+        PayFundDetailDO child = fundDetailMapper.selectByNoForUpdate(text(reported, "orderId"));
+        if (child == null || !Objects.equals(order.getId(), child.getFundOrderId())
+                || !Objects.equals(child.getMerchantNo(), text(reported, "merchantNo"))
+                || !Objects.equals(child.getAmount(), requiredAmount(reported, "orderAmount", "合单支付缺少子单金额"))) {
+            throw new IllegalArgumentException("合单支付子单与资金明细不一致");
+        }
+        String control = fundControlStatus(child.getFundControlStatus(), reported);
+        LocalDateTime unfrozenTime = fundUnfrozenTime(control, reported);
+        boolean changed = !Objects.equals(control, child.getFundControlStatus());
+        if (changed || unfrozenTime != null && child.getFundUnfrozenTime() == null) {
+            PayFundDetailDO update = new PayFundDetailDO().setId(child.getId())
+                    .setFundControlStatus(control).setFundUnfrozenTime(unfrozenTime);
+            if (changed && PayFundOrderStatusEnum.isSuccess(child.getClearingStatus()) && !isFullyRefunded(child)
+                    && divideRequestMapper.selectByFundDetailId(child.getId()) == null) {
+                update.setClearingStatus(PayFundOrderStatusEnum.PROCESSING.getStatus())
+                        .setClearingRetryCount(0).setClearingNextRetryTime(LocalDateTime.now());
+            }
+            fundDetailMapper.updateById(update);
+            if (update.getClearingStatus() != null) updateFundOrderClearingAggregate(order.getId());
+            child.setFundControlStatus(control);
+        }
+        return child;
     }
 
     @Override
@@ -648,7 +693,7 @@ public class PayFundServiceImpl implements PayFundService {
                     result.put("status", StrUtil.blankToDefault(text(clearing, "clearStatus", "clearingStatus"), "PROCESSING"));
                     result.remove("clearStatus");
                     result.remove("clearingStatus");
-                    self.handleClearing(result);
+                    self.handleClearing(result, Objects.requireNonNullElse(child.getRefundedAmount(), 0));
                 }
                 processChildDivide(order, child, client);
             } catch (Exception e) {
@@ -829,11 +874,15 @@ public class PayFundServiceImpl implements PayFundService {
         request.setResponseData(toJsonString(sanitizeEventPayload(response)));
         divideRequestMapper.updateById(request);
         List<PayFundDetailDO> children = fundDetailMapper.selectListByFundOrderId(order.getId());
-        boolean allSucceeded = !children.isEmpty() && children.stream()
-                .allMatch(row -> PayFundDetailStatusEnum.isSuccess(row.getStatus()) || isFullyRefunded(row));
+        boolean allSucceeded = allChildDividesComplete(children);
         fundOrderMapper.updateById(new PayFundOrderDO().setId(order.getId())
                 .setStatus(allSucceeded ? PayFundOrderStatusEnum.SUCCESS.getStatus() : PayFundOrderStatusEnum.PROCESSING.getStatus())
                 .setDivideStatus(allSucceeded ? PayFundOrderStatusEnum.SUCCESS.getStatus() : PayFundOrderStatusEnum.PROCESSING.getStatus()));
+    }
+
+    private static boolean allChildDividesComplete(List<PayFundDetailDO> children) {
+        return !children.isEmpty() && children.stream()
+                .allMatch(row -> PayFundDetailStatusEnum.isSuccess(row.getStatus()) || isFullyRefunded(row));
     }
 
     /** 在短事务中预留查询租约与一次重试；并发扫描不能重复消耗重试次数。 */
@@ -1202,13 +1251,18 @@ public class PayFundServiceImpl implements PayFundService {
         if (fundOrder == null) {
             throw new IllegalStateException("易宝支付单缺少资金快照");
         }
-        fundOrderMapper.lockById(fundOrder.getId());
         boolean combined = isCombinedOrder(fundOrder);
+        if (combined) {
+            fundOrder = fundOrderMapper.selectByIdForUpdate(fundOrder.getId());
+        } else {
+            fundOrderMapper.lockById(fundOrder.getId());
+        }
         PayDivideRequestDO activeDivide = combined ? null : divideRequestMapper.selectByFundOrderId(fundOrder.getId());
         if (activeDivide != null && !PayDivideRequestStatusEnum.isSuccess(activeDivide.getStatus())) {
             throw new IllegalStateException("分账请求尚未确认完成，暂不可退款，请查询或人工核实后重试");
         }
-        List<PayFundDetailDO> details = fundDetailMapper.selectListByFundOrderId(fundOrder.getId());
+        List<PayFundDetailDO> details = combined ? fundDetailMapper.selectListByFundOrderIdForUpdate(fundOrder.getId())
+                : fundDetailMapper.selectListByFundOrderId(fundOrder.getId());
         List<PayRefundFundAllocationDTO> input = allocations == null ? Collections.emptyList() : allocations;
         if (input.isEmpty()) {
             throw new IllegalArgumentException("易宝退款必须提供商家资金分配");
@@ -1230,12 +1284,15 @@ public class PayFundServiceImpl implements PayFundService {
             if (!allocatedFundDetails.add(detail.getId())) {
                 throw new IllegalArgumentException("同一资金明细不能重复分配");
             }
-            PayRefundFundDetailDO existing = refundFundDetailMapper.selectByRefundIdAndFundDetailId(
-                    refund.getId(), detail.getId());
+            List<PayRefundFundDetailDO> reservations = combined
+                    ? refundFundDetailMapper.selectListByFundDetailIdForUpdate(detail.getId())
+                    : refundFundDetailMapper.selectListByFundDetailId(detail.getId());
+            PayRefundFundDetailDO existing = reservations.stream()
+                    .filter(row -> Objects.equals(row.getRefundId(), refund.getId())).findFirst().orElse(null);
             if (existing != null && !Objects.equals(existing.getAmount(), allocation.getAmount())) {
                 throw new IllegalArgumentException("重复退款单的资金分配金额不一致");
             }
-            long refunded = refundFundDetailMapper.selectListByFundDetailId(detail.getId()).stream()
+            long refunded = reservations.stream()
                     .filter(item -> existing == null || !Objects.equals(item.getId(), existing.getId()))
                     .filter(item -> (!PayRefundFundDetailStatusEnum.isFailed(item.getStatus())
                             && !PayRefundFundDetailStatusEnum.isClosed(item.getStatus()))
@@ -1482,7 +1539,7 @@ public class PayFundServiceImpl implements PayFundService {
                     return false;
                 }
                 if (divide == null && Boolean.TRUE.equals(item.getDuringFundControl())) {
-                    return true;
+                    return !"UNKNOWN".equals(childFundControl(order, child));
                 }
                 return PayFundOrderStatusEnum.isSuccess(child.getClearingStatus())
                         && divide != null && PayDivideRequestStatusEnum.isSuccess(divide.getStatus());
@@ -1491,6 +1548,36 @@ public class PayFundServiceImpl implements PayFundService {
         return details.stream()
                 .allMatch(item -> item.getDivideBackStatus() == null
                         || PayRefundFundDetailStatusEnum.isSuccess(item.getDivideBackStatus()));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void reconcileFrozenRefund(Long fundOrderId, Long refundId, Map<String, Object> orderQuery) {
+        PayRefundDO refund = refundMapper.selectByIdForUpdate(refundId);
+        if (refund == null || !PayRefundStatusEnum.WAITING.getStatus().equals(refund.getStatus())
+                || refund.getRequestSubmittedTime() != null || StrUtil.isNotBlank(refund.getChannelRefundNo())) return;
+        PayFundOrderDO order = fundOrderMapper.selectByIdForUpdate(fundOrderId);
+        if (!isCombinedOrder(order) || !Objects.equals(refund.getOrderId(), order.getPayOrderId())
+                || !Objects.equals(refund.getChannelId(), order.getChannelId())
+                || !"OPR00000".equals(text(orderQuery, "code"))) {
+            throw new IllegalArgumentException("退款回查与原合单不匹配");
+        }
+        for (Map<String, Object> reported : validatedChildren(order, orderQuery)) {
+            if (!"SUCCESS".equals(text(reported, "status"))) {
+                throw new IllegalArgumentException("退款回查未确认原合单子单支付成功");
+            }
+            PayFundDetailDO child = recordChildControl(order, reported);
+            if (!YeepayPayClientConfig.FUND_PROCESS_TYPE_DELAY_SETTLE.equals(text(reported, "fundProcessType"))
+                    || !"FROZEN".equals(text(reported, "fundControlCsStatus"))
+                    || !"FROZEN".equals(child.getFundControlStatus()) || isFullyRefunded(child)
+                    || divideRequestMapper.selectByFundDetailId(child.getId()) != null) continue;
+            PayRefundFundDetailDO row = refundFundDetailMapper.selectByRefundIdAndFundDetailId(refundId, child.getId());
+            if (row != null && isPendingRefund(row) && Objects.equals(row.getFundOrderId(), order.getId())
+                    && Objects.equals(row.getFundDetailNo(), child.getNo()) && Objects.equals(row.getRefundNo(), refund.getNo())
+                    && !Boolean.TRUE.equals(row.getDuringFundControl())) {
+                refundFundDetailMapper.updateById(new PayRefundFundDetailDO().setId(row.getId()).setDuringFundControl(true));
+            }
+        }
     }
 
     private PayFundDetailDO findFundDetail(List<PayFundDetailDO> details, PayRefundFundAllocationDTO allocation) {
@@ -1860,6 +1947,8 @@ public class PayFundServiceImpl implements PayFundService {
                             PayFundDetailDO child = fundDetailMapper.selectByNoForUpdate(detail.getFundDetailNo());
                             if (child != null && isFullyRefunded(child)) {
                                 fundDetailMapper.updateById(new PayFundDetailDO().setId(child.getId())
+                                        .setStatus(PayFundDetailStatusEnum.isSuccess(child.getStatus()) ? null
+                                                : PayFundDetailStatusEnum.CLOSED.getStatus())
                                         .setClearingStatus(PayFundOrderStatusEnum.CLOSED.getStatus()));
                             } else if (child != null && PayFundOrderStatusEnum.isSuccess(child.getClearingStatus())) {
                                 fundDetailMapper.updateById(new PayFundDetailDO().setId(child.getId())
@@ -1882,6 +1971,14 @@ public class PayFundServiceImpl implements PayFundService {
                         .setStatus(PayFundOrderStatusEnum.CLOSED.getStatus())
                         .setClearingStatus(PayFundOrderStatusEnum.CLOSED.getStatus())
                         .setDivideStatus(PayFundOrderStatusEnum.CLOSED.getStatus()));
+            } else if (isCombinedOrder(fundOrder)) {
+                List<PayFundDetailDO> children = fundDetailMapper.selectListByFundOrderIdForUpdate(fundOrderId);
+                updateFundOrderClearingAggregate(fundOrderId, children);
+                if (allChildDividesComplete(children)) {
+                    fundOrderMapper.updateById(new PayFundOrderDO().setId(fundOrderId)
+                            .setStatus(PayFundOrderStatusEnum.SUCCESS.getStatus())
+                            .setDivideStatus(PayFundOrderStatusEnum.SUCCESS.getStatus()));
+                }
             }
         }
     }
@@ -1935,6 +2032,11 @@ public class PayFundServiceImpl implements PayFundService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void handleClearing(Map<String, Object> payload) {
+        handleClearing(payload, null);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void handleClearing(Map<String, Object> payload, Integer refundedAtQuery) {
         String orderId = text(payload, "orderId");
         String merchantNo = text(payload, "merchantNo");
         if (StrUtil.isBlank(orderId) || StrUtil.isBlank(merchantNo)) return;
@@ -1957,10 +2059,16 @@ public class PayFundServiceImpl implements PayFundService {
         String currentControl = childFundControl(fundOrder, detail);
         if (isStaleFreeze(currentControl, payload)) return;
         String control = fundControlStatus(currentControl, payload);
-        boolean waitingForUnfreeze = waitsForUnfreeze(control);
-        Integer status = waitingForUnfreeze ? PayFundOrderStatusEnum.PROCESSING.getStatus() : parseClearingStatus(payload);
-        if (PayFundOrderStatusEnum.isSuccess(detail.getClearingStatus())
-                && !waitingForUnfreeze && !waitsForChildUnfreeze(fundOrder, detail)) return;
+        int refunded = Objects.requireNonNullElse(detail.getRefundedAmount(), 0);
+        if (refundedAtQuery != null && refundedAtQuery != refunded) return;
+        // 部分退款前生成的清算通知可能迟到。以退款后发起的原子单查询重新确定可分账金额。
+        boolean needsBalanceQuery = control != null && refunded > 0 && refundedAtQuery == null;
+        boolean waitingForUnfreeze = waitsForUnfreeze(control)
+                || control != null && !"UN_FROZEN".equals(reportedControl(payload));
+        Integer status = waitingForUnfreeze || needsBalanceQuery
+                ? PayFundOrderStatusEnum.PROCESSING.getStatus() : parseClearingStatus(payload);
+        if (PayFundOrderStatusEnum.isSuccess(detail.getClearingStatus()) && !waitsForUnfreeze(currentControl)
+                && (!waitingForUnfreeze || "UN_FROZEN".equals(currentControl))) return;
         PayFundDetailDO update = new PayFundDetailDO().setId(detail.getId())
                 .setFundControlStatus(control).setFundUnfrozenTime(fundUnfrozenTime(control, payload))
                 .setClearingStatus(status == null ? PayFundOrderStatusEnum.PROCESSING.getStatus() : status)
@@ -1969,12 +2077,17 @@ public class PayFundServiceImpl implements PayFundService {
                 .setChannelErrorMsg(StrUtil.sub(text(payload, "message", "msg"), 0, 256));
         if (waitingForUnfreeze) {
             update.setClearingRetryCount(0).setClearingNextRetryTime(LocalDateTime.now().plusMinutes(15));
+        } else if (needsBalanceQuery) {
+            update.setClearingRetryCount(0).setClearingNextRetryTime(LocalDateTime.now());
         }
         if (PayFundOrderStatusEnum.isSuccess(status)) {
             update.setFeePrice(requiredAmount(payload, "merchantFee", "清算成功通知缺少 merchantFee"))
                     .setSettleAmount(requiredAmount(payload, "ypSettleAmount", "清算成功通知缺少 ypSettleAmount"))
                     .setUnSplitAmount(requiredAmount(payload, "unSplitAmount", "清算成功通知缺少 unSplitAmount"))
                     .setClearingSuccessTime(channelCompletionTime(payload, "csSuccessDate"));
+            if (control != null && refunded > 0 && update.getUnSplitAmount() > amount - refunded) {
+                throw new IllegalArgumentException("易宝可分账金额超过原子单退款后的余额");
+            }
         }
         fundDetailMapper.updateById(update);
         updateFundOrderClearingAggregate(detail.getFundOrderId());
@@ -2032,7 +2145,10 @@ public class PayFundServiceImpl implements PayFundService {
 
 
     private void updateFundOrderClearingAggregate(Long fundOrderId) {
-        List<PayFundDetailDO> details = fundDetailMapper.selectListByFundOrderIdForUpdate(fundOrderId);
+        updateFundOrderClearingAggregate(fundOrderId, fundDetailMapper.selectListByFundOrderIdForUpdate(fundOrderId));
+    }
+
+    private void updateFundOrderClearingAggregate(Long fundOrderId, List<PayFundDetailDO> details) {
         boolean allSucceeded = !details.isEmpty() && details.stream()
                 .allMatch(detail -> PayFundOrderStatusEnum.isSuccess(detail.getClearingStatus()) || isFullyRefunded(detail));
         boolean anyFailed = details.stream().anyMatch(detail -> PayFundOrderStatusEnum.isFailed(detail.getClearingStatus()));
@@ -2488,28 +2604,35 @@ public class PayFundServiceImpl implements PayFundService {
     }
 
     private static boolean isStaleFreeze(String current, Map<String, Object> payload) {
-        String reported = text(payload, "fundControlCsStatus");
+        String reported = reportedControl(payload);
         return "UN_FROZEN".equals(current) && ("FROZEN".equals(reported) || "INIT".equals(reported));
     }
 
     private static String fundControlStatus(String current, Map<String, Object> payload) {
-        String reported = text(payload, "fundControlCsStatus");
+        String reported = reportedControl(payload);
         if ("UN_FROZEN".equals(current) || reported == null) return current;
         return switch (reported) {
             case "UN_FROZEN", "FROZEN" -> reported;
             case "INIT" -> "FROZEN".equals(current) ? current : reported;
-            default -> current == null ? "UNKNOWN" : current;
+            default -> "UNKNOWN";
         };
     }
 
     private static LocalDateTime fundUnfrozenTime(String status, Map<String, Object> payload) {
-        if (!"UN_FROZEN".equals(status) || !"UN_FROZEN".equals(text(payload, "fundControlCsStatus"))) return null;
+        if (!"UN_FROZEN".equals(status) || !"UN_FROZEN".equals(reportedControl(payload))) return null;
         if (text(payload, "csUnFrozenCompleteDate") == null) return null;
         try {
             return channelCompletionTime(payload, "csUnFrozenCompleteDate");
         } catch (IllegalArgumentException invalidTime) {
             return null;
         }
+    }
+
+    private static String reportedControl(Map<String, Object> payload) {
+        String status = text(payload, "fundControlCsStatus");
+        String other = text(payload, "fundControlStatus");
+        boolean otherReportsControl = "INIT".equals(other) || "FROZEN".equals(other) || "UN_FROZEN".equals(other);
+        return otherReportsControl && !other.equals(status) ? "UNKNOWN" : status;
     }
 
     private static Integer parseClearingStatus(Map<String, Object> payload) {

@@ -47,6 +47,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
@@ -71,6 +72,7 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
     private static final String REFUND_QUERY_PATH = "/rest/v1.0/trade/refund/query";
     private static final String COMBINE_REFUND_PATH = "/rest/v1.0/trade/refund/combine";
     private static final String COMBINE_REFUND_QUERY_PATH = "/rest/v1.0/trade/refund/combine-query";
+    private static final String COMBINE_REFUND_NOT_FOUND = "OPR15104";
     private static final String MERCHANT_REGISTER_PATH = "/rest/v2.0/mer/register/contribute/merchant";
     private static final String MICRO_MERCHANT_REGISTER_PATH = "/rest/v2.0/mer/register/contribute/micro";
     private static final String MERCHANT_QUERY_PATH = "/rest/v2.0/mer/register/query";
@@ -586,6 +588,26 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
                 "refundRequestId", refundRequestId, "parentMerchantNo", parentMerchantNo));
         validateCombinedRefundResponse(response, orderId, refundRequestId, parentMerchantNo, refundPrice, allocations);
         return parseCombinedRefundResponse(response, refundRequestId);
+    }
+
+    /** 只有渠道明确返回原退款不存在，才允许人工重试继续准备首次提交。 */
+    public Optional<PayRefundRespDTO> findExistingCombineRefund(PayRefundUnifiedReqDTO request) {
+        PayRefundRespDTO result = getCombineRefund(request.getOutTradeNo(), request.getOutRefundNo(),
+                request.getParentMerchantNo(), request.getRefundPrice(), request.getFundAllocation());
+        Map<String, Object> data = JsonUtils.parseMap(toJsonString(result.getRawData()));
+        String code = text(data, "code");
+        if ((COMBINE_REFUND_NOT_FOUND.equals(code) || "40044".equals(code)
+                && COMBINE_REFUND_NOT_FOUND.equals(text(data, "subCode", "sub_code")))
+                && text(data, "status", "parentUniqueRefundNo") == null) {
+            return Optional.empty();
+        }
+        if (!"OPR00000".equals(code) || parseRefundStatus(text(data, "status")) == null) {
+            throw new IllegalArgumentException("易宝原合单退款查询结果未确认");
+        }
+        validateRefundQueryReference(data, "refundRequestId", request.getOutRefundNo(), true);
+        validateRefundQueryReference(data, "orderId", request.getOutTradeNo(), true);
+        validateRefundQueryReference(data, "parentMerchantNo", request.getParentMerchantNo(), true);
+        return Optional.of(result);
     }
 
     /** 查询原订单退款时使用创建支付单时保存的商编。 */
@@ -1429,6 +1451,10 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
                 }
                 return unwrapResult(result);
             } catch (Exception e) {
+                if (COMBINE_REFUND_QUERY_PATH.equals(path) && e instanceof YopServiceException error
+                        && "40044".equals(error.getErrorCode()) && COMBINE_REFUND_NOT_FOUND.equals(error.getSubErrorCode())) {
+                    return Map.of("code", "40044", "subCode", COMBINE_REFUND_NOT_FOUND);
+                }
                 if (orderNo != null) {
                     StackTraceElement[] trace = e.getStackTrace();
                     YopServiceException gatewayError = e instanceof YopServiceException error ? error : null;

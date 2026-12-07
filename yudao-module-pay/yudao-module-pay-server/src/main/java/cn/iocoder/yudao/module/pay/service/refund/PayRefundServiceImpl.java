@@ -175,7 +175,7 @@ public class PayRefundServiceImpl implements PayRefundService {
             return;
         }
         if (PayChannelEnum.YEEPAY_WX_LITE.getCode().equals(refund.getChannelCode())) {
-            syncRefund(refund);
+            syncRefund(refund, false);
             return;
         }
         try {
@@ -400,7 +400,7 @@ public class PayRefundServiceImpl implements PayRefundService {
         // 2. 遍历执行
         int count = 0;
         for (PayRefundDO refund : refunds) {
-            count += syncRefund(refund) ? 1 : 0;
+            count += syncRefund(refund, false) ? 1 : 0;
         }
         return count;
     }
@@ -411,7 +411,7 @@ public class PayRefundServiceImpl implements PayRefundService {
      * @param refund 退款订单
      * @return 是否同步到
      */
-    private boolean syncRefund(PayRefundDO refund) {
+    private boolean syncRefund(PayRefundDO refund, boolean manualRetry) {
         try {
             PayChannelDO channel = channelService.validExistingPayChannel(refund.getChannelId());
             PayClient<?> payClient = channelService.getPayClient(refund.getChannelId());
@@ -423,7 +423,21 @@ public class PayRefundServiceImpl implements PayRefundService {
             if (PayChannelEnum.YEEPAY_WX_LITE.getCode().equals(refund.getChannelCode())
                     && refund.getRequestSubmittedTime() == null && StrUtil.isBlank(refund.getChannelRefundNo())) {
                 // 归还资金也必须使用原支付快照，缺少快照时不能先向当前渠道商编发起资金操作。
-                requireRefundFundOrder(refund);
+                PayFundOrderDO original = requireRefundFundOrder(refund);
+                if (manualRetry && StrUtil.isNotBlank(original.getCombineSubOrderDetail())) {
+                    YeepayPayClient yeepay = (YeepayPayClient) payClient;
+                    var existing = yeepay.findExistingCombineRefund(buildRefundRequest(refund, channel));
+                    if (existing.isPresent()) {
+                        PayRefundRespDTO result = existing.get();
+                        if (!getSelf().markRefundSubmitted(refund.getId())) return false;
+                        getSelf().notifyRefund(channel, result);
+                        return !PayRefundStatusEnum.WAITING.getStatus().equals(result.getStatus());
+                    }
+                    if (!payFundService.isRefundReady(refund.getId())) {
+                        Map<String, Object> query = yeepay.queryCombineOrder(original.getPayOrderNo(), original.getParentMerchantNo());
+                        payFundService.reconcileFrozenRefund(original.getId(), refund.getId(), query);
+                    }
+                }
                 if (payFundService != null && (!payFundService.executeRefundPreparation(refund.getId())
                         || !payFundService.isRefundReady(refund.getId()))) {
                     return false;
@@ -472,7 +486,7 @@ public class PayRefundServiceImpl implements PayRefundService {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public boolean retryRefund(Long refundId) {
         PayRefundDO refund = refundMapper.selectById(refundId);
-        return refund != null && syncRefund(refund);
+        return refund != null && syncRefund(refund, true);
     }
 
     /**

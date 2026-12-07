@@ -95,6 +95,22 @@ class PayOrderYeepaySubmissionTest extends BaseDbUnitTest {
     }
 
     @Test
+    void repeatedCombinedSuccessSupplementsFundsWithoutNotifyingTheBusinessAgain() {
+        PayOrderDO order = waitingOrder();
+        PayOrderExtensionDO extension = randomPojo(PayOrderExtensionDO.class, item -> item.setOrderId(order.getId())
+                .setNo("P-STABLE-1").setChannelCode(PayChannelEnum.YEEPAY_WX_LITE.getCode()).setChannelId(10L)
+                .setStatus(PayOrderStatusEnum.SUCCESS.getStatus()));
+        extensionMapper.insert(extension);
+        orderMapper.updateById(new PayOrderDO().setId(order.getId()).setExtensionId(extension.getId())
+                .setStatus(PayOrderStatusEnum.SUCCESS.getStatus()).setChannelCode(extension.getChannelCode()));
+        var result = queryCombined(combinedResponse());
+        orderService.notifyOrder(new PayChannelDO().setId(10L).setCode(extension.getChannelCode()), result);
+
+        verify(fundService).onPaymentSuccess(argThat(paid -> paid.getId().equals(order.getId())), same(result));
+        verifyNoInteractions(notifyService);
+    }
+
+    @Test
     void queryCombinedPayment_rejectsMixedChildStatuses() {
         Map<String, Object> response = combinedResponse();
         response.put("subOrderInfoList", List.of(queryChild("SUB-1", "SELLER-1", "1.00", "SUCCESS"),
