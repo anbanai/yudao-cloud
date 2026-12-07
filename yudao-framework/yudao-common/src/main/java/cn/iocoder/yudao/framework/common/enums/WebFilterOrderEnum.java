@@ -17,7 +17,9 @@ public interface WebFilterOrderEnum {
 
     int REQUEST_BODY_CACHE_FILTER = Integer.MIN_VALUE + 500;
 
-    int API_ENCRYPT_FILTER = REQUEST_BODY_CACHE_FILTER + 1;
+    int HTTP_LOG_FILTER = REQUEST_BODY_CACHE_FILTER + 1;
+
+    int API_ENCRYPT_FILTER = HTTP_LOG_FILTER + 1;
 
     // OrderedRequestContextFilter 默认为 -105，用于国际化上下文等等
 

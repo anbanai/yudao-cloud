@@ -312,6 +312,44 @@ yudao:
   web:
     admin-ui:
       url: http://dashboard.yudao.iocoder.cn # Admin 管理后台 UI 的地址
+  http-log:
+    enabled: false # 开启后，每个普通 API 请求打印一条 HTTP 诊断日志
+    exclude-paths: # 文件下载、SSE 等需绕过 HTTP 日志 Filter 的接口
+      - /admin-api/system/tenant/export-excel
+      - /admin-api/system/login-log/export-excel
+      - /admin-api/system/operate-log/export-excel
+      - /admin-api/system/sms-template/export-excel
+      - /admin-api/system/sms-log/export-excel
+      - /admin-api/system/user/export-excel
+      - /admin-api/system/user/get-import-template
+      - /admin-api/system/post/export-excel
+      - /admin-api/system/role/export-excel
+      - /admin-api/system/dict-data/export-excel
+      - /admin-api/system/dict-type/export-excel
+      - /admin-api/infra/api-access-log/export-excel
+      - /admin-api/infra/api-error-log/export-excel
+      - /admin-api/infra/file/{configId}/get/**
+      - /admin-api/infra/config/export-excel
+      - /admin-api/infra/codegen/download
+      - /admin-api/infra/demo02-category/export-excel
+      - /admin-api/infra/demo01-contact/export-excel
+      - /admin-api/infra/demo03-student-inner/export-excel
+      - /admin-api/infra/demo03-student-normal/export-excel
+      - /admin-api/infra/demo03-student-erp/export-excel
+      - /admin-api/member/youzan-import/template
+      - /admin-api/pay/order/export-excel
+      - /admin-api/pay/transfer/export-excel
+      - /admin-api/pay/refund/export-excel
+      - /admin-api/trade/order/export-excel
+      - /admin-api/trade/delivery/express/export-excel
+      - /admin-api/trade/report/{reportType}/history/{id}/export-excel
+      - /admin-api/trade/report/{reportType}/export-excel
+      - /admin-api/trade/report/{reportType}/export-detail-excel
+      - /admin-api/statistics/trade/export-excel
+      - /admin-api/statistics/product/export-excel
+      - /admin-api/product/group/spu-filter-export
+      - /admin-api/product/spu/export-excel
+      - /admin-api/product/youzan-import/template
   xss:
     enable: false
     exclude-urls: # 如下两个 url，仅仅是为了演示，去掉配置也没关系

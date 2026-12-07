@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.common.biz.infra.logger.ApiErrorLogCommonApi;
 import cn.iocoder.yudao.framework.common.enums.WebFilterOrderEnum;
 import cn.iocoder.yudao.framework.web.core.filter.CacheRequestBodyFilter;
 import cn.iocoder.yudao.framework.web.core.filter.DemoFilter;
+import cn.iocoder.yudao.framework.web.core.filter.HttpLogFilter;
 import cn.iocoder.yudao.framework.web.core.handler.GlobalExceptionHandler;
 import cn.iocoder.yudao.framework.web.core.handler.GlobalResponseBodyHandler;
 import cn.iocoder.yudao.framework.web.core.util.WebFrameworkUtils;
@@ -37,7 +38,7 @@ import java.util.function.Predicate;
 @AutoConfiguration(beforeName = {
         "org.dromara.trans.config.TransServiceConfig" // cloud 独有：避免一键改包后，RestTemplate 初始化的冲突。可见 https://t.zsxq.com/T4yj7 帖子
 })
-@EnableConfigurationProperties(WebProperties.class)
+@EnableConfigurationProperties({WebProperties.class, HttpLogProperties.class})
 public class YudaoWebAutoConfiguration {
 
     /**
@@ -129,6 +130,12 @@ public class YudaoWebAutoConfiguration {
     @Bean
     public FilterRegistrationBean<CacheRequestBodyFilter> requestBodyCacheFilter() {
         return createFilterBean(new CacheRequestBodyFilter(), WebFilterOrderEnum.REQUEST_BODY_CACHE_FILTER);
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = "yudao.http-log", name = "enabled", havingValue = "true")
+    public FilterRegistrationBean<HttpLogFilter> httpLogFilter(WebProperties webProperties, HttpLogProperties properties) {
+        return createFilterBean(new HttpLogFilter(webProperties, properties), WebFilterOrderEnum.HTTP_LOG_FILTER);
     }
 
     /**
