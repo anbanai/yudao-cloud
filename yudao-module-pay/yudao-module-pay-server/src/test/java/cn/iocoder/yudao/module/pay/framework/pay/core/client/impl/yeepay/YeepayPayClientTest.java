@@ -141,8 +141,9 @@ class YeepayPayClientTest {
             assertTrue(decodedBody.contains("orderAmount=12.34"));
             assertEquals("https://platform.test/pay/notify?channelId=7", formValue(decodedBody, "notifyUrl"));
             assertEquals("https://platform.test/pay/clearing?channelId=7", formValue(decodedBody, "csUrl"));
-            assertTrue(formValue(decodedBody, "subOrderDetail").contains("SELLER-1"));
-            assertTrue(formValue(decodedBody, "subOrderDetail").contains("DELAY_SETTLE"));
+            String sentSubOrderDetail = formValue(decodedBody, "subOrderDetail");
+            assertTrue(sentSubOrderDetail.contains("SELLER-1"));
+            assertTrue(sentSubOrderDetail.contains("\"fundProcessType\":\"DELAY_SETTLE\""));
         }
     }
 
@@ -168,13 +169,15 @@ class YeepayPayClientTest {
             Map<String, Object> response = client.createCombineOrder("P-1", "PARENT-1", 1234,
                     null, null, "[{\"merchantNo\":\"SELLER-1\",\"orderId\":\"SUB-1\","
                             + "\"orderAmount\":\"12.34\",\"goodsName\":\"茶叶等商品\","
-                            + "\"memo\":\"[\\\"茶叶\\\",\\\"花茶\\\"]\","
-                            + "\"fundProcessType\":\"DELAY_SETTLE\"}]");
+                            + "\"memo\":\"[\\\"茶叶\\\",\\\"花茶\\\"]\"}]");
 
             assertEquals("TOKEN-1", response.get("token"));
             RecordedRequest createRequest = server.takeRequest();
             RecordedRequest queryRequest = server.takeRequest();
             assertEquals("POST", createRequest.getMethod());
+            String decodedBody = URLDecoder.decode(URLDecoder.decode(
+                    createRequest.getBody().readUtf8(), StandardCharsets.UTF_8), StandardCharsets.UTF_8);
+            assertTrue(formValue(decodedBody, "subOrderDetail").contains("\"fundProcessType\":\"DELAY_SETTLE\""));
             assertEquals("GET", queryRequest.getMethod());
             assertEquals("/rest/v1.0/trade/order/combine-query", queryRequest.getRequestUrl().encodedPath());
             assertEquals("P-1", queryRequest.getRequestUrl().queryParameter("orderId"));
@@ -268,8 +271,8 @@ class YeepayPayClientTest {
             assertTrue(decodedBody.contains("payWay=MINI_PROGRAM"));
             assertTrue(decodedBody.contains("appId=wx-platform"));
             assertTrue(decodedBody.contains("userId=openid-1"));
-            assertTrue(decodedBody.contains("scene=ONLINE"));
-            assertTrue(decodedBody.contains("fundProcessType=DELAY_SETTLE"));
+            assertTrue(decodedBody.contains("scene=OFFLINE"));
+            assertEquals("DELAY_SETTLE", formValue(decodedBody, "fundProcessType"));
             assertFalse(decodedBody.contains("divideDetail="));
             assertFalse(decodedBody.contains("notifyUrl="));
             assertFalse(decodedBody.contains("csUrl="));
@@ -364,10 +367,10 @@ class YeepayPayClientTest {
             assertTrue(fullyDecodedBody.contains("userIp=192.0.2.10"));
             assertTrue(fullyDecodedBody.contains("channel=WECHAT"));
             assertTrue(fullyDecodedBody.contains("payWay=MINI_PROGRAM"));
-            assertTrue(fullyDecodedBody.contains("scene=ONLINE"));
+            assertTrue(fullyDecodedBody.contains("scene=OFFLINE"));
             assertTrue(fullyDecodedBody.contains("appId=wx-platform"));
             assertTrue(fullyDecodedBody.contains("userId=openid-1"));
-            assertTrue(fullyDecodedBody.contains("fundProcessType=DELAY_SETTLE"));
+            assertEquals("DELAY_SETTLE", formValue(fullyDecodedBody, "fundProcessType"));
             assertTrue(fullyDecodedBody.contains("token=TOKEN-1"));
             assertFalse(fullyDecodedBody.contains("goodsName="));
             assertFalse(fullyDecodedBody.contains("expiredTime="));

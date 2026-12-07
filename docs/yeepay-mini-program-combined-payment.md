@@ -24,7 +24,7 @@
 | 收单手续费 | 业务费率约定 0.38%，由易宝按合同处理；平台不据此计算商家净额。 |
 | 平台服务费 | 取消年费；按单分账。示例 1%，服务端配置，支付单冻结费率版本和接收商编。 |
 | 服务费基数 | 子单扣除易宝实收手续费后的实际可分账金额；清算后读取易宝 unSplitAmount，不用 0.38% 估算。 |
-| 分账时点 | 子单设 DELAY_SETTLE；收到清算成功结果后调用 `divide/apply`。比例分账需传分账总金额，并确保接收方比例合计 100%。 |
+| 分账时点 | 收到清算成功结果后调用 `divide/apply`。比例分账需传分账总金额，并确保接收方比例合计 100%。 |
 | 退款 | 必须指定原商家子单及金额；直接调用合单退款，不调用分账资金归还接口。已分给平台的服务费不退，消费者退款由原收款商家侧资金承担。子单 `refundType=REFUNDRETURN`。 |
 | 商家入网 | 茶引力自行在易宝后台办理；支付前把商家易宝商编维护在茶引力商家档案。 |
 
@@ -34,7 +34,7 @@
 flowchart LR
     U[用户<br/>茶引力微信小程序] -->|选商品、跨店下单| T[商城交易服务<br/>平台主单 + 商家子单]
     T -->|一笔支付请求| P[支付服务]
-    P -->|parentMerchantNo 发起<br/>merchantNo 标识子单商家<br/>DELAY_SETTLE| Y[易宝 ptssfk]
+    P -->|parentMerchantNo 发起<br/>merchantNo 标识子单商家| Y[易宝 ptssfk]
     U -->|小程序支付一次| Y
     Y -->|易宝按签约规则扣费| F[各商家子单待分账资金]
     Y -.支付/清算通知.-> P
@@ -81,7 +81,7 @@ sequenceDiagram
     U->>T: 提交跨店订单
     T->>T: 保存主单、商家子单、商品项
     T->>P: 创建一笔支付单和子单快照
-    P->>Y: 合单交易下单（子单 DELAY_SETTLE）
+    P->>Y: 合单交易下单
     Y-->>P: token
     P->>Y: 聚合支付统一下单（WECHAT / MINI_PROGRAM）
     Y-->>P: prePayTn 等
@@ -122,8 +122,8 @@ sequenceDiagram
 
 | 顺序 | 接口 | 方法 / 路径 | 用途 |
 | --- | --- | --- | --- |
-| 1 | [交易下单](https://open.yeepay.com/legacy/docs/products/ptssfk/apis/post__rest__v1.0__trade__order?hideHeader=true&hideLeft=true) | POST /rest/v1.0/trade/order | 创建平台商合单；子单传商家商编、子单号、金额、商品说明，并设 DELAY_SETTLE。 |
-| 2 | [聚合支付统一下单](https://open.yeepay.com/legacy/docs/products/ptssfk/apis/post__rest__v1.0__aggpay__pre-pay?hideHeader=true&hideLeft=true) | POST /rest/v1.0/aggpay/pre-pay | `channel=WECHAT`、`payWay=MINI_PROGRAM`；使用交易下单返回的 token；传小程序 `appId`、该 AppID 下的 `userId=openId`，线上商城场景取 `scene=ONLINE`。 |
+| 1 | [交易下单](https://open.yeepay.com/legacy/docs/products/ptssfk/apis/post__rest__v1.0__trade__order?hideHeader=true&hideLeft=true) | POST /rest/v1.0/trade/order | 创建平台商合单，子单传商家商编、子单号、金额、商品说明和 `fundProcessType=DELAY_SETTLE`。 |
+| 2 | [聚合支付统一下单](https://open.yeepay.com/legacy/docs/products/ptssfk/apis/post__rest__v1.0__aggpay__pre-pay?hideHeader=true&hideLeft=true) | POST /rest/v1.0/aggpay/pre-pay | `channel=WECHAT`、`payWay=MINI_PROGRAM`；使用交易下单返回的 token；传小程序 `appId`、该 AppID 下的 `userId=openId`，本项目按线下场景传 `scene=OFFLINE` 和 `fundProcessType=DELAY_SETTLE`。 |
 | 3 | [查询合并订单](https://open.yeepay.com/legacy/docs/products/ptssfk/apis/get__rest__v1.0__trade__order__combine-query?hideHeader=true&hideLeft=true) | GET /rest/v1.0/trade/order/combine-query | 合单交易下单结果未知时查询原单。 |
 | 4 | [查询子单交易/清算](https://open.yeepay.com/legacy/docs/products/ptssfk/apis/get__rest__v1.0__trade__order__query?hideHeader=true&hideLeft=true) | GET /rest/v1.0/trade/order/query | 逐子单读取清算状态、merchantFee、ypSettleAmount、unSplitAmount；按原商家商编和子单号查询。 |
 | 5 | [申请分账](https://open.yeepay.com/legacy/docs/products/ptssfk/apis/post__rest__v1.0__divide__apply?hideHeader=true&hideLeft=true) | POST /rest/v1.0/divide/apply | 清算成功后按比例分账：`divideRule=PROPORTION`、`divideAmount=unSplitAmount`，并提交比例合计 100% 的平台/商家明细；金额由易宝按比例计算。`PROCESSING` 时调用分账查询；未清算时等通知或查询状态后再试。 |

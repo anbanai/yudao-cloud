@@ -15,6 +15,8 @@ import cn.iocoder.yudao.module.pay.framework.pay.core.client.dto.transfer.PayTra
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.exception.PayClientException;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.AbstractPayClient;
 import cn.iocoder.yudao.module.pay.framework.pay.core.enums.PayOrderDisplayModeEnum;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.yeepay.yop.sdk.http.YopContentType;
 import com.yeepay.yop.sdk.exception.YopServiceException;
 import lombok.extern.slf4j.Slf4j;
@@ -155,7 +157,7 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
         params.put("token", token);
         params.put("payWay", "MINI_PROGRAM");
         params.put("channel", "WECHAT");
-        params.put("scene", "ONLINE");
+        params.put("scene", "OFFLINE");
         params.put("appId", config.getAppId());
         params.put("userId", firstNonBlank(extra(reqDTO, "openId"), extra(reqDTO, "openid")));
         params.put("userIp", reqDTO.getUserIp());
@@ -190,9 +192,9 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
                 || StrUtil.isBlank(subOrderDetail)) {
             throw new IllegalArgumentException("易宝合单交易下单缺少主单号、平台商编或子单明细");
         }
-        List<?> subOrders;
+        List<JsonNode> subOrders;
         try {
-            subOrders = JsonUtils.parseArray(subOrderDetail, Object.class);
+            subOrders = JsonUtils.parseArray(subOrderDetail, JsonNode.class);
         } catch (RuntimeException invalid) {
             throw new IllegalArgumentException("易宝合单子单明细必须是 JSON 数组", invalid);
         }
@@ -205,7 +207,15 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
         params.put("orderAmount", money(price));
         params.put("notifyUrl", callbackUrl(null, notifyUrl));
         params.put("csUrl", callbackUrl(null, csUrl));
-        params.put("subOrderDetail", subOrderDetail);
+        // 重试期间可能复用未保存资金处理类型的子单明细。
+        boolean restoredFundProcessType = false;
+        for (JsonNode subOrder : subOrders) {
+            if (subOrder instanceof ObjectNode fields && !fields.hasNonNull("fundProcessType")) {
+                fields.put("fundProcessType", YeepayPayClientConfig.FUND_PROCESS_TYPE_DELAY_SETTLE);
+                restoredFundProcessType = true;
+            }
+        }
+        params.put("subOrderDetail", restoredFundProcessType ? toJsonString(subOrders) : subOrderDetail);
         try {
             return request(COMBINE_ORDER_PATH, params, false, orderId);
         } catch (RuntimeException unknown) {
