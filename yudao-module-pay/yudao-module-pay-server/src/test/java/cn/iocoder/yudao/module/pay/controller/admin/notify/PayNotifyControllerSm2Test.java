@@ -99,6 +99,44 @@ class PayNotifyControllerSm2Test {
     }
 
     @ParameterizedTest
+    @CsvSource({"/yeepay/payment,payment", "/yeepay/clearing,clearing", "/yeepay/divide,divide",
+            "/yeepay/refund,refund", "/yeepay/divide-back,divide-back", "/yeepay/merchant,merchant",
+            "/order/52,payment", "/refund/52,refund"})
+    void signedEncryptedCallback_acceptsUnsignedRoutingChannelId(String route, String eventType) throws Exception {
+        String path = "/admin-api/pay/notify" + route;
+        var response = mvc("/admin-api").perform(callback(path, path, null)).andReturn().getResponse();
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(YopSignProcessorFactory.getSignProcessor("SM2").verify(
+                response.getContentAsString().replaceAll("[ \\t\\n]", ""), response.getHeader("x-yop-sign"),
+                new PKICredentialsItem(merchant.getPublic(), CertTypeEnum.SM2))).isTrue();
+        verify(funds).acceptYeepayEvent(eq(eventType), argThat(event ->
+                "P-1".equals(event.get("orderId")) && "R-1".equals(event.get("refundRequestId"))), anyString());
+        verify(executor).execute(any(Runnable.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"path", "header", "extraQuery"})
+    void unsignedRoutingChannelId_doesNotBypassSignatureOrIgnoreOtherQueryParameters(String changed) throws Exception {
+        String path = "/admin-api/pay/notify/yeepay/refund";
+        var request = callback(path, "path".equals(changed) ? "/wrong-path" : path, null);
+        if ("header".equals(changed)) {
+            request.with(http -> {
+                http.removeHeader("x-yop-content-sm3");
+                http.addHeader("x-yop-content-sm3", "altered-digest");
+                return http;
+            });
+        } else if ("extraQuery".equals(changed)) {
+            request.queryParam("unexpected", "value");
+        }
+        MockMvc mvc = mvc("/admin-api");
+
+        assertThatThrownBy(() -> mvc.perform(request)).hasRootCauseInstanceOf(IllegalArgumentException.class)
+                .hasStackTraceContaining("易宝官方 SDK 回调签名校验失败");
+        verifyNoInteractions(funds, executor);
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"/gateway/admin-api", "/callback-api"})
     void signedEncryptedCallback_preservesConfiguredPrefixAndContextPath(String prefix) throws Exception {
         String path = prefix + "/pay/notify/yeepay/refund";
@@ -159,7 +197,8 @@ class PayNotifyControllerSm2Test {
         String canonicalHeaders = signedHeaders.entrySet().stream()
                 .map(entry -> normalize(entry.getKey()) + ":" + normalize(entry.getValue()))
                 .sorted().collect(Collectors.joining("\n"));
-        String plain = AUTH + "\nPOST\n" + signedPath + "\nchannelId=" + signedChannelId + "\n" + canonicalHeaders;
+        String query = signedChannelId == null ? "" : "channelId=" + signedChannelId;
+        String plain = AUTH + "\nPOST\n" + signedPath + "\n" + query + "\n" + canonicalHeaders;
         String signature = YopSignProcessorFactory.getSignProcessor("SM2").sign(plain,
                 new PKICredentialsItem(platform.getPrivate(), CertTypeEnum.SM2));
         var request = post(path).queryParam("channelId", "52").content(body);

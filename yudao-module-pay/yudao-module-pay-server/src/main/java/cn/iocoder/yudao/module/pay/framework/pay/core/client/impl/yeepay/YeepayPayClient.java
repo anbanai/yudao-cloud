@@ -932,13 +932,13 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
     }
 
     /**
-     * Parse, verify, decrypt and acknowledge one callback with a single official SDK operation.
+     * Parse, verify, decrypt and acknowledge one callback through the official SDK.
      *
      * <p>{@link YopCallbackEngine#handle(YopCallbackRequest)} performs the protocol parse before
      * invoking the registered handler and creates the protocol-correct ACK afterwards. Calling
-     * parse() first and handle() second would verify and decrypt the same envelope twice, and is
-     * especially unsafe for SM2/SM4 callbacks. The handler below only captures the already parsed
-     * callback; all business work remains in the application outbox. The request path must be
+     * parse() first and handle() second would verify and decrypt the same envelope twice. The
+     * handler below only captures the parsed callback; all business work remains in the
+     * application outbox. The request path must be
      * the actual HTTP URI, including the API prefix, because SM2 signs it together with the query
      * and headers; the unified notification routes may differ from the dedicated routes.</p>
      */
@@ -1057,12 +1057,26 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
                     captured.set(callback);
                 }
             });
-            YopCallbackResponse response = YopCallbackEngine.handle(buildCallbackRequest(
-                    params, body, headers, callbackPath));
+            YopCallbackRequest request = buildCallbackRequest(params, body, headers, callbackPath);
+            YopCallbackResponse response = YopCallbackEngine.handle(request);
+            YopCallback callback = captured.get();
+            // Production SM2 callbacks may sign an empty query while retaining our routing-only
+            // channelId in the URL. Retry only that exact shape; the actual URI and all signed
+            // headers must still pass the official SDK's signature verification.
+            if (callback != null && !callback.isValidSign()
+                    && StrUtil.startWith(header(request.getHeaders(), "authorization"), "YOP-SM2-")
+                    && request.getParams().equals(Map.of("channelId", List.of(String.valueOf(getId()))))) {
+                request.setParams(Collections.emptyMap());
+                response = YopCallbackEngine.handle(request);
+                callback = captured.get();
+                if (callback != null && callback.isValidSign()) {
+                    log.info("[handleVerifiedCallback][channelId({}) SM2 空查询串验签通过，path({}) requestId({})]",
+                            getId(), callbackPath, callback.getId());
+                }
+            }
             if (response.getStatus() != com.yeepay.yop.sdk.service.common.callback.enums.YopCallbackHandleStatus.SUCCESS) {
                 throw new IllegalArgumentException("易宝官方 SDK 回调处理失败: " + response.getMessage());
             }
-            YopCallback callback = captured.get();
             Map<String, Object> event = verifiedPayload(callback);
             YeepayCallbackAck ack = new YeepayCallbackAck(response.getBody(),
                     response.getContentType() == null ? null : response.getContentType().getValue(),
