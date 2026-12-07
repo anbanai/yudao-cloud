@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.pay.service.order;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.dto.order.PayOrderRespDTO;
 import cn.iocoder.yudao.module.pay.api.order.dto.PayOrderCreateReqDTO;
+import cn.iocoder.yudao.module.pay.api.order.dto.PayWechatShippingOrderRespDTO;
 import cn.iocoder.yudao.module.pay.api.order.dto.PayOrderDividePlanDTO;
 import cn.iocoder.yudao.module.pay.controller.admin.order.vo.PayOrderExportReqVO;
 import cn.iocoder.yudao.module.pay.controller.admin.order.vo.PayOrderPageReqVO;
@@ -23,6 +24,8 @@ import java.util.List;
  * @author aquan
  */
 public interface PayOrderService {
+
+    PayWechatShippingOrderRespDTO getWechatShippingOrder(Long payOrderId, Long tradeOrderId, Long tradeOrderSubId);
 
     /**
      * 获得支付订单

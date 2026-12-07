@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaExpressPrinterResp
 import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaExpressPrinterUpdateReqDTO;
 import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaOrderNotifyConfirmReceiveReqDTO;
 import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaOrderUploadShippingInfoReqDTO;
+import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaShippingOrderDTO;
 import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaSubscribeMessageSendReqDTO;
 import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaWaybillTraceReqDTO;
 import cn.iocoder.yudao.module.system.controller.admin.social.vo.client.SocialClientPageReqVO;
@@ -110,6 +111,10 @@ public interface SocialClientService {
      * @param reqDTO 请求
      */
     void uploadWxaOrderShippingInfo(Integer userType, SocialWxaOrderUploadShippingInfoReqDTO reqDTO);
+
+    SocialWxaShippingOrderDTO.Result queryWxaShippingOrder(String appId, SocialWxaShippingOrderDTO.OrderKey orderKey);
+
+    SocialWxaShippingOrderDTO.Result uploadWxaShippingOrder(SocialWxaShippingOrderDTO.Upload request);
 
     /**
      * 通知订单收货到微信小程序

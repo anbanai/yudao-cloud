@@ -79,6 +79,16 @@ public interface SocialClientApi {
     CommonResult<Boolean> uploadWxaOrderShippingInfo(@RequestParam("userType") Integer userType,
                                                      @Valid @RequestBody SocialWxaOrderUploadShippingInfoReqDTO reqDTO);
 
+    @PostMapping(PREFIX + "/query-wxa-shipping-order")
+    @Operation(summary = "查询微信发货管理订单")
+    CommonResult<SocialWxaShippingOrderDTO.Result> queryWxaShippingOrder(
+            @Valid @RequestBody SocialWxaShippingOrderDTO.Query request);
+
+    @PostMapping(PREFIX + "/upload-wxa-shipping-order")
+    @Operation(summary = "上报微信发货管理订单")
+    CommonResult<SocialWxaShippingOrderDTO.Result> uploadWxaShippingOrder(
+            @Valid @RequestBody SocialWxaShippingOrderDTO.Upload request);
+
     @PostMapping(PREFIX + "/notify-wxa-order-confirm-receive")
     @Operation(summary = "通知订单收货到微信小程序")
     CommonResult<Boolean>  notifyWxaOrderConfirmReceive(@RequestParam("userType") Integer userType,

@@ -40,6 +40,9 @@ public class PayFundDetailDO extends TenantBaseDO {
     private String merchantName;
     private String divideDetailNo;
     private Integer clearingStatus;
+    private String fundControlStatus;
+    private LocalDateTime fundUnfrozenTime;
+
     private Integer clearingRetryCount;
     private LocalDateTime clearingNextRetryTime;
     private LocalDateTime clearingSuccessTime;

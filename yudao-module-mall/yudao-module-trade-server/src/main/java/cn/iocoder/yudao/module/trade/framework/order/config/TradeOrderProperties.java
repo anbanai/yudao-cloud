@@ -8,6 +8,7 @@ import org.springframework.validation.annotation.Validated;
 import jakarta.validation.constraints.NotNull;
 
 import java.time.Duration;
+import java.util.Map;
 
 /**
  * 交易订单的配置项
@@ -53,5 +54,11 @@ public class TradeOrderProperties {
      */
     @NotNull(message = "是否同步订单状态到微信小程序不能为空")
     private Boolean statusSyncToWxaEnable;
+
+    /** 允许上报易宝发货的租户及其已配置的会员小程序 AppID。默认空。 */
+    private Map<Long, String> yeepayWechatShippingAppIds = Map.of();
+
+    /** 暂停微信上报，已启用租户仍登记真实发货记录。 */
+    private boolean yeepayWechatShippingPaused;
 
 }

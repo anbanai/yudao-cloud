@@ -369,10 +369,13 @@ public class PayFundServiceImpl implements PayFundService {
         validateDividePlan(order.getPrice(), rawPlans, MAX_MERCHANT_SUBORDERS);
         List<PayOrderDividePlanDTO> plans = resolveMerchantSnapshots(order.getAppId(), rawPlans);
 
+        YeepayPayClientConfig config = (YeepayPayClientConfig) channel.getConfig();
+        String initialFundControl = config.isOrderShippingManaged() ? "INIT" : null;
         String fundNo = noRedisDAO.generate(FUND_NO_PREFIX);
         PayFundOrderDO fundOrder = new PayFundOrderDO()
                 .setNo(fundNo).setAppId(order.getAppId()).setChannelId(channel.getId())
                 .setChannelCode(channel.getCode()).setPayOrderId(order.getId()).setPayOrderNo(payOrderNo)
+                .setWxAppId(config.getAppId()).setFundControlStatus(initialFundControl)
                 .setMerchantOrderId(order.getMerchantOrderId()).setUserId(order.getUserId()).setUserType(order.getUserType())
                 .setTradeOrderId(plans.get(0).getTradeOrderId()).setTradeOrderSubId(plans.get(0).getTradeOrderSubId())
                 .setDividePlanData(toJsonString(plans)).setAmount(order.getPrice()).setPrice(order.getPrice())
@@ -392,6 +395,7 @@ public class PayFundServiceImpl implements PayFundService {
             PayFundDetailDO detail = new PayFundDetailDO()
                     .setNo(detailNo).setFundOrderId(fundOrder.getId()).setFundOrderNo(fundOrder.getNo())
                     .setPayOrderId(order.getId()).setPayOrderNo(payOrderNo).setTradeOrderId(plan.getTradeOrderId())
+                    .setFundControlStatus(initialFundControl)
                     .setTradeOrderSubId(plan.getTradeOrderSubId()).setTradeOrderItemId(plan.getTradeOrderItemId())
                     .setMerchantId(plan.getMerchantId()).setMerchantNo(plan.getMerchantNo())
                     .setAccountNo(plan.getMerchantNo()).setAmount(plan.getAmount()).setPrice(plan.getAmount())
@@ -555,7 +559,13 @@ public class PayFundServiceImpl implements PayFundService {
         if (fundOrder == null) {
             return;
         }
+        fundOrder = fundOrderMapper.selectByIdForUpdate(fundOrder.getId());
+        if (fundOrder == null) return;
+        Map<String, Object> payload = notify != null && notify.getRawData() instanceof Map<?, ?>
+                ? JsonUtils.parseMap(toJsonString(notify.getRawData())) : Map.of();
+        String status = fundControlStatus(fundOrder.getFundControlStatus(), payload);
         PayFundOrderDO update = new PayFundOrderDO().setId(fundOrder.getId())
+                .setFundControlStatus(status).setFundUnfrozenTime(fundUnfrozenTime(status, payload))
                 // 已清算或分账成功的状态不可因乱序支付通知被回退。
                 // 易宝通常回传渠道订单号；缺失时使用预支付时传入的稳定订单号，保证清算查询仍可推进。
                 .setPayOrderNo(StrUtil.blankToDefault(fundOrder.getPayOrderNo(), order.getNo()))
@@ -574,19 +584,21 @@ public class PayFundServiceImpl implements PayFundService {
     public void processDivide(Long fundOrderId) {
         PayFundOrderDO order = fundOrderMapper.selectById(fundOrderId);
         if (isCombinedOrder(order)) {
-            if (order.getSuccessTime() != null) processCombinedDivides(order,
+            if (order.getSuccessTime() != null && !PayFundOrderStatusEnum.isClosed(order.getStatus())) processCombinedDivides(order,
                     getYeepayClient(channelService.getChannel(order.getChannelId())));
             return;
         }
         if (order == null || order.getSuccessTime() == null || StrUtil.isBlank(yeepayOrderId(order))
+                || order.getRefundPrice() != null && order.getRefundPrice() >= order.getAmount()
                 || Objects.equals(order.getClearingStatus(), PayFundOrderStatusEnum.MANUAL_REQUIRED.getStatus())) return;
         if (order.getNextRetryTime() != null && order.getNextRetryTime().isAfter(LocalDateTime.now())) return;
         YeepayPayClient client = getYeepayClient(channelService.getChannel(order.getChannelId()));
         Integer clearingStatus = order.getClearingStatus();
-        if (!PayFundOrderStatusEnum.isSuccess(clearingStatus)) {
+        if (!PayFundOrderStatusEnum.isSuccess(clearingStatus) || waitsForUnfreeze(order.getFundControlStatus())) {
             if (!self.claimClearingQuery(fundOrderId)) return;
+            Map<String, Object> clearing;
             try {
-                Map<String, Object> clearing = StrUtil.isBlank(order.getCollectionMerchantNo())
+                clearing = StrUtil.isBlank(order.getCollectionMerchantNo())
                         ? client.queryClearing(yeepayOrderId(order))
                         : client.queryClearing(yeepayOrderId(order), order.getChannelOrderNo(),
                             order.getParentMerchantNo(), order.getCollectionMerchantNo());
@@ -602,7 +614,7 @@ public class PayFundServiceImpl implements PayFundService {
                 self.recordClearingResult(fundOrderId, null);
                 return;
             }
-            self.recordClearingResult(fundOrderId, clearingStatus);
+            self.recordClearingResult(fundOrderId, clearingStatus, clearing);
         }
         if (!PayFundOrderStatusEnum.isSuccess(clearingStatus)) return;
         DivideAttempt attempt = self.prepareDivideAttempt(fundOrderId);
@@ -625,14 +637,17 @@ public class PayFundServiceImpl implements PayFundService {
     private void processCombinedDivides(PayFundOrderDO order, YeepayPayClient client) {
         for (PayFundDetailDO child : fundDetailMapper.selectListByFundOrderId(order.getId())) {
             try {
-                if (!PayFundOrderStatusEnum.isSuccess(child.getClearingStatus())) {
+                if (isFullyRefunded(child)) continue;
+                if (!PayFundOrderStatusEnum.isSuccess(child.getClearingStatus())
+                        || waitsForChildUnfreeze(order, child)) {
                     if (!self.claimChildClearingQuery(order.getId(), child.getId())) continue;
                     Map<String, Object> clearing = client.queryClearing(child.getNo(), child.getChannelOrderNo(),
                             order.getParentMerchantNo(), child.getMerchantNo());
                     // 查询的 status 是支付状态，仅 clearStatus 能证明清算成功。
                     Map<String, Object> result = new LinkedHashMap<>(clearing);
-                    result.put("status", StrUtil.blankToDefault(text(clearing, "clearStatus"), "PROCESSING"));
+                    result.put("status", StrUtil.blankToDefault(text(clearing, "clearStatus", "clearingStatus"), "PROCESSING"));
                     result.remove("clearStatus");
+                    result.remove("clearingStatus");
                     self.handleClearing(result);
                 }
                 processChildDivide(order, child, client);
@@ -667,16 +682,18 @@ public class PayFundServiceImpl implements PayFundService {
     @Transactional(rollbackFor = Exception.class)
     public boolean claimChildClearingQuery(Long fundOrderId, Long childId) {
         fundOrderMapper.lockById(fundOrderId);
+        PayFundOrderDO order = fundOrderMapper.selectById(fundOrderId);
         PayFundDetailDO child = fundDetailMapper.selectById(childId);
-        if (child == null || !Objects.equals(fundOrderId, child.getFundOrderId())
-                || PayFundOrderStatusEnum.isSuccess(child.getClearingStatus())
+        if (child == null || !Objects.equals(fundOrderId, child.getFundOrderId()) || isFullyRefunded(child)
                 || child.getClearingNextRetryTime() != null && child.getClearingNextRetryTime().isAfter(LocalDateTime.now())) return false;
+        boolean waitingForUnfreeze = waitsForChildUnfreeze(order, child);
+        if (PayFundOrderStatusEnum.isSuccess(child.getClearingStatus()) && !waitingForUnfreeze) return false;
         int count = child.getClearingRetryCount() == null ? 0 : child.getClearingRetryCount();
-        YeepayPayClientConfig config = (YeepayPayClientConfig) channelService.getChannel(
-                fundOrderMapper.selectById(fundOrderId).getChannelId()).getConfig();
-        if (count > config.getMaxRetries()) return false;
-        fundDetailMapper.updateById(new PayFundDetailDO().setId(childId).setClearingRetryCount(count + 1)
-                .setClearingNextRetryTime(LocalDateTime.now().plusSeconds(networkLeaseSeconds(config))));
+        YeepayPayClientConfig config = (YeepayPayClientConfig) channelService.getChannel(order.getChannelId()).getConfig();
+        if (!waitingForUnfreeze && count > config.getMaxRetries()) return false;
+        fundDetailMapper.updateById(new PayFundDetailDO().setId(childId).setClearingRetryCount(waitingForUnfreeze ? 0 : count + 1)
+                .setClearingNextRetryTime(LocalDateTime.now().plusSeconds(
+                        waitingForUnfreeze ? 900 : networkLeaseSeconds(config))));
         return true;
     }
 
@@ -687,12 +704,16 @@ public class PayFundServiceImpl implements PayFundService {
         PayFundDetailDO child = fundDetailMapper.selectById(childId);
         if (!isCombinedOrder(order) || child == null || !Objects.equals(fundOrderId, child.getFundOrderId())
                 || !PayFundOrderStatusEnum.isSuccess(child.getClearingStatus())) return null;
-        YeepayPayClientConfig config = (YeepayPayClientConfig) channelService.getChannel(order.getChannelId()).getConfig();
         PayDivideRequestDO request = divideRequestMapper.selectByFundDetailId(childId);
         if (request != null && (PayDivideRequestStatusEnum.isSuccess(request.getStatus())
                 || Objects.equals(request.getStatus(), PayDivideRequestStatusEnum.MANUAL_REQUIRED.getStatus())
                 || request.getNextRetryTime() != null && request.getNextRetryTime().isAfter(LocalDateTime.now()))) return null;
         boolean query = request != null && PayDivideRequestStatusEnum.isProcessing(request.getStatus());
+        if (!query && (isFullyRefunded(child) || waitsForChildUnfreeze(order, child))) return null;
+        if (request == null && "UN_FROZEN".equals(child.getFundControlStatus())
+                && refundFundDetailMapper.selectListByFundDetailId(childId).stream().anyMatch(
+                        row -> Boolean.TRUE.equals(row.getDuringFundControl()) && isPendingRefund(row))) return null;
+        YeepayPayClientConfig config = (YeepayPayClientConfig) channelService.getChannel(order.getChannelId()).getConfig();
         int count = request == null || request.getRetryCount() == null ? 0 : request.getRetryCount();
         if (count > config.getMaxRetries()) {
             request.setStatus(PayDivideRequestStatusEnum.MANUAL_REQUIRED.getStatus())
@@ -808,7 +829,8 @@ public class PayFundServiceImpl implements PayFundService {
         request.setResponseData(toJsonString(sanitizeEventPayload(response)));
         divideRequestMapper.updateById(request);
         List<PayFundDetailDO> children = fundDetailMapper.selectListByFundOrderId(order.getId());
-        boolean allSucceeded = !children.isEmpty() && children.stream().allMatch(row -> PayFundDetailStatusEnum.isSuccess(row.getStatus()));
+        boolean allSucceeded = !children.isEmpty() && children.stream()
+                .allMatch(row -> PayFundDetailStatusEnum.isSuccess(row.getStatus()) || isFullyRefunded(row));
         fundOrderMapper.updateById(new PayFundOrderDO().setId(order.getId())
                 .setStatus(allSucceeded ? PayFundOrderStatusEnum.SUCCESS.getStatus() : PayFundOrderStatusEnum.PROCESSING.getStatus())
                 .setDivideStatus(allSucceeded ? PayFundOrderStatusEnum.SUCCESS.getStatus() : PayFundOrderStatusEnum.PROCESSING.getStatus()));
@@ -820,13 +842,14 @@ public class PayFundServiceImpl implements PayFundService {
         fundOrderMapper.lockById(fundOrderId);
         PayFundOrderDO order = fundOrderMapper.selectById(fundOrderId);
         LocalDateTime now = LocalDateTime.now();
-        if (order == null || PayFundOrderStatusEnum.isSuccess(order.getClearingStatus())
-                || Objects.equals(order.getClearingStatus(), PayFundOrderStatusEnum.MANUAL_REQUIRED.getStatus())
+        if (order == null || Objects.equals(order.getClearingStatus(), PayFundOrderStatusEnum.MANUAL_REQUIRED.getStatus())
                 || order.getNextRetryTime() != null && order.getNextRetryTime().isAfter(now)) return false;
+        boolean waitingForUnfreeze = waitsForUnfreeze(order.getFundControlStatus());
+        if (PayFundOrderStatusEnum.isSuccess(order.getClearingStatus()) && !waitingForUnfreeze) return false;
         YeepayPayClientConfig config = (YeepayPayClientConfig) channelService.getChannel(order.getChannelId()).getConfig();
-        int count = (order.getRetryCount() == null ? 0 : order.getRetryCount()) + 1;
+        int count = waitingForUnfreeze ? 0 : (order.getRetryCount() == null ? 0 : order.getRetryCount()) + 1;
         fundOrderMapper.updateById(new PayFundOrderDO().setId(fundOrderId).setRetryCount(count)
-                .setNextRetryTime(now.plusSeconds(Math.max(60L,
+                .setNextRetryTime(now.plusSeconds(waitingForUnfreeze ? 900 : Math.max(60L,
                         (long) (config.getConnectTimeoutSeconds() + config.getTimeoutSeconds())
                                 * (config.getMaxRetries() + 1) + 3))));
         return true;
@@ -834,17 +857,29 @@ public class PayFundServiceImpl implements PayFundService {
 
     @Transactional(rollbackFor = Exception.class)
     public void recordClearingResult(Long fundOrderId, Integer status) {
+        recordClearingResult(fundOrderId, status, Map.of());
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void recordClearingResult(Long fundOrderId, Integer status, Map<String, Object> payload) {
         fundOrderMapper.lockById(fundOrderId);
         PayFundOrderDO order = fundOrderMapper.selectById(fundOrderId);
-        if (order == null || PayFundOrderStatusEnum.isSuccess(order.getClearingStatus())) return;
+        if (order == null) return;
+        if (isStaleFreeze(order.getFundControlStatus(), payload)) return;
+        String control = fundControlStatus(order.getFundControlStatus(), payload);
+        boolean waitingForUnfreeze = waitsForUnfreeze(control);
+        if (PayFundOrderStatusEnum.isSuccess(order.getClearingStatus()) && !waitingForUnfreeze) return;
+        if (waitingForUnfreeze) status = PayFundOrderStatusEnum.PROCESSING.getStatus();
         YeepayPayClientConfig config = (YeepayPayClientConfig) channelService.getChannel(order.getChannelId()).getConfig();
-        int count = PayFundOrderStatusEnum.isSuccess(status) ? 0 : (order.getRetryCount() == null ? 0 : order.getRetryCount());
-        boolean manual = !PayFundOrderStatusEnum.isSuccess(status) && count > config.getMaxRetries();
+        int count = waitingForUnfreeze || PayFundOrderStatusEnum.isSuccess(status) ? 0
+                : (order.getRetryCount() == null ? 0 : order.getRetryCount());
+        boolean manual = !waitingForUnfreeze && !PayFundOrderStatusEnum.isSuccess(status) && count > config.getMaxRetries();
         fundOrderMapper.updateById(new PayFundOrderDO().setId(fundOrderId).setRetryCount(count)
+                .setFundControlStatus(control).setFundUnfrozenTime(fundUnfrozenTime(control, payload))
                 .setClearingStatus(manual ? PayFundOrderStatusEnum.MANUAL_REQUIRED.getStatus()
                         : status == null ? PayFundOrderStatusEnum.PROCESSING.getStatus() : status)
-                .setNextRetryTime(PayFundOrderStatusEnum.isSuccess(status) ? LocalDateTime.now()
-                        : nextRetry(config, count))
+                .setNextRetryTime(waitingForUnfreeze ? LocalDateTime.now().plusMinutes(15)
+                        : PayFundOrderStatusEnum.isSuccess(status) ? LocalDateTime.now() : nextRetry(config, count))
                 .setLastError(manual ? "清算结果未确认，需人工核实" : PayFundOrderStatusEnum.isFailed(status) ? "易宝清算未成功" : ""));
     }
 
@@ -875,6 +910,7 @@ public class PayFundServiceImpl implements PayFundService {
             divideRequestMapper.updateById(request);
             return new DivideAttempt(order, request, List.of(), true);
         }
+        if (waitsForUnfreeze(order.getFundControlStatus())) return null;
         // 退款处理中不能固定新的分账执行金额；成功退款会减少执行金额，原支付快照保持不变。
         boolean refundPending = refundFundDetailMapper.selectListByFundOrderId(fundOrderId).stream()
                 .anyMatch(row -> !PayRefundFundDetailStatusEnum.isSuccess(row.getRefundStatus())
@@ -1209,6 +1245,8 @@ public class PayFundServiceImpl implements PayFundService {
             if (refunded + allocation.getAmount() > detail.getAmount()) {
                 throw new IllegalArgumentException("累计退款超过商家原分账金额");
             }
+            String control = combined ? childFundControl(fundOrder, detail) : fundOrder.getFundControlStatus();
+            boolean duringFundControl = "INIT".equals(control) || "FROZEN".equals(control);
             boolean divided = !combined && PayFundDetailStatusEnum.isSuccess(detail.getStatus())
                     && StrUtil.isNotBlank(detail.getChannelDetailNo());
             if (StrUtil.isNotBlank(allocation.getDivideDetailNo())
@@ -1219,7 +1257,7 @@ public class PayFundServiceImpl implements PayFundService {
                     .setLedgerNo(detail.getMerchantNo())
                     .setDivideDetailNo(divided
                             ? detail.getChannelDetailNo() : null)
-                    .setDivBackAccountType(combined || divided ? null : "DIVIDE_ACCOUNT");
+                    .setDivBackAccountType(combined || divided || duringFundControl ? null : "DIVIDE_ACCOUNT");
             resolved.add(allocation);
             PayRefundFundDetailDO refundDetail = existing;
             if (refundDetail == null) {
@@ -1232,6 +1270,7 @@ public class PayFundServiceImpl implements PayFundService {
                         .setMerchantRefundId(refund.getMerchantRefundId()).setAmount(allocation.getAmount())
                         .setPrice(allocation.getAmount())
                         .setRefundStatus(PayRefundFundDetailStatusEnum.PENDING.getStatus())
+                        .setDuringFundControl(duringFundControl)
                         .setDivideBackStatus(!combined && PayFundDetailStatusEnum.isSuccess(detail.getStatus())
                                 && StrUtil.isNotBlank(detail.getChannelDetailNo())
                                 ? PayRefundFundDetailStatusEnum.PENDING.getStatus()
@@ -1439,8 +1478,13 @@ public class PayFundServiceImpl implements PayFundService {
             return details.stream().allMatch(item -> {
                 PayFundDetailDO child = fundDetailMapper.selectById(item.getFundDetailId());
                 PayDivideRequestDO divide = divideRequestMapper.selectByFundDetailId(item.getFundDetailId());
-                return child != null && Objects.equals(order.getId(), child.getFundOrderId())
-                        && PayFundOrderStatusEnum.isSuccess(child.getClearingStatus())
+                if (child == null || !Objects.equals(order.getId(), child.getFundOrderId())) {
+                    return false;
+                }
+                if (divide == null && Boolean.TRUE.equals(item.getDuringFundControl())) {
+                    return true;
+                }
+                return PayFundOrderStatusEnum.isSuccess(child.getClearingStatus())
                         && divide != null && PayDivideRequestStatusEnum.isSuccess(divide.getStatus());
             });
         }
@@ -1780,6 +1824,11 @@ public class PayFundServiceImpl implements PayFundService {
         if (refund == null || !PayChannelEnum.YEEPAY_WX_LITE.getCode().equals(refund.getChannelCode())) return;
         List<PayRefundFundDetailDO> details = refundFundDetailMapper.selectListByRefundNo(refund.getNo());
         Map<Long, Integer> newlyRefundedByFundOrder = new LinkedHashMap<>();
+        Set<Long> controlledFundOrders = new HashSet<>();
+        if (PayRefundStatusEnum.isSuccess(notify.getStatus())) {
+            details.stream().filter(row -> Boolean.TRUE.equals(row.getDuringFundControl()))
+                    .map(PayRefundFundDetailDO::getFundOrderId).distinct().sorted().forEach(fundOrderMapper::lockById);
+        }
         for (PayRefundFundDetailDO detail : details) {
             detail.setChannelRefundNo(notify.getChannelRefundNo()).setChannelNotifyData(toJsonString(notify));
             boolean success = PayRefundStatusEnum.isSuccess(notify.getStatus());
@@ -1806,13 +1855,34 @@ public class PayFundServiceImpl implements PayFundService {
                     int amount = detail.getAmount() == null ? 0 : detail.getAmount();
                     if (amount > 0) {
                         fundDetailMapper.incrementRefundedAmount(detail.getFundDetailId(), amount);
+                        if (Boolean.TRUE.equals(detail.getDuringFundControl())) {
+                            controlledFundOrders.add(detail.getFundOrderId());
+                            PayFundDetailDO child = fundDetailMapper.selectByNoForUpdate(detail.getFundDetailNo());
+                            if (child != null && isFullyRefunded(child)) {
+                                fundDetailMapper.updateById(new PayFundDetailDO().setId(child.getId())
+                                        .setClearingStatus(PayFundOrderStatusEnum.CLOSED.getStatus()));
+                            } else if (child != null && PayFundOrderStatusEnum.isSuccess(child.getClearingStatus())) {
+                                fundDetailMapper.updateById(new PayFundDetailDO().setId(child.getId())
+                                        .setClearingStatus(PayFundOrderStatusEnum.PROCESSING.getStatus())
+                                        .setClearingRetryCount(0).setClearingNextRetryTime(LocalDateTime.now()));
+                            }
+                        }
                         newlyRefundedByFundOrder.merge(detail.getFundOrderId(), amount, Integer::sum);
                     }
                 }
             }
         }
         for (Map.Entry<Long, Integer> entry : newlyRefundedByFundOrder.entrySet()) {
-            fundOrderMapper.incrementRefundPrice(entry.getKey(), entry.getValue());
+            Long fundOrderId = entry.getKey();
+            fundOrderMapper.incrementRefundPrice(fundOrderId, entry.getValue());
+            if (!controlledFundOrders.contains(fundOrderId)) continue;
+            PayFundOrderDO fundOrder = fundOrderMapper.selectByIdForUpdate(fundOrderId);
+            if (fundOrder != null && fundOrder.getRefundPrice() >= fundOrder.getAmount()) {
+                fundOrderMapper.updateById(new PayFundOrderDO().setId(fundOrderId)
+                        .setStatus(PayFundOrderStatusEnum.CLOSED.getStatus())
+                        .setClearingStatus(PayFundOrderStatusEnum.CLOSED.getStatus())
+                        .setDivideStatus(PayFundOrderStatusEnum.CLOSED.getStatus()));
+            }
         }
     }
 
@@ -1883,13 +1953,23 @@ public class PayFundServiceImpl implements PayFundService {
         if (!Objects.equals(amount, detail.getAmount())) {
             throw new IllegalArgumentException("易宝清算子单金额与本地资金快照不一致");
         }
-        Integer status = parseChannelStatus(payload);
-        if (PayFundOrderStatusEnum.isSuccess(detail.getClearingStatus())) return;
+        if (isFullyRefunded(detail)) return;
+        String currentControl = childFundControl(fundOrder, detail);
+        if (isStaleFreeze(currentControl, payload)) return;
+        String control = fundControlStatus(currentControl, payload);
+        boolean waitingForUnfreeze = waitsForUnfreeze(control);
+        Integer status = waitingForUnfreeze ? PayFundOrderStatusEnum.PROCESSING.getStatus() : parseClearingStatus(payload);
+        if (PayFundOrderStatusEnum.isSuccess(detail.getClearingStatus())
+                && !waitingForUnfreeze && !waitsForChildUnfreeze(fundOrder, detail)) return;
         PayFundDetailDO update = new PayFundDetailDO().setId(detail.getId())
+                .setFundControlStatus(control).setFundUnfrozenTime(fundUnfrozenTime(control, payload))
                 .setClearingStatus(status == null ? PayFundOrderStatusEnum.PROCESSING.getStatus() : status)
                 .setChannelOrderNo(text(payload, "uniqueOrderNo"))
                 .setChannelErrorCode(text(payload, "code"))
                 .setChannelErrorMsg(StrUtil.sub(text(payload, "message", "msg"), 0, 256));
+        if (waitingForUnfreeze) {
+            update.setClearingRetryCount(0).setClearingNextRetryTime(LocalDateTime.now().plusMinutes(15));
+        }
         if (PayFundOrderStatusEnum.isSuccess(status)) {
             update.setFeePrice(requiredAmount(payload, "merchantFee", "清算成功通知缺少 merchantFee"))
                     .setSettleAmount(requiredAmount(payload, "ypSettleAmount", "清算成功通知缺少 ypSettleAmount"))
@@ -1927,12 +2007,16 @@ public class PayFundServiceImpl implements PayFundService {
             fundOrderMapper.lockById(fundOrder.getId());
             fundOrder = fundOrderMapper.selectById(fundOrder.getId());
             validateFundOrderCallback(fundOrder, payload, "清算");
-            Integer status = parseChannelStatus(payload);
+            if (isStaleFreeze(fundOrder.getFundControlStatus(), payload)) return;
+            String control = fundControlStatus(fundOrder.getFundControlStatus(), payload);
+            boolean waitingForUnfreeze = waitsForUnfreeze(control);
+            Integer status = waitingForUnfreeze ? PayFundOrderStatusEnum.PROCESSING.getStatus() : parseClearingStatus(payload);
             if (PayFundOrderStatusEnum.isSuccess(fundOrder.getClearingStatus())
-                    && !Objects.equals(status, PayFundOrderStatusEnum.SUCCESS.getStatus())) {
+                    && !Objects.equals(status, PayFundOrderStatusEnum.SUCCESS.getStatus()) && !waitingForUnfreeze) {
                 return;
             }
             PayFundOrderDO update = new PayFundOrderDO().setId(fundOrder.getId())
+                    .setFundControlStatus(control).setFundUnfrozenTime(fundUnfrozenTime(control, payload))
                     .setClearingStatus(status == null ? PayFundOrderStatusEnum.PROCESSING.getStatus() : status)
                     .setLastError(status != null && PayFundOrderStatusEnum.isFailed(status)
                             ? text(payload, "code", "message", "msg") : null);
@@ -1950,7 +2034,7 @@ public class PayFundServiceImpl implements PayFundService {
     private void updateFundOrderClearingAggregate(Long fundOrderId) {
         List<PayFundDetailDO> details = fundDetailMapper.selectListByFundOrderIdForUpdate(fundOrderId);
         boolean allSucceeded = !details.isEmpty() && details.stream()
-                .allMatch(detail -> PayFundOrderStatusEnum.isSuccess(detail.getClearingStatus()));
+                .allMatch(detail -> PayFundOrderStatusEnum.isSuccess(detail.getClearingStatus()) || isFullyRefunded(detail));
         boolean anyFailed = details.stream().anyMatch(detail -> PayFundOrderStatusEnum.isFailed(detail.getClearingStatus()));
         fundOrderMapper.updateById(new PayFundOrderDO().setId(fundOrderId)
                 .setClearingStatus(allSucceeded ? PayFundOrderStatusEnum.SUCCESS.getStatus()
@@ -2233,6 +2317,10 @@ public class PayFundServiceImpl implements PayFundService {
     private static String eventKey(String eventType, String externalId, Map<String, Object> payload) {
         Object trustedChannelId = payload == null ? null : payload.get("_trustedChannelId");
         // 易宝事件号可以是渠道级编号；相同租户的两个渠道也必须各自接收同号事件。
+        String control = "clearing".equals(eventType) ? text(payload, "fundControlCsStatus") : null;
+        if (control != null) {
+            externalId = digestEventPayload(Map.of("externalId", externalId, "fundControlCsStatus", control));
+        }
         return eventType + ":" + (trustedChannelId == null ? "" : trustedChannelId + ":") + externalId;
     }
 
@@ -2384,6 +2472,60 @@ public class PayFundServiceImpl implements PayFundService {
         PayClient<?> client = channelService.getPayClient(channel.getId());
         if (!(client instanceof YeepayPayClient yeepay)) throw new IllegalStateException("易宝支付客户端未初始化");
         return yeepay;
+    }
+
+    private static String childFundControl(PayFundOrderDO order, PayFundDetailDO child) {
+        if (child.getFundControlStatus() != null) return child.getFundControlStatus();
+        return order.getFundControlStatus() == null ? null : "INIT";
+    }
+
+    private static boolean waitsForChildUnfreeze(PayFundOrderDO order, PayFundDetailDO child) {
+        return waitsForUnfreeze(childFundControl(order, child));
+    }
+
+    private static boolean waitsForUnfreeze(String status) {
+        return status != null && !"UN_FROZEN".equals(status);
+    }
+
+    private static boolean isStaleFreeze(String current, Map<String, Object> payload) {
+        String reported = text(payload, "fundControlCsStatus");
+        return "UN_FROZEN".equals(current) && ("FROZEN".equals(reported) || "INIT".equals(reported));
+    }
+
+    private static String fundControlStatus(String current, Map<String, Object> payload) {
+        String reported = text(payload, "fundControlCsStatus");
+        if ("UN_FROZEN".equals(current) || reported == null) return current;
+        return switch (reported) {
+            case "UN_FROZEN", "FROZEN" -> reported;
+            case "INIT" -> "FROZEN".equals(current) ? current : reported;
+            default -> current == null ? "UNKNOWN" : current;
+        };
+    }
+
+    private static LocalDateTime fundUnfrozenTime(String status, Map<String, Object> payload) {
+        if (!"UN_FROZEN".equals(status) || !"UN_FROZEN".equals(text(payload, "fundControlCsStatus"))) return null;
+        if (text(payload, "csUnFrozenCompleteDate") == null) return null;
+        try {
+            return channelCompletionTime(payload, "csUnFrozenCompleteDate");
+        } catch (IllegalArgumentException invalidTime) {
+            return null;
+        }
+    }
+
+    private static Integer parseClearingStatus(Map<String, Object> payload) {
+        String status = text(payload, "clearStatus", "clearingStatus", "status");
+        return status == null ? null : parseChannelStatus(Map.of("clearStatus", status));
+    }
+
+    private static boolean isPendingRefund(PayRefundFundDetailDO row) {
+        return !PayRefundFundDetailStatusEnum.isSuccess(row.getRefundStatus())
+                && !PayRefundFundDetailStatusEnum.isFailed(row.getRefundStatus())
+                && !PayRefundFundDetailStatusEnum.isClosed(row.getStatus());
+    }
+
+    private static boolean isFullyRefunded(PayFundDetailDO child) {
+        return child.getRefundedAmount() != null && child.getAmount() != null
+                && child.getRefundedAmount() >= child.getAmount();
     }
 
     static Integer parseChannelStatus(Map<String, Object> payload) {

@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.pay.api.order;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.pay.api.order.dto.PayOrderCreateReqDTO;
+import cn.iocoder.yudao.module.pay.api.order.dto.PayWechatShippingOrderRespDTO;
 import cn.iocoder.yudao.module.pay.api.order.dto.PayOrderRespDTO;
 import cn.iocoder.yudao.module.pay.api.order.dto.PayOrderUpdatePriceReqDTO;
 import cn.iocoder.yudao.module.pay.enums.ApiConstants;
@@ -30,6 +31,12 @@ public interface PayOrderApi {
     @Parameter(name = "id", description = "支付单编号", example = "1", required = true)
     @PermitAll
     CommonResult<PayOrderRespDTO> getOrder(@RequestParam("id") Long id);
+
+    @GetMapping(PREFIX + "/get-wechat-shipping-order")
+    @Operation(summary = "获得微信发货订单标识")
+    CommonResult<PayWechatShippingOrderRespDTO> getWechatShippingOrder(@RequestParam("payOrderId") Long payOrderId,
+            @RequestParam("tradeOrderId") Long tradeOrderId,
+            @RequestParam(value = "tradeOrderSubId", required = false) Long tradeOrderSubId);
 
     @PutMapping(PREFIX + "/update-price")
     @Operation(summary = "更新支付订单价格")

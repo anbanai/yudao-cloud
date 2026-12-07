@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderStatusEnum;
 import cn.iocoder.yudao.module.trade.framework.order.config.TradeOrderProperties;
+import cn.iocoder.yudao.module.trade.service.order.TradeWechatShippingService;
 import cn.iocoder.yudao.module.trade.service.aftersale.AfterSaleService;
 import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressService;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderQueryService;
@@ -57,6 +58,8 @@ public class AppTradeOrderController {
     private TradePriceService priceService;
     @Resource
     private WechatWaybillQueryService wechatWaybillQueryService;
+    @Resource
+    private TradeWechatShippingService tradeWechatShippingService;
 
     @Resource
     private TradeOrderProperties tradeOrderProperties;
@@ -121,6 +124,7 @@ public class AppTradeOrderController {
         // 2.3 最终组合
         AppTradeOrderDetailRespVO result = TradeOrderConvert.INSTANCE.convert02(order, orderItems, tradeOrderProperties, express);
         result.setSubOrders(BeanUtils.toBean(subOrders, AppTradeOrderSubRespVO.class));
+        result.setWechatReceipt(tradeWechatShippingService.getReceipts(List.of(order)).get(order.getId()));
         return success(result);
     }
 
@@ -151,7 +155,10 @@ public class AppTradeOrderController {
             orderItems = orderItems.stream().filter(TradeOrderItemDO::isPendingShipmentItem).toList();
         }
         // 最终组合
-        return success(TradeOrderConvert.INSTANCE.convertPage02(pageResult, orderItems));
+        PageResult<AppTradeOrderPageItemRespVO> result = TradeOrderConvert.INSTANCE.convertPage02(pageResult, orderItems);
+        Map<Long, TradeWechatShippingService.Receipt> receipts = tradeWechatShippingService.getReceipts(pageResult.getList());
+        result.getList().forEach(order -> order.setWechatReceipt(receipts.get(order.getId())));
+        return success(result);
     }
 
     @GetMapping("/get-count")

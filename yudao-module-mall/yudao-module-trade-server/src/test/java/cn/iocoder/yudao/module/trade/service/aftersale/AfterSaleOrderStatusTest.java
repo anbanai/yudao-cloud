@@ -25,6 +25,7 @@ import cn.iocoder.yudao.module.trade.framework.aftersale.core.aop.AfterSaleLogAs
 import cn.iocoder.yudao.module.trade.framework.order.config.TradeOrderProperties;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderQueryServiceImpl;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderUpdateServiceImpl;
+import cn.iocoder.yudao.module.trade.service.order.TradeWechatShippingService;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -73,6 +74,7 @@ class AfterSaleOrderStatusTest extends BaseDbUnitTest {
         setField(update, "tradeOrderItemMapper", items);
         setField(update, "tradeOrderSubMapper", subOrders);
         setField(update, "tradeOrderHandlers", List.of());
+        setField(update, "tradeWechatShippingService", mock(TradeWechatShippingService.class));
         setField(afterSale, "tradeOrderQueryService", query);
         setField(afterSale, "tradeOrderUpdateService", update);
         setField(afterSale, "tradeAfterSaleMapper", claims);

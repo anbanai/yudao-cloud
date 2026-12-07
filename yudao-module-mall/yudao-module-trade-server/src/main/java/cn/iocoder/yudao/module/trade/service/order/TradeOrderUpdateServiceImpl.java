@@ -118,6 +118,8 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
 
     @Resource
     private List<TradeOrderHandler> tradeOrderHandlers;
+    @Resource
+    private TradeWechatShippingService tradeWechatShippingService;
 
     @Resource
     private CartService cartService;
@@ -521,6 +523,9 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
             }
         }
 
+        tradeWechatShippingService.enqueue(order, subOrder == null ? null : subOrder.getId(),
+                express == null ? null : express.getCode(), updateOrderObj.getLogisticsNo());
+
         // 3. 记录订单日志
         Integer logStatus = !parentDelivered
                 ? order.getStatus() : TradeOrderStatusEnum.DELIVERED.getStatus();
@@ -596,8 +601,26 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
     public void receiveOrderByMember(Long userId, Long id) {
         // 校验并获得交易订单（可收货）
         TradeOrderDO order = validateOrderReceivable(userId, id);
-
-        // 收货订单
+        boolean wechatReceiptRequired = tradeWechatShippingService.requiresReceiptVerification(order);
+        if (wechatReceiptRequired && TradeOrderStatusEnum.isCompleted(order.getStatus())) {
+            return;
+        }
+        if (!TradeOrderStatusEnum.isDelivered(order.getStatus())) {
+            throw exception(ORDER_RECEIVE_FAIL_STATUS_NOT_DELIVERED);
+        }
+        if (wechatReceiptRequired) {
+            if (!tradeWechatShippingService.verifyReceipt(order)) {
+                throw exception(ORDER_WECHAT_RECEIPT_UNCONFIRMED);
+            }
+            // 自动收货与多个客户端回查可能同时成功。仅第一个事务执行收货后置处理。
+            order = tradeOrderMapper.selectByIdForUpdate(id);
+            if (order != null && TradeOrderStatusEnum.isCompleted(order.getStatus())) {
+                return;
+            }
+            if (order == null || !TradeOrderStatusEnum.isDelivered(order.getStatus())) {
+                throw exception(ORDER_RECEIVE_FAIL_STATUS_NOT_DELIVERED);
+            }
+        }
         receiveOrder0(order);
     }
 
@@ -615,8 +638,9 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
         int count = 0;
         for (TradeOrderDO order : orders) {
             try {
-                getSelf().receiveOrderBySystem(order);
-                count++;
+                if (getSelf().receiveOrderBySystem(order)) {
+                    count++;
+                }
             } catch (Throwable e) {
                 log.error("[receiveOrderBySystem][order({}) 自动收货订单异常]", order.getId(), e);
             }
@@ -631,8 +655,18 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
      */
     @Transactional(rollbackFor = Exception.class)
     @TradeOrderLog(operateType = TradeOrderOperateTypeEnum.SYSTEM_RECEIVE)
-    public void receiveOrderBySystem(TradeOrderDO order) {
+    public boolean receiveOrderBySystem(TradeOrderDO order) {
+        if (tradeWechatShippingService.requiresReceiptVerification(order)) {
+            if (!tradeWechatShippingService.verifyReceipt(order)) {
+                return false;
+            }
+            order = tradeOrderMapper.selectByIdForUpdate(order.getId());
+            if (order == null || !TradeOrderStatusEnum.isDelivered(order.getStatus())) {
+                return false;
+            }
+        }
         receiveOrder0(order);
+        return true;
     }
 
     /**
@@ -674,10 +708,6 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
         TradeOrderDO order = tradeOrderMapper.selectByIdAndUserId(id, userId);
         if (order == null) {
             throw exception(ORDER_NOT_FOUND);
-        }
-        // 校验订单是否是待收货状态
-        if (!TradeOrderStatusEnum.isDelivered(order.getStatus())) {
-            throw exception(ORDER_RECEIVE_FAIL_STATUS_NOT_DELIVERED);
         }
         return order;
     }
@@ -1016,6 +1046,15 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
             throw exception(ORDER_PICK_UP_FAIL_NOT_VERIFY_USER);
         }
 
+        if (tradeWechatShippingService.isEnabledForOrder(order)) {
+            List<TradeOrderSubDO> subOrders = tradeOrderSubMapper.selectListByOrderId(order.getId());
+            if (subOrders.isEmpty()) {
+                tradeWechatShippingService.enqueue(order, null, null, null);
+            } else {
+                subOrders.stream().filter(sub -> !TradeOrderStatusEnum.isCanceled(sub.getStatus()))
+                        .forEach(sub -> tradeWechatShippingService.enqueue(order, sub.getId(), null, null));
+            }
+        }
         receiveOrder0(order);
     }
 

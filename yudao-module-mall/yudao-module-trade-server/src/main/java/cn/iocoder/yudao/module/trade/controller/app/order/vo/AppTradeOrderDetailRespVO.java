@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.trade.controller.app.order.vo;
 
+import cn.iocoder.yudao.module.trade.service.order.TradeWechatShippingService;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.item.AppTradeOrderItemRespVO;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
@@ -10,6 +11,9 @@ import java.util.List;
 @Schema(description = "用户 App - 订单交易的明细 Response VO")
 @Data
 public class AppTradeOrderDetailRespVO {
+
+    @Schema(description = "易宝小程序订单收货验证和微信组件参数")
+    private TradeWechatShippingService.Receipt wechatReceipt;
 
     // ========== 订单基本信息 ==========
 

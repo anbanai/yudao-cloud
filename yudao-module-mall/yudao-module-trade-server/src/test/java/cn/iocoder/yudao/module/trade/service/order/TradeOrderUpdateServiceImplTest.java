@@ -18,6 +18,8 @@ import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderItemMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderSubMapper;
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderStatusEnum;
+
+import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.ORDER_WECHAT_RECEIPT_UNCONFIRMED;
 import cn.iocoder.yudao.module.trade.service.price.bo.TradePriceCalculateRespBO;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -26,6 +28,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.util.List;
 import java.util.stream.IntStream;
 
+import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.ORDER_WECHAT_RECEIPT_UNCONFIRMED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -35,6 +38,43 @@ import static org.mockito.Mockito.*;
 class TradeOrderUpdateServiceImplTest {
 
     private final TradeOrderUpdateServiceImpl service = new TradeOrderUpdateServiceImpl();
+
+    @Test
+    void receiveOrder_doesNotCompleteManagedOrderBeforeWeChatConfirms() {
+        TradeOrderDO order = new TradeOrderDO().setId(1L).setPayChannelCode("yeepay_wx_lite")
+                .setStatus(TradeOrderStatusEnum.DELIVERED.getStatus());
+        TradeOrderMapper orderMapper = mock(TradeOrderMapper.class);
+        TradeWechatShippingService shipping = mock(TradeWechatShippingService.class);
+        ReflectionTestUtils.setField(service, "tradeOrderMapper", orderMapper);
+        ReflectionTestUtils.setField(service, "tradeWechatShippingService", shipping);
+        when(orderMapper.selectByIdAndUserId(1L, 2L)).thenReturn(order);
+        when(shipping.requiresReceiptVerification(order)).thenReturn(true);
+
+        ServiceException error = assertThrows(ServiceException.class, () -> service.receiveOrderByMember(2L, 1L));
+
+        assertThat(error.getCode()).isEqualTo(ORDER_WECHAT_RECEIPT_UNCONFIRMED.getCode());
+        assertThat(service.receiveOrderBySystem(order)).isFalse();
+        verify(orderMapper, never()).updateByIdAndStatus(anyLong(), anyInt(), any());
+    }
+
+    @Test
+    void receiveOrder_managedRepeatAfterConcurrentCompletionIsIdempotent() {
+        TradeOrderDO delivered = new TradeOrderDO().setId(1L).setPayChannelCode("yeepay_wx_lite")
+                .setStatus(TradeOrderStatusEnum.DELIVERED.getStatus());
+        TradeOrderDO completed = new TradeOrderDO().setId(1L)
+                .setStatus(TradeOrderStatusEnum.COMPLETED.getStatus());
+        TradeOrderMapper orderMapper = mock(TradeOrderMapper.class);
+        TradeWechatShippingService shipping = mock(TradeWechatShippingService.class);
+        ReflectionTestUtils.setField(service, "tradeOrderMapper", orderMapper);
+        ReflectionTestUtils.setField(service, "tradeWechatShippingService", shipping);
+        when(orderMapper.selectByIdAndUserId(1L, 2L)).thenReturn(delivered);
+        when(orderMapper.selectByIdForUpdate(1L)).thenReturn(completed);
+        when(shipping.requiresReceiptVerification(delivered)).thenReturn(true);
+        when(shipping.verifyReceipt(delivered)).thenReturn(true);
+
+        assertDoesNotThrow(() -> service.receiveOrderByMember(2L, 1L));
+        verify(orderMapper, never()).updateByIdAndStatus(anyLong(), anyInt(), any());
+    }
 
     @Test
     void convertDividePlan_rejectsMoreThanThirtyMerchantSubOrdersBeforePaymentCreation() {

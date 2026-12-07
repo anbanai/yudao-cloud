@@ -12,6 +12,9 @@ import java.util.List;
 @Data
 public class TradeOrderDetailRespVO extends TradeOrderBaseVO {
 
+    @Schema(description = "微信发货同步情况")
+    private TradeOrderWechatShippingRespVO wechatShipping;
+
     /**
      * 订单项列表
      */
