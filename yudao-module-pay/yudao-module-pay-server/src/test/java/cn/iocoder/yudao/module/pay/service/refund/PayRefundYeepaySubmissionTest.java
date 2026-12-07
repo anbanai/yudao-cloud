@@ -237,6 +237,64 @@ class PayRefundYeepaySubmissionTest extends BaseDbUnitTest {
     }
 
     @Test
+    void createRefund_unreadyCombinedOrderReconcilesFrozenStateBeforeFirstSubmission() {
+        combinedSnapshot();
+        when(fundService.isRefundReady(anyLong())).thenReturn(false, true);
+        Map<String, Object> orderQuery = combinedOrderQuery("FROZEN");
+        when(client.queryCombineOrder("ORIGINAL-COMBINE-1", "ORIGINAL-PARENT")).thenReturn(orderQuery);
+
+        Long refundId = refundService.createRefund(request());
+
+        verify(fundService).reconcileFrozenRefund(32L, refundId, orderQuery);
+        verify(client).unifiedRefund(argThat(req -> Boolean.TRUE.equals(req.getCombinedOrder())
+                && "ORIGINAL-COMBINE-1".equals(req.getOutTradeNo())
+                && "R-STABLE-1".equals(req.getOutRefundNo())
+                && req.getFundAllocation().size() == 1
+                && "R-STABLE-1-SUB-1".equals(req.getFundAllocation().get(0).getRefundRequestId())));
+        assertThat(refundMapper.selectById(refundId).getRequestSubmittedTime()).isNotNull();
+    }
+
+    @Test
+    void createRefund_combinedOrderStillUnreadyAfterReconciliationDoesNotSubmit() {
+        combinedSnapshot();
+        when(fundService.isRefundReady(anyLong())).thenReturn(false, false);
+        Map<String, Object> orderQuery = combinedOrderQuery("UN_FROZEN");
+        when(client.queryCombineOrder("ORIGINAL-COMBINE-1", "ORIGINAL-PARENT")).thenReturn(orderQuery);
+
+        Long refundId = refundService.createRefund(request());
+
+        verify(fundService).reconcileFrozenRefund(32L, refundId, orderQuery);
+        verify(client, never()).unifiedRefund(any());
+        assertThat(refundMapper.selectById(refundId).getRequestSubmittedTime()).isNull();
+    }
+
+    @Test
+    void syncRefund_recoversUnsubmittedCombinedRefundAfterOriginalOrderQueryTimeout() {
+        combinedSnapshot();
+        AtomicBoolean ready = new AtomicBoolean(false);
+        when(fundService.isRefundReady(anyLong())).thenAnswer(invocation -> ready.get());
+        Map<String, Object> orderQuery = combinedOrderQuery("FROZEN");
+        when(client.queryCombineOrder("ORIGINAL-COMBINE-1", "ORIGINAL-PARENT"))
+                .thenThrow(new IllegalStateException("provider timeout")).thenReturn(orderQuery);
+        doAnswer(invocation -> {
+            ready.set(true);
+            return null;
+        }).when(fundService).reconcileFrozenRefund(eq(32L), anyLong(), eq(orderQuery));
+        Long refundId = refundService.createRefund(request());
+        assertThat(refundMapper.selectById(refundId).getRequestSubmittedTime()).isNull();
+        verify(client, never()).unifiedRefund(any());
+
+        refundService.syncRefund();
+
+        assertThat(refundMapper.selectById(refundId).getRequestSubmittedTime()).isNotNull();
+        assertThat(refundMapper.selectById(refundId).getNo()).isEqualTo("R-STABLE-1");
+        assertThat(refundMapper.selectById(refundId).getChannelRefundNo()).isEqualTo("YOP-REFUND-1");
+        verify(client, times(2)).queryCombineOrder("ORIGINAL-COMBINE-1", "ORIGINAL-PARENT");
+        verify(client).unifiedRefund(argThat(req -> "R-STABLE-1".equals(req.getOutRefundNo())
+                && "R-STABLE-1-SUB-1".equals(req.getFundAllocation().get(0).getRefundRequestId())));
+    }
+
+    @Test
     void acceptedChannelNumberPreventsAConcurrentFirstSubmission() {
         combinedSnapshot();
         when(fundService.executeRefundPreparation(anyLong())).thenReturn(false);
@@ -321,6 +379,12 @@ class PayRefundYeepaySubmissionTest extends BaseDbUnitTest {
                 .setCombineSubOrderDetail("[{\"merchantNo\":\"SELLER-1\",\"orderId\":\"SUB-1\",\"orderAmount\":\"3.00\"}]"));
         when(fundService.prepareRefund(any(), any(), any(), any())).thenReturn(List.of(new PayRefundFundAllocationDTO()
                 .setMerchantNo("SELLER-1").setOrderId("SUB-1").setRefundRequestId("R-STABLE-1-SUB-1").setAmount(100)));
+    }
+
+    private Map<String, Object> combinedOrderQuery(String controlStatus) {
+        return Map.of("code", "OPR00000", "orderId", "ORIGINAL-COMBINE-1", "parentMerchantNo", "ORIGINAL-PARENT",
+                "subOrderInfoList", List.of(Map.of("orderId", "SUB-1", "merchantNo", "SELLER-1", "orderAmount", "3.00",
+                        "status", "SUCCESS", "fundProcessType", "DELAY_SETTLE", "fundControlCsStatus", controlStatus)));
     }
 
     @Test

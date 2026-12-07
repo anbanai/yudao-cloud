@@ -424,7 +424,8 @@ public class PayRefundServiceImpl implements PayRefundService {
                     && refund.getRequestSubmittedTime() == null && StrUtil.isBlank(refund.getChannelRefundNo())) {
                 // 归还资金也必须使用原支付快照，缺少快照时不能先向当前渠道商编发起资金操作。
                 PayFundOrderDO original = requireRefundFundOrder(refund);
-                if (manualRetry && StrUtil.isNotBlank(original.getCombineSubOrderDetail())) {
+                boolean combinedOrder = StrUtil.isNotBlank(original.getCombineSubOrderDetail());
+                if (manualRetry && combinedOrder) {
                     YeepayPayClient yeepay = (YeepayPayClient) payClient;
                     var existing = yeepay.findExistingCombineRefund(buildRefundRequest(refund, channel));
                     if (existing.isPresent()) {
@@ -433,13 +434,17 @@ public class PayRefundServiceImpl implements PayRefundService {
                         getSelf().notifyRefund(channel, result);
                         return !PayRefundStatusEnum.WAITING.getStatus().equals(result.getStatus());
                     }
-                    if (!payFundService.isRefundReady(refund.getId())) {
-                        Map<String, Object> query = yeepay.queryCombineOrder(original.getPayOrderNo(), original.getParentMerchantNo());
-                        payFundService.reconcileFrozenRefund(original.getId(), refund.getId(), query);
-                    }
+                }
+                if (combinedOrder && !payFundService.isRefundReady(refund.getId())) {
+                    // 首次审核和定时同步也可能缺少冻结通知，必须回查原合单后再判断是否可以退款。
+                    log.info("[syncRefund][refund({}) 回查原合单资金单({})冻结状态]", refund.getId(), original.getId());
+                    YeepayPayClient yeepay = (YeepayPayClient) payClient;
+                    Map<String, Object> query = yeepay.queryCombineOrder(original.getPayOrderNo(), original.getParentMerchantNo());
+                    payFundService.reconcileFrozenRefund(original.getId(), refund.getId(), query);
                 }
                 if (payFundService != null && (!payFundService.executeRefundPreparation(refund.getId())
                         || !payFundService.isRefundReady(refund.getId()))) {
+                    log.info("[syncRefund][refund({}) 资金单({})尚未就绪，暂不提交渠道退款]", refund.getId(), original.getId());
                     return false;
                 }
                 refund = refundMapper.selectById(refund.getId());
