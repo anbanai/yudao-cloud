@@ -33,6 +33,7 @@ public class TradeReportAggregator {
             result.add(new Row(row.spuId, row.skuId, row.name, row.picUrl, row.barCode,
                     row.properties, row.quantity, row.amount, row.orderIds.size()));
         }
+        result.sort((left, right) -> Integer.compare(right.quantity(), left.quantity()));
         return result;
     }
 

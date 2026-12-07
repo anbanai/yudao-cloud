@@ -16,6 +16,9 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
+import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URL;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.apilog.core.enums.OperateTypeEnum.EXPORT;
@@ -88,6 +91,11 @@ public class TradeReportController {
         if (history == null) {
             throw new IllegalArgumentException("历史报表不存在");
         }
+        if ("picking".equalsIgnoreCase(reportType)) {
+            ExcelUtils.write(response, reportType + "-history-" + id + ".xls", "备货单", TradePickingReportExcelVO.class,
+                    convertPicking(history.getList()));
+            return;
+        }
         ExcelUtils.write(response, reportType + "-history-" + id + ".xls", "历史快照", TradeReportExcelVO.class,
                 convert(history.getList()));
     }
@@ -99,7 +107,13 @@ public class TradeReportController {
     public void exportExcel(@PathVariable String reportType, @Valid TradeReportPageReqVO reqVO,
                             HttpServletResponse response) throws IOException {
         validateReportType(reportType);
-        List<TradeReportExcelVO> data = convert(tradeReportService.getRows(reportType, all(reqVO)).getList());
+        List<TradeReportRowRespVO> rows = tradeReportService.getRows(reportType, all(reqVO)).getList();
+        if ("picking".equalsIgnoreCase(reportType)) {
+            ExcelUtils.write(response, reportType + "-summary.xls", "备货单", TradePickingReportExcelVO.class,
+                    convertPicking(rows));
+            return;
+        }
+        List<TradeReportExcelVO> data = convert(rows);
         ExcelUtils.write(response, reportType + "-summary.xls", "商品汇总", TradeReportExcelVO.class, data);
     }
 
@@ -137,6 +151,32 @@ public class TradeReportController {
             vo.setAmount(row.getAmount());
             return vo;
         }).toList();
+    }
+
+    private static List<TradePickingReportExcelVO> convertPicking(List<TradeReportRowRespVO> rows) {
+        return java.util.stream.IntStream.range(0, rows.size()).mapToObj(index -> {
+            TradeReportRowRespVO row = rows.get(index);
+            TradePickingReportExcelVO vo = new TradePickingReportExcelVO();
+            vo.setIndex(index + 1);
+            vo.setPicUrl(toImageUrl(row.getPicUrl()));
+            vo.setProductName(row.getProductName());
+            vo.setProperties(row.getProperties());
+            vo.setBarCode(row.getBarCode());
+            vo.setOrderCount(row.getOrderCount());
+            vo.setQuantity(row.getQuantity());
+            return vo;
+        }).toList();
+    }
+
+    private static URL toImageUrl(String picUrl) {
+        if (picUrl == null || picUrl.isBlank()) {
+            return null;
+        }
+        try {
+            return URI.create(picUrl).toURL();
+        } catch (IllegalArgumentException | MalformedURLException exception) {
+            return null;
+        }
     }
 
     private static List<TradeReportDetailExcelVO> convertDetail(List<TradeReportRowRespVO> rows) {
