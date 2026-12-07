@@ -492,14 +492,12 @@ public class PayOrderServiceImpl implements PayOrderService {
         PayOrderExtensionDO orderExtension = updateOrderSuccess(notify);
         // 2. 更新 PayOrderDO 支付成功
         Boolean paid = updateOrderSuccess(channel, orderExtension, notify);
-        if (paid) { // 如果之前已经成功回调，则直接返回，不用重复记录支付通知记录；例如说：支付平台重复回调
-            return;
-        }
-
         PayFundService payFundService = getPayFundService();
-        if (payFundService != null && PayChannelEnum.YEEPAY_WX_LITE.getCode().equals(channel.getCode())) {
+        if (payFundService != null && PayChannelEnum.YEEPAY_WX_LITE.getCode().equals(channel.getCode())
+                && (!paid || notify.getRawData() instanceof Map<?, ?> data && data.containsKey("subOrderInfoList"))) {
             payFundService.onPaymentSuccess(orderMapper.selectById(orderExtension.getOrderId()), notify);
         }
+        if (paid) return;
 
         // 3. 插入支付通知记录
         notifyService.createPayNotifyTask(PayNotifyTypeEnum.ORDER.getType(),

@@ -22,6 +22,7 @@ import cn.iocoder.yudao.module.pay.enums.fund.PayFundDetailStatusEnum;
 import cn.iocoder.yudao.module.pay.enums.fund.PayFundOrderStatusEnum;
 import cn.iocoder.yudao.module.pay.enums.fund.PayRefundFundDetailStatusEnum;
 import cn.iocoder.yudao.module.pay.enums.refund.PayRefundStatusEnum;
+import cn.iocoder.yudao.module.pay.framework.pay.core.client.dto.order.PayOrderRespDTO;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.dto.refund.PayRefundRespDTO;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayPayClient;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayPayClientConfig;
@@ -147,6 +148,100 @@ class PayFundTransactionTest extends BaseDbUnitTest {
         assertThat(fundDetailMapper.selectById(snapshot.detail().getId()).getClearingStatus())
                 .isEqualTo(PayFundOrderStatusEnum.SUCCESS.getStatus());
         assertThat(fundDetailMapper.selectById(snapshot.detail().getId()).getUnSplitAmount()).isEqualTo(299);
+    }
+
+    @Test
+    void combinedPayment_recordsControlPerChildAndReleasesFrozenRefund() {
+        Snapshot snapshot = snapshot(false);
+        PayFundDetailDO second = new PayFundDetailDO().setNo("FD-2").setFundOrderId(snapshot.order().getId())
+                .setMerchantId(41L).setMerchantNo("SUB-2").setAmount(200).setPrice(200);
+        fundDetailMapper.insert(second);
+        Map<String, Object> frozen = Map.of("orderId", "FD-1", "merchantNo", "SUB-1", "orderAmount", "3.00",
+                "fundControlCsStatus", "FROZEN", "clearStatus", "SUCCESS", "unSplitAmount", "3.00");
+        Map<String, Object> unfrozen = Map.of("orderId", "FD-2", "merchantNo", "SUB-2", "orderAmount", "2.00",
+                "fundControlCsStatus", "UN_FROZEN", "csUnFrozenCompleteDate", "2026-12-07 15:49:00");
+        fundOrderMapper.updateById(new PayFundOrderDO().setId(snapshot.order().getId()).setAmount(500)
+                .setCombineSubOrderDetail(JsonUtils.toJsonString(List.of(frozen, unfrozen)))
+                .setPlatformDivideProportion(new java.math.BigDecimal("1.00")));
+        Map<String, Object> response = Map.of("orderId", "P-1", "parentMerchantNo", "PARENT-OLD",
+                "subOrderInfoList", List.of(unfrozen, frozen));
+        PayOrderDO paid = payOrder(snapshot).setChannelCode(channel.getCode()).setPrice(500);
+        PayOrderRespDTO notification = PayOrderRespDTO.successOf("YOP-1", null, LocalDateTime.now(), "P-1", response);
+        service.onPaymentSuccess(paid, notification);
+
+        assertThat(fundDetailMapper.selectById(snapshot.detail().getId()).getFundControlStatus()).isEqualTo("FROZEN");
+        assertThat(fundDetailMapper.selectById(second.getId()).getFundUnfrozenTime())
+                .isEqualTo(LocalDateTime.of(2026, 12, 7, 15, 49));
+        assertThat(fundOrderMapper.selectById(snapshot.order().getId()).getFundControlStatus()).isNull();
+        PayRefundDO refund = reserveRefund(snapshot);
+        assertThat(service.executeRefundPreparation(refund.getId())).isTrue();
+        assertThat(refundFundMapper.selectByRefundId(refund.getId()).getDuringFundControl()).isTrue();
+
+        Map<String, Object> beforeRefund = Map.of("orderId", "FD-1", "parentMerchantNo", "PARENT-OLD", "merchantNo", "SUB-1",
+                "orderAmount", "3.00", "status", "SUCCESS", "fundControlCsStatus", "UN_FROZEN",
+                "merchantFee", "0.00", "ypSettleAmount", "3.00", "unSplitAmount", "3.00");
+        service.handleClearing(beforeRefund);
+        service.onPaymentSuccess(paid, notification);
+        assertThat(fundDetailMapper.selectById(snapshot.detail().getId()).getFundControlStatus()).isEqualTo("UN_FROZEN");
+        assertThat(divideMapper.selectCount()).isZero();
+        service.onRefundResult(refund, PayRefundRespDTO.successOf("YR-1", LocalDateTime.now(), refund.getNo(), Map.of()));
+        service.handleClearing(beforeRefund);
+        service.handleClearing(beforeRefund, 0);
+        assertThrows(IllegalArgumentException.class, () -> service.handleClearing(beforeRefund, 100));
+        assertThat(fundDetailMapper.selectById(snapshot.detail().getId()).getClearingStatus())
+                .isEqualTo(PayFundOrderStatusEnum.PROCESSING.getStatus());
+        Map<String, Object> latest = new LinkedHashMap<>(beforeRefund);
+        latest.put("clearStatus", "SUCCESS");
+        latest.put("unSplitAmount", "2.00");
+        when(client.queryClearing("FD-1", null, "PARENT-OLD", "SUB-1")).thenReturn(latest);
+        when(client.applyProportionDivide(eq("FD-1"), anyString(), eq(200), anyList(), eq("PARENT-OLD"), eq("SUB-1")))
+                .thenReturn(Map.of("status", "PROCESSING"));
+        service.processDivide(snapshot.order().getId());
+        verify(client).applyProportionDivide(eq("FD-1"), anyString(), eq(200), anyList(), eq("PARENT-OLD"), eq("SUB-1"));
+    }
+
+    @Test
+    void reconcileFrozenRefund_resumesSameReservationAndClosesFullyRefundedChildOnce() {
+        Snapshot snapshot = snapshot(false);
+        Map<String, Object> child = Map.of("orderId", "FD-1", "merchantNo", "SUB-1", "orderAmount", "3.00",
+                "status", "SUCCESS", "fundProcessType", "DELAY_SETTLE", "fundControlCsStatus", "FROZEN");
+        fundOrderMapper.updateById(new PayFundOrderDO().setId(snapshot.order().getId())
+                .setCombineSubOrderDetail(JsonUtils.toJsonString(List.of(child))));
+        PayRefundDO refund = refund().setRefundPrice(300);
+        refundMapper.updateById(refund);
+        var allocations = service.prepareRefund(refund, payOrder(snapshot), channel,
+                List.of(new PayRefundFundAllocationDTO().setFundDetailId(snapshot.detail().getId()).setAmount(300)));
+        refundMapper.updateById(new PayRefundDO().setId(refund.getId()).setFundAllocationData(JsonUtils.toJsonString(allocations)));
+        assertThat(service.isRefundReady(refund.getId())).isFalse();
+        Map<String, Object> result = new LinkedHashMap<>(Map.of("code", "OPR00000", "orderId", "P-1",
+                "parentMerchantNo", "PARENT-OLD", "subOrderInfoList", List.of(child)));
+        Map<String, Object> mismatched = new LinkedHashMap<>(child);
+        mismatched.put("orderAmount", "2.00");
+        result.put("subOrderInfoList", List.of(mismatched));
+        assertThrows(IllegalArgumentException.class, () -> service.reconcileFrozenRefund(snapshot.order().getId(), refund.getId(), result));
+        assertThat(service.isRefundReady(refund.getId())).isFalse();
+        mismatched.put("orderAmount", "3.00");
+        mismatched.put("status", "PROCESSING");
+        assertThrows(IllegalArgumentException.class, () -> service.reconcileFrozenRefund(snapshot.order().getId(), refund.getId(), result));
+        mismatched.put("status", "SUCCESS");
+        mismatched.put("fundControlStatus", "UN_FROZEN");
+        service.reconcileFrozenRefund(snapshot.order().getId(), refund.getId(), result);
+        assertThat(service.isRefundReady(refund.getId())).isFalse();
+        result.put("subOrderInfoList", List.of(child));
+        service.reconcileFrozenRefund(snapshot.order().getId(), refund.getId(), result);
+        service.reconcileFrozenRefund(snapshot.order().getId(), refund.getId(), result);
+        assertThat(service.isRefundReady(refund.getId())).isTrue();
+        assertThat(refundFundMapper.selectListByRefundNo(refund.getNo())).singleElement()
+                .satisfies(row -> assertThat(row.getNo()).isEqualTo(allocations.get(0).getRefundRequestId()));
+        var success = PayRefundRespDTO.successOf("YR-1", LocalDateTime.now(), refund.getNo(), Map.of());
+        service.onRefundResult(refund, success);
+        service.onRefundResult(refund, success);
+        assertThat(fundDetailMapper.selectById(snapshot.detail().getId()).getRefundedAmount()).isEqualTo(300);
+        assertThat(fundDetailMapper.selectById(snapshot.detail().getId()).getStatus())
+                .isEqualTo(PayFundDetailStatusEnum.CLOSED.getStatus());
+        assertThat(fundOrderMapper.selectById(snapshot.order().getId()).getDivideStatus())
+                .isEqualTo(PayFundOrderStatusEnum.CLOSED.getStatus());
+        assertThat(divideMapper.selectCount()).isZero();
     }
 
     @Test

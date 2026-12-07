@@ -60,6 +60,9 @@ public interface PayFundService {
      */
     boolean isRefundReady(Long refundId);
 
+    /** 根据原合单最新查单结果，修正尚未提交的冻结期退款预留。 */
+    void reconcileFrozenRefund(Long fundOrderId, Long refundId, Map<String, Object> orderQuery);
+
     /** 退款结果同步到资金明细。 */
     void onRefundResult(PayRefundDO refund, PayRefundRespDTO notify);
 
