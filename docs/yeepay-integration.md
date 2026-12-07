@@ -6,7 +6,7 @@
 
 | 环节 | 本次接入要求 |
 | --- | --- |
-| 买家下单 | 跨店购物车只支付一次。平台主商编发起 `POST /rest/v1.0/trade/order`，在 `subOrderDetail` 中按子单填写收款商家的 `merchantNo`、原子单号、金额和商品信息。再以易宝返回的合单 `token` 调用 `POST /rest/v1.0/aggpay/pre-pay`，小程序唤起一次支付。各子单的款项归各自的收款商家。 |
+| 买家下单 | 跨店购物车只支付一次。平台主商编发起 `POST /rest/v1.0/trade/order`，在 `subOrderDetail` 中按子单填写收款商家的 `merchantNo`、原子单号、金额、商品信息和 `fundProcessType=DELAY_SETTLE`。再以易宝返回的合单 `token` 调用 `POST /rest/v1.0/aggpay/pre-pay`，小程序唤起一次支付。各子单的款项归各自的收款商家。 |
 | 计费与分摊 | 易宝交易手续费由平台承担。技术服务费按**整笔买家实付 × 0.60%** 计算一次，四舍五入到分。按子单实付占比分摊，先取整分，再按小数余数降序逐分补齐，余数相同按原子单号升序。保存分摊结果供分账、退款和对账使用。 |
 | 清算与分账 | 支付成功可触发履约。**每个子单清算成功后立即分账**，以原收款商家商编调用 `divide/apply`，用 `AMOUNT` 向获准的平台接收商编分配该子单的服务费。零分不发起分账申请。有余款且无后续分账时，用独立请求号调用 `divide/complete`，将余款释放到原商家的待结算账户。 |
 | 售后退款 | 平台退回已分服务费，商家承担相应货款。按子单计算：累计应退服务费 = 原子单已分服务费 × 累计退款额 ÷ 原子单实付，四舍五入到分；本次归还累计应退扣除此前已退的差额，全退时退清余额。独立归还流程按原分账明细发起 `divide/back`，确认成功后再退给买家。同一笔服务费只归还一次。 |
@@ -47,7 +47,7 @@
 | 资金归还与查询 | `/rest/v1.0/divide/back`、`/rest/v1.0/divide/back/query` |
 | 资质上传 | YOS `/yos/v1.0/sys/merchant/qual/upload` |
 
-预支付固定 `payWay=MINI_PROGRAM`、`channel=WECHAT`、`scene=OFFLINE`，OpenID 由现有登录体系提供。将 `prePayTn` 解码为 `appId/timeStamp/nonceStr/package/signType/paySign`，只将标准微信参数交给小程序 `uni.requestPayment`。小程序不接触易宝商编、密钥或协议字段。API 与文件/账单服务分别使用 YOP、YOS 地址。
+预支付固定 `payWay=MINI_PROGRAM`、`channel=WECHAT`、`scene=OFFLINE`、`fundProcessType=DELAY_SETTLE`，OpenID 由现有登录体系提供。将 `prePayTn` 解码为 `appId/timeStamp/nonceStr/package/signType/paySign`，只将标准微信参数交给小程序 `uni.requestPayment`。小程序不接触易宝商编、密钥或协议字段。API 与文件/账单服务分别使用 YOP、YOS 地址。
 
 SDK 内部写请求重试关闭；注册、预支付、分账、归还、退款的外部幂等号在短事务内提交后才发送网络请求。超时或响应无法验证时先查原单号，不直接创建新请求。只读查询可做有限退避重试；资金任务的间隔、租约与自动重试耗尽单独管理。
 

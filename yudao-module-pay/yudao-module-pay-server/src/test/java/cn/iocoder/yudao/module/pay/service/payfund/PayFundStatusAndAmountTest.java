@@ -298,7 +298,7 @@ class PayFundStatusAndAmountTest extends BaseMockitoUnitTest {
         assertTrue(detailJson.getValue().contains("\"orderAmount\":\"3.00\""));
         assertTrue(detailJson.getValue().contains("\"goodsName\":\"西湖龙井等商品\""));
         assertTrue(detailJson.getValue().contains("\"memo\":\"[\\\"西湖龙井\\\",\\\"碧螺春\\\"]\""));
-        assertFalse(detailJson.getValue().contains("\"fundProcessType\""));
+        assertTrue(detailJson.getValue().contains("\"fundProcessType\":\"DELAY_SETTLE\""));
     }
 
     @Test

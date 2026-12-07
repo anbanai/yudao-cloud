@@ -122,8 +122,8 @@ sequenceDiagram
 
 | 顺序 | 接口 | 方法 / 路径 | 用途 |
 | --- | --- | --- | --- |
-| 1 | [交易下单](https://open.yeepay.com/legacy/docs/products/ptssfk/apis/post__rest__v1.0__trade__order?hideHeader=true&hideLeft=true) | POST /rest/v1.0/trade/order | 创建平台商合单；子单传商家商编、子单号、金额和商品说明。 |
-| 2 | [聚合支付统一下单](https://open.yeepay.com/legacy/docs/products/ptssfk/apis/post__rest__v1.0__aggpay__pre-pay?hideHeader=true&hideLeft=true) | POST /rest/v1.0/aggpay/pre-pay | `channel=WECHAT`、`payWay=MINI_PROGRAM`；使用交易下单返回的 token；传小程序 `appId`、该 AppID 下的 `userId=openId`，本项目按线下场景传 `scene=OFFLINE`。 |
+| 1 | [交易下单](https://open.yeepay.com/legacy/docs/products/ptssfk/apis/post__rest__v1.0__trade__order?hideHeader=true&hideLeft=true) | POST /rest/v1.0/trade/order | 创建平台商合单，子单传商家商编、子单号、金额、商品说明和 `fundProcessType=DELAY_SETTLE`。 |
+| 2 | [聚合支付统一下单](https://open.yeepay.com/legacy/docs/products/ptssfk/apis/post__rest__v1.0__aggpay__pre-pay?hideHeader=true&hideLeft=true) | POST /rest/v1.0/aggpay/pre-pay | `channel=WECHAT`、`payWay=MINI_PROGRAM`；使用交易下单返回的 token；传小程序 `appId`、该 AppID 下的 `userId=openId`，本项目按线下场景传 `scene=OFFLINE` 和 `fundProcessType=DELAY_SETTLE`。 |
 | 3 | [查询合并订单](https://open.yeepay.com/legacy/docs/products/ptssfk/apis/get__rest__v1.0__trade__order__combine-query?hideHeader=true&hideLeft=true) | GET /rest/v1.0/trade/order/combine-query | 合单交易下单结果未知时查询原单。 |
 | 4 | [查询子单交易/清算](https://open.yeepay.com/legacy/docs/products/ptssfk/apis/get__rest__v1.0__trade__order__query?hideHeader=true&hideLeft=true) | GET /rest/v1.0/trade/order/query | 逐子单读取清算状态、merchantFee、ypSettleAmount、unSplitAmount；按原商家商编和子单号查询。 |
 | 5 | [申请分账](https://open.yeepay.com/legacy/docs/products/ptssfk/apis/post__rest__v1.0__divide__apply?hideHeader=true&hideLeft=true) | POST /rest/v1.0/divide/apply | 清算成功后按比例分账：`divideRule=PROPORTION`、`divideAmount=unSplitAmount`，并提交比例合计 100% 的平台/商家明细；金额由易宝按比例计算。`PROCESSING` 时调用分账查询；未清算时等通知或查询状态后再试。 |
