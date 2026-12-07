@@ -13,6 +13,8 @@ public class PayFundStatusRespDTO {
     private Integer amount;
     private Integer refundPrice;
     private Integer clearingStatus;
+    private String fundControlStatus;
+    private LocalDateTime fundUnfrozenTime;
     private Integer divideStatus;
     private String lastError;
     private LocalDateTime nextRetryTime;
@@ -27,6 +29,9 @@ public class PayFundStatusRespDTO {
         private Integer refundedAmount;
         private Integer returnedAmount;
         private Integer status;
+        private Integer clearingStatus;
+        private String fundControlStatus;
+        private LocalDateTime fundUnfrozenTime;
         private String channelDetailNo;
     }
 }

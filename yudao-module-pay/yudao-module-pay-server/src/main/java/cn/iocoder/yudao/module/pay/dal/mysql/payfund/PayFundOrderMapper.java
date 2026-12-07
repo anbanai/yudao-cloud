@@ -24,6 +24,11 @@ public interface PayFundOrderMapper extends BaseMapperX<PayFundOrderDO> {
                 .eq(PayFundOrderDO::getId, id).setSql("id = id"));
     }
 
+    default PayFundOrderDO selectByIdForUpdate(Long id) {
+        return selectOne(new LambdaQueryWrapper<PayFundOrderDO>()
+                .eq(PayFundOrderDO::getId, id).last("FOR UPDATE"));
+    }
+
     default PayFundOrderDO selectByNo(String no) {
         return selectOne(PayFundOrderDO::getNo, no);
     }

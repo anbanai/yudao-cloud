@@ -79,6 +79,12 @@ public class YeepayPayClientConfig implements PayClientConfig {
 
     /** 联调和易宝合同确认全额可分账后才允许新支付，默认关闭。 */
     private boolean fullAmountDivideConfirmed;
+
+    /** 此商编的微信小程序交易受发货资金管控。 */
+    private boolean orderShippingManaged;
+
+    /** 仅在易宝实测确认含义后配置，例如微信侧交易号对应的易宝字段。 */
+    private String wechatTransactionIdField;
     /** PLATFORM_FEE_ACCOUNT：平台费用账户承担；FULL_SUBSIDY_PROMOTION：运营预配100%补贴。 */
     private String feeBearerMode;
     /** 易宝运营配置的全额手续费补贴活动号，不能从小程序请求中传入。 */

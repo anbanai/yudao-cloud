@@ -96,6 +96,62 @@ class PayFundStatusAndAmountTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void handleClearing_frozenSuccessWaitsForUnfreezeWithoutRequiringAmounts() {
+        PayFundDetailDO child = clearedChild().setClearingStatus(PayFundOrderStatusEnum.PROCESSING.getStatus());
+        when(fundDetailMapper.selectByNo("SUB-5")).thenReturn(child);
+        when(fundDetailMapper.selectByNoForUpdate("SUB-5")).thenReturn(child);
+        when(fundOrderMapper.selectById(4L)).thenReturn(combinedFundOrder());
+        fundService.handleClearing(Map.of("orderId", "SUB-5", "merchantNo", "MERCHANT-5",
+                "parentMerchantNo", "PARENT", "orderAmount", "3.00", "status", "SUCCESS",
+                "fundControlCsStatus", "FROZEN"));
+        ArgumentCaptor<PayFundDetailDO> update = ArgumentCaptor.forClass(PayFundDetailDO.class);
+        verify(fundDetailMapper).updateById(update.capture());
+        assertEquals(PayFundOrderStatusEnum.PROCESSING.getStatus(), update.getValue().getClearingStatus());
+        assertNull(update.getValue().getUnSplitAmount());
+    }
+
+    @Test
+    void handleClearing_unfrozenChildStoresAmountsAndReleaseTime() {
+        PayFundDetailDO child = clearedChild().setClearingStatus(PayFundOrderStatusEnum.PROCESSING.getStatus())
+                .setFundControlStatus("FROZEN");
+        when(fundDetailMapper.selectByNo("SUB-5")).thenReturn(child);
+        when(fundDetailMapper.selectByNoForUpdate("SUB-5")).thenReturn(child);
+        when(fundOrderMapper.selectById(4L)).thenReturn(combinedFundOrder());
+        Map<String, Object> payload = new java.util.HashMap<>(Map.of(
+                "orderId", "SUB-5", "merchantNo", "MERCHANT-5", "parentMerchantNo", "PARENT",
+                "orderAmount", "3.00", "status", "SUCCESS", "fundControlCsStatus", "UN_FROZEN",
+                "merchantFee", "0.01", "ypSettleAmount", "2.99", "unSplitAmount", "2.99"));
+        payload.put("csUnFrozenCompleteDate", "2026-12-07 13:30:00");
+        fundService.handleClearing(payload);
+        ArgumentCaptor<PayFundDetailDO> update = ArgumentCaptor.forClass(PayFundDetailDO.class);
+        verify(fundDetailMapper).updateById(update.capture());
+        assertEquals(PayFundOrderStatusEnum.SUCCESS.getStatus(), update.getValue().getClearingStatus());
+        assertEquals("UN_FROZEN", update.getValue().getFundControlStatus());
+        assertEquals(java.time.LocalDateTime.of(2026, 12, 7, 13, 30), update.getValue().getFundUnfrozenTime());
+        assertEquals(299, update.getValue().getUnSplitAmount());
+    }
+
+    @Test
+    void handleClearing_lateFrozenNotificationDoesNotChangeUnfrozenChild() {
+        PayFundDetailDO child = clearedChild().setFundControlStatus("UN_FROZEN");
+        when(fundDetailMapper.selectByNo("SUB-5")).thenReturn(child);
+        when(fundDetailMapper.selectByNoForUpdate("SUB-5")).thenReturn(child);
+        when(fundOrderMapper.selectById(4L)).thenReturn(combinedFundOrder());
+        fundService.handleClearing(Map.of("orderId", "SUB-5", "merchantNo", "MERCHANT-5",
+                "parentMerchantNo", "PARENT", "orderAmount", "3.00", "status", "SUCCESS",
+                "fundControlCsStatus", "FROZEN"));
+        verify(fundDetailMapper, never()).updateById(any(PayFundDetailDO.class));
+    }
+
+    @Test
+    void prepareChildDivide_fullyRefundedChildCannotStartADivide() {
+        when(fundOrderMapper.selectById(4L)).thenReturn(combinedFundOrder());
+        when(fundDetailMapper.selectById(5L)).thenReturn(clearedChild().setRefundedAmount(300));
+        assertNull(fundService.prepareChildDivide(4L, 5L));
+        verify(divideRequestMapper, never()).insert(any(PayDivideRequestDO.class));
+    }
+
+    @Test
     void processDivide_combinedOrderSplitsOnlyClearedChildUsingProviderAmount() {
         PayFundOrderDO order = combinedFundOrder();
         PayFundDetailDO first = clearedChild();
@@ -432,6 +488,7 @@ class PayFundStatusAndAmountTest extends BaseMockitoUnitTest {
                 .setClearingStatus(PayFundOrderStatusEnum.SUCCESS.getStatus())
                 .setDivideStatus(PayFundOrderStatusEnum.SUCCESS.getStatus());
         when(fundOrderMapper.selectByPayOrderId(1L)).thenReturn(fundOrder);
+        when(fundOrderMapper.selectByIdForUpdate(fundOrder.getId())).thenReturn(fundOrder);
         fundService.onPaymentSuccess(new PayOrderDO().setId(1L)
                 .setChannelCode(PayChannelEnum.YEEPAY_WX_LITE.getCode()), null);
         ArgumentCaptor<PayFundOrderDO> update = ArgumentCaptor.forClass(PayFundOrderDO.class);

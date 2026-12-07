@@ -24,6 +24,7 @@ import cn.binarywang.wx.miniapp.bean.express.request.WxMaExpressPrinterUpdateReq
 import cn.binarywang.wx.miniapp.bean.express.result.WxMaExpressOrderInfoResult;
 import cn.binarywang.wx.miniapp.bean.shop.request.shipping.*;
 import cn.binarywang.wx.miniapp.bean.shop.response.WxMaOrderShippingInfoBaseResponse;
+import cn.binarywang.wx.miniapp.bean.shop.response.WxMaOrderShippingInfoGetResponse;
 import cn.binarywang.wx.miniapp.config.impl.WxMaRedisBetterConfigImpl;
 import cn.binarywang.wx.miniapp.constant.WxMaConstants;
 import cn.hutool.core.bean.BeanUtil;
@@ -50,6 +51,7 @@ import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaExpressPrinterResp
 import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaExpressPrinterUpdateReqDTO;
 import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaOrderNotifyConfirmReceiveReqDTO;
 import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaOrderUploadShippingInfoReqDTO;
+import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaShippingOrderDTO;
 import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaSubscribeMessageSendReqDTO;
 import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaWaybillTraceReqDTO;
 import cn.iocoder.yudao.module.system.controller.admin.social.vo.client.SocialClientPageReqVO;
@@ -425,6 +427,95 @@ public class SocialClientServiceImpl implements SocialClientService {
                 throw exception(SOCIAL_CLIENT_WEIXIN_MINI_APP_ORDER_UPLOAD_SHIPPING_INFO_ERROR, ex.getError().getErrorMsg());
             }
         }
+    }
+
+    @Override
+    public SocialWxaShippingOrderDTO.Result queryWxaShippingOrder(String appId,
+                                                                 SocialWxaShippingOrderDTO.OrderKey orderKey) {
+        WxMaService service = getWxMaService(UserTypeEnum.MEMBER.getValue());
+        if (!Objects.equals(appId, service.getWxMaConfig().getAppid())) {
+            return SocialWxaShippingOrderDTO.Result.withError("APP_ID_MISMATCH");
+        }
+        if (!orderKey.valid()) {
+            return SocialWxaShippingOrderDTO.Result.withError("INVALID_ORDER_KEY");
+        }
+        WxMaOrderShippingInfoGetRequest request = new WxMaOrderShippingInfoGetRequest();
+        if (orderKey.hasTransactionId()) {
+            request.setTransactionId(orderKey.transactionId());
+        } else {
+            request.setMerchantId(orderKey.merchantId());
+            request.setMerchantTradeNo(orderKey.merchantTradeNo());
+        }
+        try {
+            WxMaOrderShippingInfoGetResponse response = service.getWxMaOrderShippingService().get(request);
+            if (!Objects.equals(response.getErrCode(), 0)) {
+                return shippingResponseError(response.getErrCode());
+            }
+            WxMaOrderShippingInfoBaseResponse.Order order = response.getOrder();
+            if (order == null) {
+                return SocialWxaShippingOrderDTO.Result.withError("ORDER_RESPONSE_EMPTY");
+            }
+            WxMaOrderShippingInfoBaseResponse.Shipping shipping = order.getShipping();
+            List<SocialWxaShippingOrderDTO.Parcel> parcels = shipping == null || shipping.getShippingList() == null
+                    ? List.of() : shipping.getShippingList().stream().map(item ->
+                        new SocialWxaShippingOrderDTO.Parcel(item.getExpressCompany(), item.getTrackingNo())).toList();
+            return new SocialWxaShippingOrderDTO.Result(null, order.getTransactionId(), order.getMerchantId(),
+                    order.getSubMerchantId(), order.getMerchantTradeNo(), order.getOpenId(), order.getOrderState(),
+                    shipping == null ? null : shipping.getLogisticsType(),
+                    shipping != null && Boolean.TRUE.equals(shipping.getFinishShipping()), parcels);
+        } catch (WxErrorException ex) {
+            return SocialWxaShippingOrderDTO.Result.withError(String.valueOf(ex.getError().getErrorCode()));
+        }
+    }
+
+    @Override
+    public SocialWxaShippingOrderDTO.Result uploadWxaShippingOrder(SocialWxaShippingOrderDTO.Upload request) {
+        WxMaService service = getWxMaService(UserTypeEnum.MEMBER.getValue());
+        if (!Objects.equals(request.appId(), service.getWxMaConfig().getAppid())) {
+            return SocialWxaShippingOrderDTO.Result.withError("APP_ID_MISMATCH");
+        }
+        SocialWxaShippingOrderDTO.OrderKey childKey = request.childOrderKey();
+        if (!request.orderKey().valid() || childKey != null && (!childKey.valid()
+                || childKey.hasTransactionId() != request.orderKey().hasTransactionId())) {
+            return SocialWxaShippingOrderDTO.Result.withError("INVALID_ORDER_KEY");
+        }
+        ShippingListBean.ShippingListBeanBuilder item = ShippingListBean.builder().itemDesc(request.itemDesc());
+        if (Objects.equals(request.logisticsType(), SocialWxaOrderUploadShippingInfoReqDTO.LOGISTICS_TYPE_EXPRESS)) {
+            item.trackingNo(request.trackingNo()).expressCompany(request.expressCompany());
+            if (request.receiverContact() != null) {
+                item.contact(ContactBean.builder().receiverContact(request.receiverContact()).build());
+            }
+        }
+        List<ShippingListBean> parcels = singletonList(item.build());
+        OrderKeyBean parent = toWxOrderKey(request.orderKey());
+        PayerBean payer = PayerBean.builder().openid(request.openId()).build();
+        try {
+            WxMaOrderShippingInfoBaseResponse response;
+            if (childKey == null) {
+                response = service.getWxMaOrderShippingService().upload(WxMaOrderShippingInfoUploadRequest.builder()
+                        .orderKey(parent).payer(payer).logisticsType(request.logisticsType()).deliveryMode(1)
+                        .uploadTime(request.uploadTime()).shippingList(parcels).build());
+            } else {
+                WxMaOrderCombinedShippingInfoUploadRequest.SubOrderBean child =
+                        WxMaOrderCombinedShippingInfoUploadRequest.SubOrderBean.builder().orderKey(toWxOrderKey(childKey))
+                                .logisticsType(request.logisticsType()).deliveryMode(1).shippingList(parcels).build();
+                response = service.getWxMaOrderShippingService().upload(WxMaOrderCombinedShippingInfoUploadRequest.builder()
+                        .orderKey(parent).payer(payer).uploadTime(request.uploadTime()).subOrders(singletonList(child)).build());
+            }
+            return Objects.equals(response.getErrCode(), 0) ? SocialWxaShippingOrderDTO.Result.uploaded()
+                    : shippingResponseError(response.getErrCode());
+        } catch (WxErrorException ex) {
+            return SocialWxaShippingOrderDTO.Result.withError(String.valueOf(ex.getError().getErrorCode()));
+        }
+    }
+
+    private static SocialWxaShippingOrderDTO.Result shippingResponseError(Integer errorCode) {
+        return SocialWxaShippingOrderDTO.Result.withError(errorCode == null ? "ORDER_RESPONSE_EMPTY" : errorCode.toString());
+    }
+
+    private static OrderKeyBean toWxOrderKey(SocialWxaShippingOrderDTO.OrderKey key) {
+        return key.hasTransactionId() ? OrderKeyBean.builder().orderNumberType(2).transactionId(key.transactionId()).build()
+                : OrderKeyBean.builder().orderNumberType(1).mchId(key.merchantId()).outTradeNo(key.merchantTradeNo()).build();
     }
 
     @Override

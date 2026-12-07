@@ -1,11 +1,15 @@
 package cn.iocoder.yudao.module.trade.controller.admin.order.vo;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import java.time.LocalDateTime;
 
 @Data
 public class TradeOrderSubRespVO {
+
+    @Schema(description = "微信发货同步情况")
+    private TradeOrderWechatShippingRespVO wechatShipping;
     private Long id;
     private Long orderId;
     private String no;

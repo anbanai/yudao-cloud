@@ -101,6 +101,8 @@ public interface ErrorCodeConstants {
     ErrorCode EXPRESS_API_QUERY_FAILED = new ErrorCode(1_011_004_102, "快递查询返回失败，原因：{}");
 
     // ========== 微信物流助手 1-011-004-200 ==========
+    ErrorCode ORDER_WECHAT_RECEIPT_UNCONFIRMED = new ErrorCode(1_011_004_211, "微信侧尚未确认收货，请在微信确认后刷新");
+    ErrorCode ORDER_WECHAT_SHIPPING_RETRY_UNAVAILABLE = new ErrorCode(1_011_004_212, "当前订单没有可重试的微信发货任务");
     ErrorCode WECHAT_LOGISTICS_CONFIG_NOT_EXISTS = new ErrorCode(1_011_004_200, "微信物流助手配置不存在");
     ErrorCode WECHAT_LOGISTICS_CONFIG_INVALID = new ErrorCode(1_011_004_201, "微信物流助手配置不完整");
     ErrorCode WECHAT_LOGISTICS_ACCOUNT_NOT_AVAILABLE = new ErrorCode(1_011_004_202, "微信物流助手没有可用的顺丰账号");

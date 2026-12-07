@@ -13,6 +13,8 @@ import cn.iocoder.yudao.module.trade.convert.order.TradeOrderConvert;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderLogDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeWechatShippingTaskDO;
+import cn.iocoder.yudao.module.trade.service.order.TradeWechatShippingService;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderLogService;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderQueryService;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderUpdateService;
@@ -56,6 +58,8 @@ public class TradeOrderController {
     private LogisticsWaybillService logisticsWaybillService;
     @Resource
     private TradeOrderQueryService tradeOrderQueryService;
+    @Resource
+    private TradeWechatShippingService tradeWechatShippingService;
     @Resource
     private TradeOrderLogService tradeOrderLogService;
 
@@ -143,6 +147,10 @@ public class TradeOrderController {
         List<TradeOrderLogDO> orderLogs = tradeOrderLogService.getOrderLogListByOrderId(id);
         TradeOrderDetailRespVO result = TradeOrderConvert.INSTANCE.convert(order, orderItems, orderLogs, user, brokerageUser);
         result.setSubOrders(BeanUtils.toBean(subOrders, TradeOrderSubRespVO.class));
+        List<TradeWechatShippingTaskDO> shippingTasks = tradeWechatShippingService.getTasks(id);
+        result.setWechatShipping(TradeOrderWechatShippingRespVO.summarize(shippingTasks));
+        result.getSubOrders().forEach(sub -> sub.setWechatShipping(TradeOrderWechatShippingRespVO.summarize(
+                shippingTasks.stream().filter(task -> sub.getId().equals(task.getSubOrderId())).toList())));
         return success(result);
     }
 
@@ -160,6 +168,15 @@ public class TradeOrderController {
     @PreAuthorize("@ss.hasPermission('trade:order:update')")
     public CommonResult<Boolean> deliveryOrder(@RequestBody TradeOrderDeliveryReqVO deliveryReqVO) {
         logisticsWaybillService.deliverManually(deliveryReqVO);
+        return success(true);
+    }
+
+    @PutMapping("/retry-wechat-shipping")
+    @Operation(summary = "重新排队处理微信发货任务")
+    @PreAuthorize("@ss.hasPermission('trade:order:update')")
+    public CommonResult<Boolean> retryWechatShipping(@RequestParam("id") Long id,
+            @RequestParam(value = "subOrderId", required = false) Long subOrderId) {
+        tradeWechatShippingService.retry(id, subOrderId);
         return success(true);
     }
 

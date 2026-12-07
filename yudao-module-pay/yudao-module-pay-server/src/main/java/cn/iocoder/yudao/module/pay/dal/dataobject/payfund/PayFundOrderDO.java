@@ -59,6 +59,11 @@ public class PayFundOrderDO extends TenantBaseDO {
 
     /** 清算状态与分账状态分别维护，支付成功不等于资金处理成功。 */
     private Integer clearingStatus;
+    private String fundControlStatus;
+    private LocalDateTime fundUnfrozenTime;
+    /** 微信小程序 AppID 快照，与支付系统 App ID 独立。 */
+    private String wxAppId;
+
     private Integer divideStatus;
     private Integer retryCount;
     private LocalDateTime nextRetryTime;

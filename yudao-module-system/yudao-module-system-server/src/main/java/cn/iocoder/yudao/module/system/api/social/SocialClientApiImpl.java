@@ -111,6 +111,16 @@ public class SocialClientApiImpl implements SocialClientApi {
     }
 
     @Override
+    public CommonResult<SocialWxaShippingOrderDTO.Result> queryWxaShippingOrder(SocialWxaShippingOrderDTO.Query request) {
+        return success(socialClientService.queryWxaShippingOrder(request.appId(), request.orderKey()));
+    }
+
+    @Override
+    public CommonResult<SocialWxaShippingOrderDTO.Result> uploadWxaShippingOrder(SocialWxaShippingOrderDTO.Upload request) {
+        return success(socialClientService.uploadWxaShippingOrder(request));
+    }
+
+    @Override
     public CommonResult<Boolean> notifyWxaOrderConfirmReceive(Integer userType, SocialWxaOrderNotifyConfirmReceiveReqDTO reqDTO) {
         socialClientService.notifyWxaOrderConfirmReceive(userType, reqDTO);
         return success(true);

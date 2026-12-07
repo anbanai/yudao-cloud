@@ -44,6 +44,7 @@ public class PayRefundFundDetailDO extends TenantBaseDO {
     private Integer price;
     /** 退款与资金归还分别追踪，避免退款成功掩盖归还异常。 */
     private Integer refundStatus;
+    private Boolean duringFundControl;
     private Integer divideBackStatus;
     private Integer status;
     private String reason;

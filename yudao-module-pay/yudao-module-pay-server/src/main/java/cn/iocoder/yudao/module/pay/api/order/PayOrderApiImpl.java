@@ -1,7 +1,9 @@
 package cn.iocoder.yudao.module.pay.api.order;
 
+import cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.pay.api.order.dto.PayOrderCreateReqDTO;
+import cn.iocoder.yudao.module.pay.api.order.dto.PayWechatShippingOrderRespDTO;
 import cn.iocoder.yudao.module.pay.api.order.dto.PayOrderRespDTO;
 import cn.iocoder.yudao.module.pay.api.order.dto.PayOrderUpdatePriceReqDTO;
 import cn.iocoder.yudao.module.pay.convert.order.PayOrderConvert;
@@ -30,6 +32,13 @@ public class PayOrderApiImpl implements PayOrderApi {
     public CommonResult<PayOrderRespDTO> getOrder(Long id) {
         PayOrderDO order = payOrderService.getOrder(id);
         return success(PayOrderConvert.INSTANCE.convert2(order));
+    }
+
+    @Override
+    @ApiAccessLog(responseEnable = false)
+    public CommonResult<PayWechatShippingOrderRespDTO> getWechatShippingOrder(Long payOrderId, Long tradeOrderId,
+                                                                             Long tradeOrderSubId) {
+        return success(payOrderService.getWechatShippingOrder(payOrderId, tradeOrderId, tradeOrderSubId));
     }
 
     @Override

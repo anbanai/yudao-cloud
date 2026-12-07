@@ -15,6 +15,7 @@ import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayP
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayCombinedOrderValidator;
 import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.pay.api.order.dto.PayOrderCreateReqDTO;
+import cn.iocoder.yudao.module.pay.api.order.dto.PayWechatShippingOrderRespDTO;
 import cn.iocoder.yudao.module.pay.api.order.dto.PayOrderDividePlanDTO;
 import cn.iocoder.yudao.module.pay.controller.admin.order.vo.PayOrderExportReqVO;
 import cn.iocoder.yudao.module.pay.controller.admin.order.vo.PayOrderPageReqVO;
@@ -25,9 +26,11 @@ import cn.iocoder.yudao.module.pay.dal.dataobject.app.PayAppDO;
 import cn.iocoder.yudao.module.pay.dal.dataobject.channel.PayChannelDO;
 import cn.iocoder.yudao.module.pay.dal.dataobject.order.PayOrderDO;
 import cn.iocoder.yudao.module.pay.dal.dataobject.order.PayOrderExtensionDO;
+import cn.iocoder.yudao.module.pay.dal.dataobject.payfund.PayFundDetailDO;
 import cn.iocoder.yudao.module.pay.dal.dataobject.payfund.PayFundOrderDO;
 import cn.iocoder.yudao.module.pay.dal.mysql.order.PayOrderExtensionMapper;
 import cn.iocoder.yudao.module.pay.dal.mysql.order.PayOrderMapper;
+import cn.iocoder.yudao.module.pay.dal.mysql.payfund.PayFundDetailMapper;
 import cn.iocoder.yudao.module.pay.dal.redis.no.PayNoRedisDAO;
 import cn.iocoder.yudao.module.pay.enums.notify.PayNotifyTypeEnum;
 import cn.iocoder.yudao.module.pay.enums.PayChannelEnum;
@@ -80,6 +83,8 @@ public class PayOrderServiceImpl implements PayOrderService {
     private PayOrderExtensionMapper orderExtensionMapper;
     @Resource
     private PayNoRedisDAO noRedisDAO;
+    @Resource
+    private PayFundDetailMapper fundDetailMapper;
 
     @Resource
     private PayAppService appService;
@@ -91,6 +96,50 @@ public class PayOrderServiceImpl implements PayOrderService {
     /** 资金域在按需启用时才参与支付主流程，保持普通渠道和独立单元测试兼容。 */
     @Autowired(required = false)
     private ObjectProvider<PayFundService> payFundServiceProvider;
+
+    @Override
+    public PayWechatShippingOrderRespDTO getWechatShippingOrder(Long payOrderId, Long tradeOrderId, Long tradeOrderSubId) {
+        PayOrderDO order = orderMapper.selectById(payOrderId);
+        if (order == null || !PayOrderStatusEnum.isSuccessOrRefund(order.getStatus())
+                || !PayChannelEnum.YEEPAY_WX_LITE.getCode().equals(order.getChannelCode())) {
+            return null;
+        }
+        PayFundService service = getPayFundService();
+        PayFundOrderDO fundOrder = service == null ? null : service.getFundOrderByPayOrderId(payOrderId);
+        if (fundOrder == null || StrUtil.isBlank(fundOrder.getWxAppId())) {
+            return null;
+        }
+        List<PayFundDetailDO> fundDetails = fundDetailMapper.selectListByFundOrderId(fundOrder.getId());
+        List<PayFundDetailDO> matches = fundDetails.stream()
+                .filter(row -> Objects.equals(row.getTradeOrderId(), tradeOrderId)
+                        && (tradeOrderSubId == null || Objects.equals(row.getTradeOrderSubId(), tradeOrderSubId)))
+                .toList();
+        if (matches.size() != 1) {
+            return null;
+        }
+        PayOrderExtensionDO extension = orderExtensionMapper.selectById(order.getExtensionId());
+        if (extension == null || !PayOrderStatusEnum.isSuccess(extension.getStatus())) {
+            return null;
+        }
+        Map<String, String> extras = extension.getChannelExtras();
+        String payer = extras == null ? null : StrUtil.blankToDefault(extras.get("openId"), extras.get("openid"));
+        if (StrUtil.isBlank(payer)) {
+            return null;
+        }
+        PayClient<?> client = channelService.getPayClient(order.getChannelId());
+        if (!(client instanceof YeepayPayClient yeepay)) {
+            return null;
+        }
+        PayOrderRespDTO recorded = JsonUtils.parseObjectQuietly(extension.getChannelNotifyData(), PayOrderRespDTO.class);
+        PayWechatShippingOrderRespDTO result = YeepayWechatShippingOrder.resolve(fundOrder, fundDetails.size(),
+                matches.get(0), payer, recorded, yeepay.getConfig().getWechatTransactionIdField());
+        if (result != null) {
+            return result;
+        }
+        PayOrderRespDTO queried = queryOrderWithSnapshot(yeepay, extension);
+        return YeepayWechatShippingOrder.resolve(fundOrder, fundDetails.size(),
+                matches.get(0), payer, queried, yeepay.getConfig().getWechatTransactionIdField());
+    }
 
     @Override
     public PayOrderDO getOrder(Long id) {
@@ -194,6 +243,19 @@ public class PayOrderServiceImpl implements PayOrderService {
             if (originalFund == null || StrUtil.isBlank(originalFund.getParentMerchantNo())
                     || StrUtil.isBlank(originalFund.getCombineOrderToken())) {
                 throw exception(PAY_ORDER_DIVIDE_PLAN_INVALID);
+            }
+            if (StrUtil.isNotBlank(originalFund.getWxAppId()) && client instanceof YeepayPayClient yeepay
+                    && !Objects.equals(originalFund.getWxAppId(), yeepay.getConfig().getAppId())) {
+                throw exception(PAY_ORDER_DIVIDE_PLAN_INVALID);
+            }
+            Map<String, String> originalExtras = orderExtension.getChannelExtras();
+            if (originalExtras != null && StrUtil.isNotBlank(originalFund.getWxAppId())) {
+                channelExtras.remove("openId");
+                channelExtras.remove("openid");
+                String payer = StrUtil.blankToDefault(originalExtras.get("openId"), originalExtras.get("openid"));
+                if (StrUtil.isNotBlank(payer)) {
+                    channelExtras.put("openId", payer);
+                }
             }
             channelExtras.put("token", originalFund.getCombineOrderToken());
             unifiedOrderReqDTO.setChannelExtras(channelExtras)
