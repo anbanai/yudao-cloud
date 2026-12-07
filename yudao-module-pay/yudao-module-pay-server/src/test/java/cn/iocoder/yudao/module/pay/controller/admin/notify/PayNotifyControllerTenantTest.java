@@ -11,8 +11,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.util.ReflectionTestUtils;
+
+import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -53,12 +56,12 @@ class PayNotifyControllerTenantTest {
                 "_trustedChannelId", 999L, "_trustedAppId", 888L);
         YeepayPayClient.VerifiedCallback verified = new YeepayPayClient.VerifiedCallback(payload,
                 new YeepayPayClient.YeepayCallbackAck("SUCCESS", "text/plain", Map.of()));
-        when(client.handlePaymentNotify(any(), any(), any())).thenReturn(verified);
-        when(client.handleClearingNotify(any(), any(), any())).thenReturn(verified);
-        when(client.handleDivideNotify(any(), any(), any())).thenReturn(verified);
-        when(client.handleRefundNotify(any(), any(), any())).thenReturn(verified);
-        when(client.handleDivideBackNotify(any(), any(), any())).thenReturn(verified);
-        when(client.handleMerchantNotify(any(), any(), any())).thenReturn(verified);
+        when(client.handlePaymentNotify(any(), any(), any(), anyString())).thenReturn(verified);
+        when(client.handleClearingNotify(any(), any(), any(), anyString())).thenReturn(verified);
+        when(client.handleDivideNotify(any(), any(), any(), anyString())).thenReturn(verified);
+        when(client.handleRefundNotify(any(), any(), any(), anyString())).thenReturn(verified);
+        when(client.handleDivideBackNotify(any(), any(), any(), anyString())).thenReturn(verified);
+        when(client.handleMerchantNotify(any(), any(), any(), anyString())).thenReturn(verified);
         List<Long> observedTenants = new ArrayList<>();
         List<Boolean> observedIgnore = new ArrayList<>();
         when(fundService.acceptYeepayEvent(eq(eventType), anyMap(), anyString())).thenAnswer(invocation -> {
@@ -86,10 +89,12 @@ class PayNotifyControllerTenantTest {
         TenantContextHolder.setTenantId(99L);
         TenantContextHolder.setIgnore(true);
 
-        controller.getClass().getMethod("notifyYeepay" + callback, Long.class, Map.class, String.class, Map.class)
+        controller.getClass().getMethod("notifyYeepay" + callback,
+                        Long.class, Map.class, String.class, Map.class, HttpServletRequest.class)
                 .invoke(controller, 10L, Map.of("response", "provider-encrypted-response"), "verified-body",
                         Map.of("x-yop-sign", "provider-signature", "Authorization", "login-token",
-                                "Cookie", "session-cookie", "X-Trace", "unrelated-header"));
+                                "Cookie", "session-cookie", "X-Trace", "unrelated-header"),
+                        new MockHttpServletRequest("POST", "/admin-api/pay/notify/yeepay/" + eventType));
         assertThat(TenantContextHolder.getTenantId()).isEqualTo(99L);
         assertThat(TenantContextHolder.isIgnore()).isTrue();
         // 模拟线程池执行时继承了入口的 TenantIgnore，而不是依赖线程上下文恰好正确。
@@ -117,14 +122,15 @@ class PayNotifyControllerTenantTest {
         channel.setTenantId(42L);
         when(channels.getPayClient(10L)).thenReturn(client);
         when(channels.validExistingPayChannel(10L)).thenReturn(channel);
-        when(client.handleClearingNotify(any(), any(), any())).thenReturn(new YeepayPayClient.VerifiedCallback(
+        when(client.handleClearingNotify(any(), any(), any(), anyString())).thenReturn(new YeepayPayClient.VerifiedCallback(
                 Map.of("orderId", "P-1", "clearStatus", "SUCCESS"),
                 new YeepayPayClient.YeepayCallbackAck("SUCCESS", "text/plain", Map.of())));
         when(funds.acceptYeepayEvent(eq("clearing"), anyMap(), anyString())).thenReturn(true);
         doThrow(new org.springframework.core.task.TaskRejectedException("queue saturated"))
                 .when(executor).execute(any(Runnable.class));
 
-        var response = controller.notifyYeepayClearing(10L, Map.of(), "signed-body", Map.of());
+        var response = controller.notifyYeepayClearing(10L, Map.of(), "signed-body", Map.of(),
+                new MockHttpServletRequest("POST", "/admin-api/pay/notify/yeepay/clearing"));
 
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(response.getBody()).isEqualTo("SUCCESS");

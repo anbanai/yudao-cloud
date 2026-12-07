@@ -39,6 +39,7 @@ import org.springframework.web.bind.annotation.*;
 import jakarta.annotation.Resource;
 import jakarta.annotation.security.PermitAll;
 import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
@@ -82,7 +83,8 @@ public class PayNotifyController {
     public ResponseEntity<String> notifyOrder(@PathVariable("channelId") Long channelId,
                                              @RequestParam(required = false) Map<String, String> params,
                                              @RequestBody(required = false) String body,
-                                             @RequestHeader Map<String, String> headers) {
+                                             @RequestHeader Map<String, String> headers,
+                                             HttpServletRequest request) {
         log.info("[notifyOrder][channelId({}) 收到支付回调，参数数({})，报文长度({})]",
                 channelId, params == null ? 0 : params.size(), body == null ? 0 : body.length());
         // 1. 校验支付渠道是否存在
@@ -92,7 +94,7 @@ public class PayNotifyController {
             throw exception(CHANNEL_NOT_FOUND);
         }
         if (payClient instanceof YeepayPayClient) {
-            return notifyYeepayPayment(channelId, params, body, headers);
+            return notifyYeepayPayment(channelId, params, body, headers, request);
         }
 
         // 2. 解析通知数据
@@ -108,7 +110,8 @@ public class PayNotifyController {
     public ResponseEntity<String> notifyRefund(@PathVariable("channelId") Long channelId,
                                               @RequestParam(required = false) Map<String, String> params,
                                               @RequestBody(required = false) String body,
-                                              @RequestHeader Map<String, String> headers) {
+                                              @RequestHeader Map<String, String> headers,
+                                              HttpServletRequest request) {
         log.info("[notifyRefund][channelId({}) 收到退款回调，参数数({})，报文长度({})]",
                 channelId, params == null ? 0 : params.size(), body == null ? 0 : body.length());
         // 1. 校验支付渠道是否存在
@@ -118,7 +121,7 @@ public class PayNotifyController {
             throw exception(CHANNEL_NOT_FOUND);
         }
         if (payClient instanceof YeepayPayClient) {
-            return notifyYeepayRefund(channelId, params, body, headers);
+            return notifyYeepayRefund(channelId, params, body, headers, request);
         }
 
         // 2. 解析通知数据
@@ -157,9 +160,11 @@ public class PayNotifyController {
     public ResponseEntity<String> notifyYeepayPayment(@RequestParam("channelId") Long channelId,
                                                       @RequestParam(required = false) Map<String, String> params,
                                                       @RequestBody(required = false) String body,
-                                                      @RequestHeader Map<String, String> headers) {
+                                                      @RequestHeader Map<String, String> headers,
+                                                      HttpServletRequest request) {
         YeepayPayClient client = getYeepayClient(channelId);
-        YeepayPayClient.VerifiedCallback verified = client.handlePaymentNotify(params, body, headers);
+        YeepayPayClient.VerifiedCallback verified = client.handlePaymentNotify(
+                params, body, headers, request.getRequestURI());
         PayChannelDO channel = channelService.validExistingPayChannel(channelId);
         Map<String, Object> event = trustedYeepayEvent(channel, verified.event());
         acceptAndSubmitYeepayEvent(channel, "payment", event, originalYeepayEnvelope(params, body, headers),
@@ -174,9 +179,11 @@ public class PayNotifyController {
     public ResponseEntity<String> notifyYeepayClearing(@RequestParam("channelId") Long channelId,
                                                        @RequestParam(required = false) Map<String, String> params,
                                                        @RequestBody(required = false) String body,
-                                                       @RequestHeader Map<String, String> headers) {
+                                                       @RequestHeader Map<String, String> headers,
+                                                       HttpServletRequest request) {
         YeepayPayClient client = getYeepayClient(channelId);
-        YeepayPayClient.VerifiedCallback verified = client.handleClearingNotify(params, body, headers);
+        YeepayPayClient.VerifiedCallback verified = client.handleClearingNotify(
+                params, body, headers, request.getRequestURI());
         PayChannelDO channel = channelService.validExistingPayChannel(channelId);
         Map<String, Object> event = trustedYeepayEvent(channel, verified.event());
         acceptAndSubmitYeepayEvent(channel, "clearing", event, originalYeepayEnvelope(params, body, headers),
@@ -191,9 +198,11 @@ public class PayNotifyController {
     public ResponseEntity<String> notifyYeepayDivide(@RequestParam("channelId") Long channelId,
                                                      @RequestParam(required = false) Map<String, String> params,
                                                      @RequestBody(required = false) String body,
-                                                     @RequestHeader Map<String, String> headers) {
+                                                     @RequestHeader Map<String, String> headers,
+                                                     HttpServletRequest request) {
         YeepayPayClient client = getYeepayClient(channelId);
-        YeepayPayClient.VerifiedCallback verified = client.handleDivideNotify(params, body, headers);
+        YeepayPayClient.VerifiedCallback verified = client.handleDivideNotify(
+                params, body, headers, request.getRequestURI());
         PayChannelDO channel = channelService.validExistingPayChannel(channelId);
         Map<String, Object> event = trustedYeepayEvent(channel, verified.event());
         acceptAndSubmitYeepayEvent(channel, "divide", event, originalYeepayEnvelope(params, body, headers),
@@ -208,9 +217,11 @@ public class PayNotifyController {
     public ResponseEntity<String> notifyYeepayRefund(@RequestParam("channelId") Long channelId,
                                                      @RequestParam(required = false) Map<String, String> params,
                                                      @RequestBody(required = false) String body,
-                                                     @RequestHeader Map<String, String> headers) {
+                                                     @RequestHeader Map<String, String> headers,
+                                                     HttpServletRequest request) {
         YeepayPayClient client = getYeepayClient(channelId);
-        YeepayPayClient.VerifiedCallback verified = client.handleRefundNotify(params, body, headers);
+        YeepayPayClient.VerifiedCallback verified = client.handleRefundNotify(
+                params, body, headers, request.getRequestURI());
         PayChannelDO channel = channelService.validExistingPayChannel(channelId);
         Map<String, Object> event = trustedYeepayEvent(channel, verified.event());
         acceptAndSubmitYeepayEvent(channel, "refund", event, originalYeepayEnvelope(params, body, headers),
@@ -225,9 +236,11 @@ public class PayNotifyController {
     public ResponseEntity<String> notifyYeepayDivideBack(@RequestParam("channelId") Long channelId,
                                                          @RequestParam(required = false) Map<String, String> params,
                                                          @RequestBody(required = false) String body,
-                                                         @RequestHeader Map<String, String> headers) {
+                                                         @RequestHeader Map<String, String> headers,
+                                                         HttpServletRequest request) {
         YeepayPayClient client = getYeepayClient(channelId);
-        YeepayPayClient.VerifiedCallback verified = client.handleDivideBackNotify(params, body, headers);
+        YeepayPayClient.VerifiedCallback verified = client.handleDivideBackNotify(
+                params, body, headers, request.getRequestURI());
         PayChannelDO channel = channelService.validExistingPayChannel(channelId);
         Map<String, Object> event = trustedYeepayEvent(channel, verified.event());
         acceptAndSubmitYeepayEvent(channel, "divide-back", event, originalYeepayEnvelope(params, body, headers),
@@ -242,9 +255,11 @@ public class PayNotifyController {
     public ResponseEntity<String> notifyYeepayMerchant(@RequestParam("channelId") Long channelId,
                                                        @RequestParam(required = false) Map<String, String> params,
                                                        @RequestBody(required = false) String body,
-                                                       @RequestHeader Map<String, String> headers) {
+                                                       @RequestHeader Map<String, String> headers,
+                                                       HttpServletRequest request) {
         YeepayPayClient client = getYeepayClient(channelId);
-        YeepayPayClient.VerifiedCallback verified = client.handleMerchantNotify(params, body, headers);
+        YeepayPayClient.VerifiedCallback verified = client.handleMerchantNotify(
+                params, body, headers, request.getRequestURI());
         PayChannelDO channel = channelService.validExistingPayChannel(channelId);
         Map<String, Object> event = trustedYeepayEvent(channel, verified.event());
         acceptAndSubmitYeepayEvent(channel, "merchant", event, originalYeepayEnvelope(params, body, headers),

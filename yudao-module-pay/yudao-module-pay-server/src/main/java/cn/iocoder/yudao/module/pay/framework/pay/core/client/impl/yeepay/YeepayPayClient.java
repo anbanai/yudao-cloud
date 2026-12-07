@@ -88,7 +88,6 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
     private static final String CLEARING_CALLBACK_PATH = "/pay/notify/yeepay/clearing";
     private static final String DIVIDE_CALLBACK_PATH = "/pay/notify/yeepay/divide";
     private static final String DIVIDE_BACK_CALLBACK_PATH = "/pay/notify/yeepay/divide-back";
-    private static final String MERCHANT_CALLBACK_PATH = "/pay/notify/yeepay/merchant";
     private static final DateTimeFormatter YEEPAY_DATETIME_FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final Set<String> SENSITIVE_PAYLOAD_KEYS = Set.of(
@@ -939,36 +938,38 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
      * invoking the registered handler and creates the protocol-correct ACK afterwards. Calling
      * parse() first and handle() second would verify and decrypt the same envelope twice, and is
      * especially unsafe for SM2/SM4 callbacks. The handler below only captures the already parsed
-     * callback; all business work remains in the application outbox.</p>
+     * callback; all business work remains in the application outbox. The request path must be
+     * the actual HTTP URI, including the API prefix, because SM2 signs it together with the query
+     * and headers; the unified notification routes may differ from the dedicated routes.</p>
      */
     public VerifiedCallback handlePaymentNotify(Map<String, String> params, String body,
-                                                Map<String, String> headers) {
-        return handleVerifiedCallback(params, body, headers, PAYMENT_CALLBACK_PATH);
+                                                Map<String, String> headers, String requestPath) {
+        return handleVerifiedCallback(params, body, headers, requestPath);
     }
 
     public VerifiedCallback handleClearingNotify(Map<String, String> params, String body,
-                                                 Map<String, String> headers) {
-        return handleVerifiedCallback(params, body, headers, CLEARING_CALLBACK_PATH);
+                                                 Map<String, String> headers, String requestPath) {
+        return handleVerifiedCallback(params, body, headers, requestPath);
     }
 
     public VerifiedCallback handleDivideNotify(Map<String, String> params, String body,
-                                               Map<String, String> headers) {
-        return handleVerifiedCallback(params, body, headers, DIVIDE_CALLBACK_PATH);
+                                               Map<String, String> headers, String requestPath) {
+        return handleVerifiedCallback(params, body, headers, requestPath);
     }
 
     public VerifiedCallback handleRefundNotify(Map<String, String> params, String body,
-                                               Map<String, String> headers) {
-        return handleVerifiedCallback(params, body, headers, REFUND_CALLBACK_PATH);
+                                               Map<String, String> headers, String requestPath) {
+        return handleVerifiedCallback(params, body, headers, requestPath);
     }
 
     public VerifiedCallback handleDivideBackNotify(Map<String, String> params, String body,
-                                                    Map<String, String> headers) {
-        return handleVerifiedCallback(params, body, headers, DIVIDE_BACK_CALLBACK_PATH);
+                                                    Map<String, String> headers, String requestPath) {
+        return handleVerifiedCallback(params, body, headers, requestPath);
     }
 
     public VerifiedCallback handleMerchantNotify(Map<String, String> params, String body,
-                                                  Map<String, String> headers) {
-        return handleVerifiedCallback(params, body, headers, MERCHANT_CALLBACK_PATH);
+                                                  Map<String, String> headers, String requestPath) {
+        return handleVerifiedCallback(params, body, headers, requestPath);
     }
 
     /** Verified business event plus the exact SDK-generated HTTP acknowledgement. */
