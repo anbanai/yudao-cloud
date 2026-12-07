@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsPrin
 import org.apache.ibatis.annotations.Mapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Mapper
@@ -34,6 +35,19 @@ public interface TradeLogisticsPrintDeviceMapper extends BaseMapperX<TradeLogist
                 .eq(TradeLogisticsPrintDeviceDO::getMerchantId, merchantId)
                 .eq(TradeLogisticsPrintDeviceDO::getStatus, 0)
                 .eq(TradeLogisticsPrintDeviceDO::getDefaultFlag, true)
+                .last("LIMIT 1"));
+    }
+
+    default TradeLogisticsPrintDeviceDO selectOnlineEnabled(Long merchantId, LocalDateTime onlineAfter) {
+        return selectOne(new LambdaQueryWrapperX<TradeLogisticsPrintDeviceDO>()
+                .eq(TradeLogisticsPrintDeviceDO::getMerchantId, merchantId)
+                .eq(TradeLogisticsPrintDeviceDO::getStatus, 0)
+                .ge(TradeLogisticsPrintDeviceDO::getLastPollTime, onlineAfter)
+                .le(TradeLogisticsPrintDeviceDO::getLastPollTime, LocalDateTime.now())
+                .isNull(TradeLogisticsPrintDeviceDO::getEnrollmentKey)
+                .notLikeRight(TradeLogisticsPrintDeviceDO::getDeviceCode, "pending-")
+                .orderByDesc(TradeLogisticsPrintDeviceDO::getDefaultFlag)
+                .orderByDesc(TradeLogisticsPrintDeviceDO::getLastPollTime)
                 .last("LIMIT 1"));
     }
 

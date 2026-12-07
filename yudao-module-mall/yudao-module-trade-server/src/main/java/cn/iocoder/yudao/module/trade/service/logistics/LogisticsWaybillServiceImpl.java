@@ -55,6 +55,7 @@ import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.*;
 public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
 
     private static final String SF_DUPLICATE_ORDER = "8016";
+    private static final long DEVICE_ONLINE_TIMEOUT_SECONDS = 60;
 
     @Resource private TradeOrderMapper orderMapper;
     @Resource private TradeOrderItemMapper orderItemMapper;
@@ -495,7 +496,7 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
             TradeLogisticsPrintDeviceDO original = deviceMapper.selectById(originalId);
             if (original != null && (merchantId != null && merchantId.equals(original.getMerchantId())
                     || waybill.getCreateRequestSnapshot() == null && original.getMerchantId() == null)) {
-                if (deviceId != null || merchantId == null || isReadyDevice(original)) {
+                if (deviceId != null || merchantId == null || isOnlineDevice(original)) {
                     return requireReadyDevice(original);
                 }
             }
@@ -505,10 +506,12 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
 
     private TradeLogisticsPrintDeviceDO getDevice(Long merchantId, Long deviceId) {
         if (merchantId == null) throw exception(LOGISTICS_DEVICE_NOT_EXISTS);
-        TradeLogisticsPrintDeviceDO device = deviceId == null ? deviceMapper.selectDefaultEnabled(merchantId)
+        TradeLogisticsPrintDeviceDO device = deviceId == null
+                ? deviceMapper.selectOnlineEnabled(merchantId,
+                        LocalDateTime.now().minusSeconds(DEVICE_ONLINE_TIMEOUT_SECONDS))
                 : deviceMapper.selectByIdAndMerchantId(deviceId, merchantId);
         if (deviceId == null && device == null) {
-            throw exception(LOGISTICS_CONFIGURATION_INVALID, "请先为寄件商家连接顺丰打印工作站");
+            throw exception(LOGISTICS_CONFIGURATION_INVALID, "没有在线的顺丰打印工作站，请先启动工作站后重试");
         }
         return requireReadyDevice(device);
     }
@@ -520,7 +523,17 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
         if (!isReadyDevice(device)) {
             throw exception(LOGISTICS_DEVICE_NOT_READY);
         }
+        if (!isOnlineDevice(device)) {
+            throw exception(LOGISTICS_DEVICE_NOT_READY, "打印工作站已离线，请选择最近 60 秒内在线的设备");
+        }
         return device;
+    }
+
+    private boolean isOnlineDevice(TradeLogisticsPrintDeviceDO device) {
+        LocalDateTime lastPollTime = device.getLastPollTime();
+        LocalDateTime now = LocalDateTime.now();
+        return lastPollTime != null && !lastPollTime.isBefore(now.minusSeconds(DEVICE_ONLINE_TIMEOUT_SECONDS))
+                && !lastPollTime.isAfter(now);
     }
 
     private boolean isReadyDevice(TradeLogisticsPrintDeviceDO device) {

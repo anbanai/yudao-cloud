@@ -115,6 +115,23 @@ class LogisticsWaybillServiceImplTest {
     }
 
     @Test
+    void createWaybill_doesNotCreateWaybillWhenNoOnlineDeviceExists() {
+        TradeOrderDO order = new TradeOrderDO().setId(10L).setNo("T10").setStatus(10).setDeliveryType(1)
+                .setRefundStatus(TradeOrderRefundStatusEnum.NONE.getStatus());
+        when(orderMapper.selectByIdForUpdate(10L)).thenReturn(order);
+        when(accountMapper.selectDefaultEnabled()).thenReturn(account());
+        when(deviceMapper.selectOnlineEnabled(eq(30L), any())).thenReturn(null);
+
+        assertThatThrownBy(() -> service.createWaybill(new LogisticsWaybillCreateReqVO()
+                .setOrderId(10L).setSubOrderId(20L)))
+                .hasMessageContaining("没有在线的顺丰打印工作站");
+
+        verify(deviceMapper).selectOnlineEnabled(eq(30L), any());
+        verify(waybillMapper, never()).insert(any(TradeLogisticsWaybillDO.class));
+        verifyNoInteractions(sfClient);
+    }
+
+    @Test
     void createWaybill_timeoutPersistsUnknownAndDoesNotCreatePrintTask() {
         TradeOrderDO order = new TradeOrderDO().setId(10L).setNo("T10").setStatus(10).setDeliveryType(1)
                 .setRefundStatus(TradeOrderRefundStatusEnum.NONE.getStatus());
@@ -122,7 +139,7 @@ class LogisticsWaybillServiceImplTest {
         TradeLogisticsPrintDeviceDO device = readyDevice();
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(order);
         when(accountMapper.selectDefaultEnabled()).thenReturn(account);
-        when(deviceMapper.selectDefaultEnabled(30L)).thenReturn(device);
+        when(deviceMapper.selectOnlineEnabled(eq(30L), any())).thenReturn(device);
         when(waybillMapper.selectByOrderIdForUpdate(10L, 20L)).thenReturn(null);
         doAnswer(invocation -> {
             ((TradeLogisticsWaybillDO) invocation.getArgument(0)).setId(3L);
@@ -152,7 +169,7 @@ class LogisticsWaybillServiceImplTest {
                         .setSenderName("A 仓").setDefaultWeightKg(BigDecimal.ONE)
                         .setPaperWidthMm(76).setPaperHeightMm(130).setDpi(203));
         when(accountMapper.selectDefaultEnabled()).thenReturn(account());
-        when(deviceMapper.selectDefaultEnabled(30L)).thenReturn(readyDevice());
+        when(deviceMapper.selectOnlineEnabled(eq(30L), any())).thenReturn(readyDevice());
         when(sfClient.createWaybill(any(), any())).thenThrow(new SfApiException("TIMEOUT", "timeout", true, null));
 
         var result = service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L)
@@ -192,7 +209,7 @@ class LogisticsWaybillServiceImplTest {
                 pendingWaybill("CREATED").setSfDelegateMerchantId(31L));
         when(taskMapper.selectLatestByWaybillIdForUpdate(3L)).thenReturn(
                 new TradeLogisticsPrintTaskDO().setStatus("FAILED"));
-        when(deviceMapper.selectDefaultEnabled(31L)).thenReturn(readyDevice().setMerchantId(31L));
+        when(deviceMapper.selectOnlineEnabled(eq(31L), any())).thenReturn(readyDevice().setMerchantId(31L));
         service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(20L)
                 .setSfDelegateMerchantId(31L));
         verify(taskMapper).insert(argThat((TradeLogisticsPrintTaskDO t) -> t.getMerchantId().equals(31L)
@@ -211,8 +228,8 @@ class LogisticsWaybillServiceImplTest {
         when(merchantLogisticsConfigService.getRequiredShippingConfig(31L)).thenReturn(new TradeMerchantLogisticsConfigDO()
                 .setMonthlyCard("CARD-31").setServiceCode("1").setSenderName("B 仓").setDefaultWeightKg(BigDecimal.TEN)
                 .setPaperWidthMm(100).setPaperHeightMm(150).setDpi(203));
-        when(deviceMapper.selectDefaultEnabled(30L)).thenReturn(readyDevice());
-        when(deviceMapper.selectDefaultEnabled(31L)).thenReturn(readyDevice().setId(6L).setMerchantId(31L));
+        when(deviceMapper.selectOnlineEnabled(eq(30L), any())).thenReturn(readyDevice());
+        when(deviceMapper.selectOnlineEnabled(eq(31L), any())).thenReturn(readyDevice().setId(6L).setMerchantId(31L));
         when(templateResolver.requireTemplate(any(), eq(100), eq(150), eq(203))).thenReturn("template-b");
         when(sfClient.createWaybill(any(), any())).thenThrow(new SfApiException("TIMEOUT", "timeout", true, null));
 
@@ -237,7 +254,7 @@ class LogisticsWaybillServiceImplTest {
         var waybill = pendingWaybill("FAILED").setCreationRejected(true).setSfDelegateMerchantId(31L);
         when(waybillMapper.selectByOrderIdForUpdate(10L, 20L)).thenReturn(waybill);
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(undeliveredOrder());
-        when(deviceMapper.selectDefaultEnabled(30L)).thenReturn(readyDevice());
+        when(deviceMapper.selectOnlineEnabled(eq(30L), any())).thenReturn(readyDevice());
         var account = account();
         when(accountMapper.selectById(1L)).thenReturn(account);
         when(sfClient.createWaybill(eq(account), any())).thenAnswer(invocation -> {
@@ -292,7 +309,7 @@ class LogisticsWaybillServiceImplTest {
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(undeliveredOrder());
         var account = account();
         when(accountMapper.selectById(1L)).thenReturn(account);
-        when(deviceMapper.selectDefaultEnabled(30L)).thenReturn(readyDevice());
+        when(deviceMapper.selectOnlineEnabled(eq(30L), any())).thenReturn(readyDevice());
         var originalRequest = JsonUtils.parseTree(waybill.getCreateRequestSnapshot());
         when(sfClient.createWaybill(account, originalRequest)).thenThrow(new SfApiException("8016", "重复下单"));
         when(sfClient.queryByProviderOrderNo(account, "original"))
@@ -389,7 +406,7 @@ class LogisticsWaybillServiceImplTest {
         TradeLogisticsPrintTaskDO failedTask = new TradeLogisticsPrintTaskDO().setId(4L).setJobId("JOB-FAILED")
                 .setWaybillId(3L).setStatus(LogisticsPrintTaskStatusEnum.FAILED.name());
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(order);
-        when(deviceMapper.selectDefaultEnabled(30L)).thenReturn(readyDevice());
+        when(deviceMapper.selectOnlineEnabled(eq(30L), any())).thenReturn(readyDevice());
         when(waybillMapper.selectByOrderIdForUpdate(10L, 20L)).thenReturn(waybill);
         when(taskMapper.selectLatestByWaybillIdForUpdate(3L)).thenReturn(failedTask);
 
@@ -417,7 +434,7 @@ class LogisticsWaybillServiceImplTest {
                 .setStatus(LogisticsWaybillStatusEnum.CREATED.name()).setDeliveryStatus("PENDING");
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(order);
         when(accountMapper.selectById(account.getId())).thenReturn(account);
-        when(deviceMapper.selectDefaultEnabled(30L)).thenReturn(readyDevice());
+        when(deviceMapper.selectOnlineEnabled(eq(30L), any())).thenReturn(readyDevice());
         when(waybillMapper.selectByOrderIdForUpdate(10L, 20L)).thenReturn(waybill);
         when(waybillMapper.selectByIdForUpdate(3L)).thenReturn(waybill);
         when(fileApi.isPrivateMasterSupported()).thenReturn(cn.iocoder.yudao.framework.common.pojo.CommonResult.success(true));
@@ -469,7 +486,7 @@ class LogisticsWaybillServiceImplTest {
                 .setProviderOrderNo("YD-null-10").setStatus(LogisticsWaybillStatusEnum.CANCELLED.name());
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(order);
         when(accountMapper.selectDefaultEnabled()).thenReturn(account());
-        when(deviceMapper.selectDefaultEnabled(30L)).thenReturn(readyDevice());
+        when(deviceMapper.selectOnlineEnabled(eq(30L), any())).thenReturn(readyDevice());
         when(waybillMapper.selectByOrderIdForUpdate(10L, 20L)).thenReturn(cancelled);
         doAnswer(invocation -> {
             ((TradeLogisticsWaybillDO) invocation.getArgument(0)).setId(4L);
@@ -495,8 +512,7 @@ class LogisticsWaybillServiceImplTest {
                 .setRefundStatus(TradeOrderRefundStatusEnum.NONE.getStatus());
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(order);
         when(accountMapper.selectDefaultEnabled()).thenReturn(account());
-        when(deviceMapper.selectDefaultEnabled(30L)).thenReturn(new TradeLogisticsPrintDeviceDO()
-                .setId(2L).setDeviceCode("device-1").setStatus(0));
+        when(deviceMapper.selectOnlineEnabled(eq(30L), any())).thenReturn(readyDevice());
         when(sfClient.createWaybill(any(), any()))
                 .thenThrow(new SfApiException("REJECTED", "rejected", false, null));
 
@@ -640,6 +656,6 @@ class LogisticsWaybillServiceImplTest {
 
     private TradeLogisticsPrintDeviceDO readyDevice() {
         return new TradeLogisticsPrintDeviceDO().setMerchantId(30L).setId(2L).setDeviceCode("device-1")
-                .setDeviceName("仓库电脑").setStatus(0);
+                .setDeviceName("仓库电脑").setStatus(0).setLastPollTime(LocalDateTime.now());
     }
 }
