@@ -31,7 +31,6 @@ import cn.iocoder.yudao.module.trade.enums.order.TradeOrderItemAfterSaleStatusEn
 import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfApiException;
 import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfLogisticsClient;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderUpdateService;
-import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressService;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.Resource;
 import org.springframework.dao.DuplicateKeyException;
@@ -73,7 +72,6 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
     @Resource private FileApi fileApi;
     @Resource private ProductSkuApi productSkuApi;
     @Resource private TradeOrderUpdateService orderUpdateService;
-    @Resource private DeliveryExpressService deliveryExpressService;
     @Resource private PlatformTransactionManager transactionManager;
 
     @Override
@@ -452,10 +450,6 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
     @Transactional(rollbackFor = Exception.class)
     public void validateManualDelivery(Long orderId, Long subOrderId, Long logisticsId, String logisticsNo) {
         orderMapper.selectByIdForUpdate(orderId);
-        var express = deliveryExpressService.getDeliveryExpress(logisticsId);
-        if (express != null && "SF".equalsIgnoreCase(express.getCode())) {
-            throw exception(LOGISTICS_SF_MANUAL_DELIVERY_NOT_ALLOWED);
-        }
         TradeLogisticsWaybillDO waybill = subOrderId == null
                 ? waybillMapper.selectActiveByOrderId(orderId)
                 : waybillMapper.selectActiveByOrderId(orderId, subOrderId);

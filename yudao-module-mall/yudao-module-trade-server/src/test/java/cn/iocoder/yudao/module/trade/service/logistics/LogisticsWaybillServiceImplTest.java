@@ -7,14 +7,12 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.product.api.sku.ProductSkuApi;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsWaybillCreateReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.*;
-import cn.iocoder.yudao.module.trade.dal.dataobject.delivery.DeliveryExpressDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.*;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderItemMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderSubMapper;
-import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressService;
 import cn.iocoder.yudao.module.trade.enums.logistics.LogisticsPrintTaskStatusEnum;
 import cn.iocoder.yudao.module.trade.enums.logistics.LogisticsWaybillStatusEnum;
 import cn.iocoder.yudao.module.trade.enums.logistics.WechatLogisticsPrintStatusEnum;
@@ -68,7 +66,6 @@ class LogisticsWaybillServiceImplTest {
     @Mock private ProductSkuApi productSkuApi;
     @Mock private SfLabelTemplateResolver templateResolver;
     @Mock private TradeMerchantLogisticsConfigService merchantLogisticsConfigService;
-    @Mock private DeliveryExpressService deliveryExpressService;
     private LogisticsWaybillServiceImpl service;
 
     @BeforeEach
@@ -77,7 +74,6 @@ class LogisticsWaybillServiceImplTest {
         ReflectionTestUtils.setField(service, "orderMapper", orderMapper);
         ReflectionTestUtils.setField(service, "orderSubMapper", orderSubMapper);
         ReflectionTestUtils.setField(service, "merchantLogisticsConfigService", merchantLogisticsConfigService);
-        ReflectionTestUtils.setField(service, "deliveryExpressService", deliveryExpressService);
         ReflectionTestUtils.setField(service, "orderItemMapper", itemMapper);
         ReflectionTestUtils.setField(service, "accountMapper", accountMapper);
         ReflectionTestUtils.setField(service, "waybillMapper", waybillMapper);
@@ -531,7 +527,6 @@ class LogisticsWaybillServiceImplTest {
     @Test
     void validateManualDelivery_locksOrderBeforeCheckingActiveWaybill() {
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(new TradeOrderDO().setId(10L));
-        when(deliveryExpressService.getDeliveryExpress(8L)).thenReturn(new DeliveryExpressDO().setCode("OTHER"));
         when(waybillMapper.selectActiveByOrderId(10L)).thenReturn(null);
 
         service.validateManualDelivery(10L, 8L, "SF-MANUAL");
@@ -542,12 +537,12 @@ class LogisticsWaybillServiceImplTest {
     }
 
     @Test
-    void validateManualDelivery_rejectsSfExpress() {
-        when(deliveryExpressService.getDeliveryExpress(8L)).thenReturn(new DeliveryExpressDO().setCode("SF"));
+    void validateManualDelivery_allowsSfExpressWithoutActiveWaybill() {
+        when(waybillMapper.selectActiveByOrderId(10L)).thenReturn(null);
 
-        assertThatThrownBy(() -> service.validateManualDelivery(10L, null, 8L, "SF-MANUAL"))
-                .hasMessageContaining("顺丰必须通过顺丰打单流程发货");
-        verifyNoInteractions(waybillMapper);
+        assertThatCode(() -> service.validateManualDelivery(10L, null, 8L, "SF-MANUAL"))
+                .doesNotThrowAnyException();
+        verify(waybillMapper).selectActiveByOrderId(10L);
     }
 
     @Test
