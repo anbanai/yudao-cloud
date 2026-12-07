@@ -1,0 +1,56 @@
+package cn.iocoder.yudao.module.promotion.controller.app.coupon;
+
+import cn.iocoder.yudao.framework.web.core.util.WebFrameworkUtils;
+import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponDO;
+import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponTemplateDO;
+import cn.iocoder.yudao.module.promotion.service.coupon.CouponService;
+import cn.iocoder.yudao.module.promotion.service.coupon.CouponTemplateService;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class AppCouponControllerTest {
+
+    @Mock
+    private CouponService couponService;
+    @Mock
+    private CouponTemplateService couponTemplateService;
+    @InjectMocks
+    private AppCouponController controller;
+
+    @Test
+    void couponPageIncludesTheTemplateUsageDescription() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        WebFrameworkUtils.setLoginUserId(request, 9L);
+        try {
+            CouponDO coupon = new CouponDO().setId(12L).setTemplateId(34L).setName("社群福利券");
+            CouponTemplateDO template = new CouponTemplateDO().setId(34L)
+                    .setDescription("全部商品可用，满30元可用，减免10元优惠券。");
+            when(couponService.getCouponPage(any())).thenReturn(new cn.iocoder.yudao.framework.common.pojo.PageResult<>(List.of(coupon), 1L));
+            when(couponTemplateService.getCouponTemplateList(Set.of(34L))).thenReturn(List.of(template));
+
+            var result = controller.getCouponPage(new cn.iocoder.yudao.module.promotion.controller.app.coupon.vo.coupon.AppCouponPageReqVO());
+
+            assertEquals("全部商品可用，满30元可用，减免10元优惠券。",
+                    result.getCheckedData().getList().get(0).getDescription());
+            verify(couponTemplateService).getCouponTemplateList(Set.of(34L));
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
+    }
+}

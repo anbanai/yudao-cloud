@@ -24,6 +24,9 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Collections;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
@@ -85,7 +88,20 @@ public class AppCouponController {
     public CommonResult<PageResult<AppCouponRespVO>> getCouponPage(AppCouponPageReqVO pageReqVO) {
         PageResult<CouponDO> pageResult = couponService.getCouponPage(
                 CouponConvert.INSTANCE.convert(pageReqVO, Collections.singleton(getLoginUserId())));
-        return success(BeanUtils.toBean(pageResult, AppCouponRespVO.class));
+        PageResult<AppCouponRespVO> response = BeanUtils.toBean(pageResult, AppCouponRespVO.class);
+        if (CollUtil.isEmpty(pageResult.getList())) {
+            return success(response);
+        }
+        Map<Long, CouponTemplateDO> templates = couponTemplateService.getCouponTemplateList(
+                        CollUtil.newHashSet(pageResult.getList().stream().map(CouponDO::getTemplateId).toList()))
+                .stream().collect(Collectors.toMap(CouponTemplateDO::getId, Function.identity()));
+        for (int index = 0; index < pageResult.getList().size(); index++) {
+            CouponTemplateDO template = templates.get(pageResult.getList().get(index).getTemplateId());
+            if (template != null) {
+                response.getList().get(index).setDescription(template.getDescription());
+            }
+        }
+        return success(response);
     }
 
     @GetMapping("/get")
