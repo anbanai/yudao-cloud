@@ -146,6 +146,8 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
         if (config.getMaxDivideRecipients() == null) {
             config.setMaxDivideRecipients(5);
         }
+        // 配置更新后在下次请求时重新注册 SDK 凭证。
+        yopClient = null;
     }
 
     @Override

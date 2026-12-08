@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.pay.service.channel;
 import cn.hutool.core.lang.Assert;
 import cn.hutool.core.util.ObjectUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.pay.enums.PayChannelEnum;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.PayClient;
@@ -27,6 +28,7 @@ import java.util.Collection;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.BAD_REQUEST;
 import static cn.iocoder.yudao.module.pay.enums.ErrorCodeConstants.*;
 
 /**
@@ -95,7 +97,11 @@ public class PayChannelServiceImpl implements PayChannelService {
         Assert.notNull(config);
 
         // 验证参数
-        config.validate(validator);
+        try {
+            config.validate(validator);
+        } catch (IllegalArgumentException | IllegalStateException exception) {
+            throw new ServiceException(BAD_REQUEST.getCode(), exception.getMessage());
+        }
         return config;
     }
 

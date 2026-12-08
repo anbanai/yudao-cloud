@@ -12,6 +12,7 @@ import jakarta.validation.Validator;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.test.util.ReflectionTestUtils;
+import com.yeepay.yop.sdk.auth.credentials.PKICredentialsItem;
 import com.yeepay.yop.sdk.service.common.YopClient;
 import com.yeepay.yop.sdk.service.common.response.YopResponse;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.dto.order.PayOrderUnifiedReqDTO;
@@ -1536,6 +1537,34 @@ class YeepayPayClientTest {
                         "test-provider", "test-env", missingAppKey, "missing-serial", null));
         assertFalse(clientError.getMessage().contains(missingAppKey));
         assertFalse(platformError.getMessage().contains(missingAppKey));
+    }
+
+    @Test
+    void refresh_registersRotatedPlatformCertificateOnNextQuery() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.start();
+            KeyPair merchant = keyPair();
+            KeyPair platform = keyPair();
+            YeepayPayClientConfig first = config(merchant).setPlatformCertSerialNo("old-serial")
+                    .setServerUrl(server.url("/").toString()).setMaxRetries(0);
+            useIsolatedSdkSpace(first, server);
+            YeepayPayClient client = new YeepayPayClient(7L, first);
+            client.init();
+            String response = "{\"result\":{\"code\":\"OPR00000\"}}";
+            server.enqueue(new MockResponse().addHeader("Content-Type", "application/json").setBody(response));
+            client.queryCombineOrder("P-1", "PARENT-1");
+
+            YeepayPayClientConfig updated = config(merchant).setPlatformCertSerialNo("new-serial")
+                    .setPublicKey(pem(platform, false)).setServerUrl(first.getServerUrl()).setMaxRetries(0);
+            useIsolatedSdkSpace(updated, server);
+            client.refresh(updated);
+            server.enqueue(new MockResponse().addHeader("Content-Type", "application/json").setBody(response));
+            client.queryCombineOrder("P-1", "PARENT-1");
+
+            var registered = YeepayPlatformCredentialsProvider.INSTANCE.getCredentials(updated.getSdkProvider(),
+                    updated.getSdkEnv(), updated.getAppKey(), "new-serial", null);
+            assertEquals(platform.getPublic(), ((PKICredentialsItem) registered.getCredential()).getPublicKey());
+        }
     }
 
     @Test
