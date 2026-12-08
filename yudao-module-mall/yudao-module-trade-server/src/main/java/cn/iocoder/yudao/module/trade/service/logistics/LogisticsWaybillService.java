@@ -17,6 +17,7 @@ public interface LogisticsWaybillService {
     LogisticsWaybillRespVO reprint(Long id, Long deviceId);
     void cancelWaybill(Long id);
     List<LogisticsTraceRespVO> syncTrace(Long id);
+    List<LogisticsTraceRespVO> queryTrace(String waybillNo);
     List<LogisticsTraceRespVO> getTrace(Long id);
     void validateManualDelivery(Long orderId, Long subOrderId, Long logisticsId, String logisticsNo);
     default void validateManualDelivery(Long orderId, Long logisticsId, String logisticsNo) {

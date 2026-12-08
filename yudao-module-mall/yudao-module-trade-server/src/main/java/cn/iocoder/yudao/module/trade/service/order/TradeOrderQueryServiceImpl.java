@@ -224,13 +224,18 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
         if (express == null) {
             throw exception(EXPRESS_NOT_EXISTS);
         }
-        if ("SF".equalsIgnoreCase(express.getCode()) && StrUtil.isNotBlank(order.getLogisticsNo())) {
+        if ("SF".equalsIgnoreCase(express.getCode())) {
+            if (StrUtil.isBlank(order.getLogisticsNo())) {
+                return Collections.emptyList();
+            }
             TradeLogisticsWaybillDO waybill = tradeLogisticsWaybillMapper
                     .selectCreatedByOrderIdAndWaybillNo(order.getId(), order.getLogisticsNo());
             if (waybill != null) {
                 return logisticsWaybillService.syncTrace(waybill.getId()).stream()
                         .map(TradeOrderQueryServiceImpl::convertSfTrace).toList();
             }
+            return logisticsWaybillService.queryTrace(order.getLogisticsNo()).stream()
+                    .map(TradeOrderQueryServiceImpl::convertSfTrace).toList();
         }
         // 查询物流轨迹
         return getSelf().getExpressTrackList(express.getCode(), order.getLogisticsNo(), order.getReceiverMobile());

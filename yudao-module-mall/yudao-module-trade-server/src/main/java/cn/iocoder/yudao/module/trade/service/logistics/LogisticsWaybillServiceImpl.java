@@ -443,6 +443,20 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
     }
 
     @Override
+    public List<LogisticsTraceRespVO> queryTrace(String waybillNo) {
+        TradeLogisticsAccountDO account = getAccount(null);
+        JsonNode routes = sfClient.queryTrace(account, waybillNo);
+        return extractRoutes(routes).stream()
+                .filter(route -> StrUtil.isNotBlank(route.path("remark").asText())
+                        && parseTime(route.path("acceptTime").asText()) != null)
+                .map(route -> new LogisticsTraceRespVO().setStatus(route.path("opCode").asText())
+                        .setContent(route.path("remark").asText())
+                        .setLocation(route.path("acceptAddress").asText())
+                        .setOperateTime(parseTime(route.path("acceptTime").asText())))
+                .toList();
+    }
+
+    @Override
     public List<LogisticsTraceRespVO> getTrace(Long id) {
         if (waybillMapper.selectById(id) == null) throw exception(LOGISTICS_WAYBILL_NOT_EXISTS);
         return traceMapper.selectListByWaybillId(id).stream().map(this::toTraceResp).toList();

@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.infra.api.file.dto.FileCreateRespDTO;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.product.api.sku.ProductSkuApi;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsWaybillCreateReqVO;
+import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsTraceRespVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.*;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
@@ -687,6 +688,28 @@ class LogisticsWaybillServiceImplTest {
 
         verify(traceMapper, never()).delete(TradeLogisticsTraceDO::getWaybillId, 3L);
         verify(traceMapper, never()).insert(any(TradeLogisticsTraceDO.class));
+    }
+
+    @Test
+    void queryTrace_usesDefaultEnabledAccountWithoutLocalWaybill() {
+        TradeLogisticsAccountDO account = account();
+        when(accountMapper.selectDefaultEnabled()).thenReturn(account);
+        when(sfClient.queryTrace(account, "SF001")).thenReturn(JsonUtils.parseTree("""
+                {"routes":[
+                  {"acceptTime":"2026-09-01 10:00:00","remark":"已揽收","opCode":"50", "acceptAddress":"上海"},
+                  {"acceptTime":"","remark":"缺少时间","opCode":"30"}
+                ]}
+                """));
+
+        List<LogisticsTraceRespVO> tracks = ((LogisticsWaybillService) service).queryTrace("SF001");
+
+        assertThat(tracks).singleElement().satisfies(track -> {
+            assertThat(track.getContent()).isEqualTo("已揽收");
+            assertThat(track.getOperateTime()).isEqualTo(LocalDateTime.of(2026, 9, 1, 10, 0));
+            assertThat(track.getLocation()).isEqualTo("上海");
+        });
+        verify(sfClient).queryTrace(account, "SF001");
+        verifyNoInteractions(traceMapper);
     }
 
     private TradeLogisticsAccountDO account() {

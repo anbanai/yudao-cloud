@@ -63,6 +63,16 @@ class TradeOrderQueryServiceImplTest {
         });
     }
 
+    @Test
+    void getExpressTrackList_returnsEmptyForSfOrderWithoutWaybillNumber() {
+        when(orderMapper.selectById(11L)).thenReturn(order(11L, null));
+        when(deliveryExpressService.getDeliveryExpress(2L)).thenReturn(new DeliveryExpressDO().setCode("SF"));
+
+        assertThat(service.getExpressTrackList(11L)).isEmpty();
+
+        org.mockito.Mockito.verifyNoInteractions(waybillMapper, waybillService);
+    }
+
     private static TradeOrderDO order(Long id, String trackingNo) {
         return new TradeOrderDO().setId(id).setLogisticsId(2L).setLogisticsNo(trackingNo)
                 .setReceiverMobile("13800138000");
