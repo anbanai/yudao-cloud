@@ -123,10 +123,6 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
         PrintBridgeConfiguration configuration = resolvePrintBridgeConfiguration();
         LocalDateTime now = LocalDateTime.now();
         TradeLogisticsPrintDeviceDO device = deviceMapper.selectPendingEnrollmentForUpdate(merchantId);
-        if (device != null && device.getTokenCreatedTime() != null
-                && device.getTokenCreatedTime().isAfter(now.minusMinutes(ENROLLMENT_TTL_MINUTES))) {
-            throw exception(LOGISTICS_DEVICE_ENROLLMENT_PENDING);
-        }
         String token = LogisticsTokenUtils.generate();
         String deviceCode = UUID.randomUUID().toString();
         String deviceName = "打印工作站-" + StrUtil.subSuf(deviceCode, deviceCode.length() - 6);

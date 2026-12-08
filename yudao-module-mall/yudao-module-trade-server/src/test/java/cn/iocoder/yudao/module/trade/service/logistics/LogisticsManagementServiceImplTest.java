@@ -187,14 +187,23 @@ class LogisticsManagementServiceImplTest {
     }
 
     @Test
-    void enrollDeviceRejectsDuplicateFreshEnrollment() {
-        when(deviceMapper.selectPendingEnrollmentForUpdate(41L)).thenReturn(new TradeLogisticsPrintDeviceDO()
-                .setId(9L).setEnrollmentKey("ACTIVE").setTokenCreatedTime(LocalDateTime.now()));
+    void enrollDeviceRegeneratesConfigForFreshPendingEnrollment() {
+        TradeLogisticsPrintDeviceDO pendingDevice = new TradeLogisticsPrintDeviceDO()
+                .setId(9L).setMerchantId(41L).setDeviceCode("old-device-code")
+                .setTokenHash("old-token-hash").setEnrollmentKey("ACTIVE")
+                .setTokenCreatedTime(LocalDateTime.now());
+        when(deviceMapper.selectPendingEnrollmentForUpdate(41L)).thenReturn(pendingDevice);
+        when(configFileGenerator.generate(any(), any(), any(), any(), any())).thenReturn("new-encrypted-config");
 
-        assertThatThrownBy(() -> service.enrollDevice(41L))
-                .isInstanceOf(RuntimeException.class)
-                .hasMessageContaining("配置已生成");
-        verifyNoInteractions(configFileGenerator);
+        var response = service.enrollDevice(41L);
+
+        verify(deviceMapper).updateById(pendingDevice);
+        verify(deviceMapper, never()).insert(any(TradeLogisticsPrintDeviceDO.class));
+        assertThat(pendingDevice.getDeviceCode()).isNotEqualTo("old-device-code");
+        assertThat(pendingDevice.getTokenHash()).isNotEqualTo("old-token-hash");
+        assertThat(response.getConfigFile()).isEqualTo("new-encrypted-config");
+        verify(configFileGenerator).generate(any(), any(), any(), eq(pendingDevice.getDeviceCode()),
+                eq(pendingDevice.getDeviceName()));
     }
 
     @Test
