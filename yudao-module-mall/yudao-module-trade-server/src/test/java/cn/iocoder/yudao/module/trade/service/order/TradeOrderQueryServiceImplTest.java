@@ -20,6 +20,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class TradeOrderQueryServiceImplTest {
@@ -61,6 +62,25 @@ class TradeOrderQueryServiceImplTest {
             assertThat(track.getContent()).isEqualTo("已揽收");
             assertThat(track.getTime()).isEqualTo(eventTime);
         });
+    }
+
+    @Test
+    void getExpressTrackList_queriesSfDirectlyWhenOrderHasNoLocalWaybill() {
+        String trackingNo = "SF987654321";
+        LocalDateTime eventTime = LocalDateTime.of(2026, 12, 8, 14, 0);
+        when(orderMapper.selectById(11L)).thenReturn(order(11L, trackingNo));
+        when(deliveryExpressService.getDeliveryExpress(2L)).thenReturn(new DeliveryExpressDO().setCode("SF"));
+        when(waybillMapper.selectCreatedByOrderIdAndWaybillNo(11L, trackingNo)).thenReturn(null);
+        when(waybillService.queryTrace(trackingNo)).thenReturn(List.of(new LogisticsTraceRespVO()
+                .setContent("已揽收").setOperateTime(eventTime)));
+
+        List<ExpressTrackRespDTO> tracks = service.getExpressTrackList(11L);
+
+        assertThat(tracks).singleElement().satisfies(track -> {
+            assertThat(track.getContent()).isEqualTo("已揽收");
+            assertThat(track.getTime()).isEqualTo(eventTime);
+        });
+        verify(waybillService).queryTrace(trackingNo);
     }
 
     @Test
