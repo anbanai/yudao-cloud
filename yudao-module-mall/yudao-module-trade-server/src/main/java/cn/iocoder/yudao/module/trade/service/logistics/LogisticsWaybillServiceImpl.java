@@ -322,7 +322,8 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
                                                TradeLogisticsPrintDeviceDO device) {
         return new TradeLogisticsPrintTaskDO().setRequestId("REQ-" + IdUtil.fastSimpleUUID())
                 .setJobId("JOB-" + IdUtil.fastSimpleUUID()).setOrderId(waybill.getOrderId())
-                .setWaybillId(waybill.getId()).setMerchantId(waybill.getMerchantId()).setDeviceId(device.getId())
+                .setWaybillId(waybill.getId()).setMerchantId(device.getMerchantId() == null
+                        ? waybill.getMerchantId() : device.getMerchantId()).setDeviceId(device.getId())
                 .setStatus(LogisticsPrintTaskStatusEnum.PENDING.name()).setFormat("image")
                 .setLabelFileId(waybill.getLabelFileId()).setLabelUrl(waybill.getLabelUrl())
                 .setChecksum(waybill.getLabelChecksum())

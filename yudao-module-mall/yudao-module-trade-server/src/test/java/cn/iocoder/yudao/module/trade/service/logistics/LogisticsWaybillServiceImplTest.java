@@ -213,7 +213,7 @@ class LogisticsWaybillServiceImplTest {
         when(deviceMapper.selectOnlineEnabled(eq(31L), any())).thenReturn(readyDevice().setMerchantId(31L));
         service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(20L)
                 .setSfDelegateMerchantId(31L));
-        verify(taskMapper).insert(argThat((TradeLogisticsPrintTaskDO t) -> t.getMerchantId().equals(30L)
+        verify(taskMapper).insert(argThat((TradeLogisticsPrintTaskDO t) -> t.getMerchantId().equals(31L)
                 && t.getWaybillId().equals(3L)));
         verifyNoInteractions(sfClient);
     }
@@ -459,6 +459,42 @@ class LogisticsWaybillServiceImplTest {
             assertThat(taskCaptor.getValue().getMerchantId()).isEqualTo(30L);
             assertThat(taskCaptor.getValue().getDeviceId()).isEqualTo(sharedDevice.getId());
             verify(sfClient, never()).createWaybill(any(), any());
+        } finally {
+            TenantContextHolder.clear();
+        }
+    }
+
+    @Test
+    void createWaybill_delegatedTaskKeepsDelegateMerchantForMerchantScopedDevice() {
+        TradeOrderDO order = new TradeOrderDO().setId(10L).setNo("T10").setStatus(10).setDeliveryType(1)
+                .setRefundStatus(TradeOrderRefundStatusEnum.NONE.getStatus());
+        TradeLogisticsAccountDO account = account();
+        TradeLogisticsWaybillDO waybill = new TradeLogisticsWaybillDO().setId(3L).setOrderId(10L)
+                .setOrderNo("T10").setMerchantId(31L).setSfDelegateMerchantId(30L).setAccountId(account.getId())
+                .setWaybillNo("SF1164862794041").setStatus(LogisticsWaybillStatusEnum.CREATED.name())
+                .setDeliveryStatus("PENDING");
+        TradeLogisticsPrintDeviceDO delegateDevice = readyDevice().setMerchantId(30L);
+        when(orderSubMapper.selectById(20L)).thenReturn(TradeOrderSubDO.builder().id(20L).orderId(10L)
+                .merchantId(31L).status(10).refundStatus(0).build());
+        when(orderMapper.selectByIdForUpdate(10L)).thenReturn(order);
+        when(accountMapper.selectById(account.getId())).thenReturn(account);
+        when(deviceMapper.selectOnlineEnabled(eq(30L), any())).thenReturn(delegateDevice);
+        when(waybillMapper.selectByOrderIdForUpdate(10L, 20L)).thenReturn(waybill);
+        when(waybillMapper.selectByIdForUpdate(3L)).thenReturn(waybill);
+        when(fileApi.isPrivateMasterSupported()).thenReturn(cn.iocoder.yudao.framework.common.pojo.CommonResult.success(true));
+        when(sfClient.getLabel(account, "SF1164862794041", "fm_existing")).thenReturn(new byte[]{1});
+        when(labelNormalizer.normalizePdf(any(), eq(100), eq(150), eq(203))).thenReturn(new byte[]{2, 3});
+        when(fileApi.createPrivateFile(any(), eq("SF1164862794041.png"),
+                eq("trade/logistics/9/labels"), eq("image/png")))
+                .thenReturn(new FileCreateRespDTO().setId(99L).setUrl("https://files.example/label.png"));
+
+        TenantContextHolder.setTenantId(9L);
+        try {
+            service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(20L)
+                    .setSfDelegateMerchantId(30L));
+
+            verify(taskMapper).insert(argThat((TradeLogisticsPrintTaskDO task) ->
+                    task.getMerchantId().equals(30L) && task.getDeviceId().equals(delegateDevice.getId())));
         } finally {
             TenantContextHolder.clear();
         }
