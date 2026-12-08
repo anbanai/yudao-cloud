@@ -24,8 +24,12 @@ public class MemberLevelBaseVO {
 
     @Schema(description = "升级经验", requiredMode = Schema.RequiredMode.REQUIRED, example = "100")
     @NotNull(message = "升级经验不能为空")
-    @Positive(message = "升级经验必须大于 0")
+    @Range(min = 0, message = "升级经验不能小于 0")
     private Integer experience;
+
+    @Schema(description = "年度消费保级门槛，单位分", example = "10000")
+    @Range(min = 0, message = "年度消费门槛不能小于 0")
+    private Integer consumptionThreshold;
 
     @Schema(description = "等级", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     @NotNull(message = "等级不能为空")

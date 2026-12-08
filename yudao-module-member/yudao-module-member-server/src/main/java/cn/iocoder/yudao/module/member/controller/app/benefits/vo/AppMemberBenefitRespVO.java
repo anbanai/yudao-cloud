@@ -9,4 +9,8 @@ public class AppMemberBenefitRespVO {
     private String code;
     private String name;
     private String description;
+    private String icon;
+    private Boolean popupEnabled;
+    private String popupImageUrl;
+    private boolean active;
 }

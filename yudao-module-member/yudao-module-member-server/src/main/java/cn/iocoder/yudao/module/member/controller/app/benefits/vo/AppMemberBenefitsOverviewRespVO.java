@@ -11,7 +11,13 @@ public class AppMemberBenefitsOverviewRespVO {
     private Integer level;
     private String levelName;
     private Integer point;
+    private String nickname;
+    private String avatar;
     private Integer experience;
+    private Integer consumption;
+    private Integer consumptionThreshold;
+    private String levelIcon;
+    private String levelBackgroundUrl;
     private Integer nextExperience;
     @Schema(description = "当前会员绑定手机号的旧资产已恢复")
     private boolean youzanAssetsRecovered;

@@ -17,6 +17,8 @@ public class MemberBenefitDefinitionDO extends BaseDO {
     private Integer type;
     private String description;
     private String icon;
+    private Boolean popupEnabled;
+    private String popupImageUrl;
     private Integer actionType;
     private Long couponTemplateId;
     private Integer status;

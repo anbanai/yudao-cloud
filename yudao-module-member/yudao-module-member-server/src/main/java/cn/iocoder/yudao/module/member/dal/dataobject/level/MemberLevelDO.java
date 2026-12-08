@@ -41,6 +41,8 @@ public class MemberLevelDO extends BaseDO {
      * 升级经验
      */
     private Integer experience;
+    /** Annual membership consumption threshold in fen. */
+    private Integer consumptionThreshold;
     /**
      * 享受折扣
      */

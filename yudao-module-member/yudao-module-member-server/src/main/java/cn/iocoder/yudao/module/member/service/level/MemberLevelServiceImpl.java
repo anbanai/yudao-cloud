@@ -15,14 +15,18 @@ import cn.iocoder.yudao.module.member.dal.dataobject.level.MemberLevelDO;
 import cn.iocoder.yudao.module.member.dal.dataobject.level.MemberLevelRecordDO;
 import cn.iocoder.yudao.module.member.dal.dataobject.user.MemberUserDO;
 import cn.iocoder.yudao.module.member.dal.mysql.level.MemberLevelMapper;
+import cn.iocoder.yudao.module.member.dal.mysql.level.MemberExperienceRecordMapper;
+import cn.iocoder.yudao.module.member.dal.mysql.level.MemberLevelRecordMapper;
 import cn.iocoder.yudao.module.member.dal.mysql.user.MemberUserMapper;
 import cn.iocoder.yudao.module.member.enums.MemberExperienceBizTypeEnum;
 import cn.iocoder.yudao.module.member.service.user.MemberUserService;
 import com.google.common.annotations.VisibleForTesting;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.validation.annotation.Validated;
 
 import jakarta.annotation.Resource;
@@ -30,6 +34,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.time.LocalDateTime;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.member.enums.ErrorCodeConstants.*;
@@ -55,6 +60,12 @@ public class MemberLevelServiceImpl implements MemberLevelService {
     private MemberUserService memberUserService;
     @Resource
     private MemberUserMapper memberUserMapper;
+    @Resource
+    private MemberExperienceRecordMapper memberExperienceRecordMapper;
+    @Resource
+    private MemberLevelRecordMapper memberLevelRecordMapper;
+    @Resource
+    private PlatformTransactionManager transactionManager;
 
     @Override
     public Long createLevel(MemberLevelCreateReqVO createReqVO) {
@@ -282,8 +293,17 @@ public class MemberLevelServiceImpl implements MemberLevelService {
         memberExperienceRecordService.createExperienceRecord(userId, experience, userExperience,
                 bizType, bizId);
 
-        // 2.1 保存等级变更记录
-        MemberLevelDO newLevel = calculateNewLevel(user, userExperience);
+        // Only paid order and refund records affect membership levels.
+        MemberLevelDO newLevel = isOrderConsumption(bizType)
+                ? MemberLevelConsumptionPolicy.findHighestLevel(getEnableLevelList(),
+                        ObjUtil.defaultIfNull(memberExperienceRecordMapper.selectLifetimeNetConsumption(userId), 0))
+                : null;
+        MemberLevelDO currentLevel = getLevel(user.getLevelId());
+        if (newLevel != null && currentLevel != null && newLevel.getLevel() <= currentLevel.getLevel()) {
+            newLevel = null;
+        }
+
+        // 2.1 Save a level-up record when actual net consumption reaches a higher tier.
         if (newLevel != null) {
             MemberLevelRecordConvert.INSTANCE.copyTo(newLevel, levelRecord);
             memberLevelRecordService.createLevelRecord(levelRecord);
@@ -294,6 +314,72 @@ public class MemberLevelServiceImpl implements MemberLevelService {
 
         // 3. 更新会员表上的等级编号、经验值
         memberUserService.updateUserLevel(user.getId(), levelRecord.getLevelId(), userExperience);
+    }
+
+    @Override
+    public void processAnnualRetention() {
+        LocalDateTime now = LocalDateTime.now();
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+        long lastUserId = 0;
+        while (true) {
+            List<MemberUserDO> users = memberUserMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<MemberUserDO>()
+                    .gt(MemberUserDO::getId, lastUserId).orderByAsc(MemberUserDO::getId).last("LIMIT 500"));
+            if (users.isEmpty()) {
+                return;
+            }
+            for (MemberUserDO listedUser : users) {
+                lastUserId = listedUser.getId();
+                try {
+                    transactionTemplate.executeWithoutResult(status -> processAnnualRetentionUser(listedUser.getId(), now));
+                } catch (RuntimeException exception) {
+                    log.warn("[processAnnualRetention][userId({}) failed]", listedUser.getId(), exception);
+                }
+            }
+        }
+    }
+
+    private void processAnnualRetentionUser(Long userId, LocalDateTime now) {
+        MemberUserDO user = memberUserService.getUserForUpdate(userId);
+        MemberLevelDO current = user == null ? null : getLevel(user.getLevelId());
+        if (current == null || current.getConsumptionThreshold() == null) {
+            return;
+        }
+        MemberLevelRecordDO latestLevelRecord = memberLevelRecordMapper.selectOne(
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<MemberLevelRecordDO>()
+                        .eq(MemberLevelRecordDO::getUserId, userId)
+                        .eq(MemberLevelRecordDO::getLevelId, current.getId())
+                        .orderByDesc(MemberLevelRecordDO::getId).last("LIMIT 1"));
+        LocalDateTime periodStart = latestLevelRecord == null
+                ? user.getCreateTime() : latestLevelRecord.getCreateTime();
+        if (periodStart == null || now.isBefore(periodStart.plusYears(1))) {
+            return;
+        }
+        LocalDateTime periodEnd = periodStart.plusYears(1);
+        int annualConsumption = ObjUtil.defaultIfNull(
+                memberExperienceRecordMapper.selectNetConsumptionBetween(userId, periodStart, periodEnd), 0);
+        MemberLevelDO renewedLevel = current;
+        if (annualConsumption < current.getConsumptionThreshold()) {
+            renewedLevel = getEnableLevelList().stream()
+                    .filter(level -> level.getLevel() < current.getLevel())
+                    .max(Comparator.comparing(MemberLevelDO::getLevel)).orElse(null);
+        }
+        MemberLevelRecordDO renewalRecord = new MemberLevelRecordDO().setUserId(userId)
+                .setExperience(0).setUserExperience(ObjUtil.defaultIfNull(user.getExperience(), 0))
+                .setDescription(renewedLevel == current ? "年度消费达标，保留会员等级" : "年度消费未达标，会员等级降级");
+        if (renewedLevel != null) {
+            MemberLevelRecordConvert.INSTANCE.copyTo(renewedLevel, renewalRecord);
+        }
+        renewalRecord.setUserId(userId).setExperience(0)
+                .setUserExperience(ObjUtil.defaultIfNull(user.getExperience(), 0))
+                .setDescription(renewedLevel == current ? "年度消费达标，保留会员等级" : "年度消费未达标，会员等级降级");
+        memberLevelRecordService.createLevelRecord(renewalRecord);
+        memberUserService.updateUserLevel(userId, renewedLevel == null ? null : renewedLevel.getId(), user.getExperience());
+    }
+
+    private boolean isOrderConsumption(MemberExperienceBizTypeEnum bizType) {
+        return bizType == MemberExperienceBizTypeEnum.ORDER_GIVE
+                || bizType == MemberExperienceBizTypeEnum.ORDER_GIVE_CANCEL
+                || bizType == MemberExperienceBizTypeEnum.ORDER_GIVE_CANCEL_ITEM;
     }
 
     /**

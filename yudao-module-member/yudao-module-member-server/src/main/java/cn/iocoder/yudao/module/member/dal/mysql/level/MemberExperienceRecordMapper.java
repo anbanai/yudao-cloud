@@ -7,7 +7,11 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.member.controller.admin.level.vo.experience.MemberExperienceRecordPageReqVO;
 import cn.iocoder.yudao.module.member.dal.dataobject.level.MemberExperienceRecordDO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Mapper;
+
+import java.time.LocalDateTime;
 
 /**
  * 会员经验记录 Mapper
@@ -16,6 +20,17 @@ import org.apache.ibatis.annotations.Mapper;
  */
 @Mapper
 public interface MemberExperienceRecordMapper extends BaseMapperX<MemberExperienceRecordDO> {
+
+    @Select("SELECT COALESCE(SUM(experience), 0) FROM member_experience_record "
+            + "WHERE user_id = #{userId} AND biz_type IN (11, 12, 13)")
+    Integer selectLifetimeNetConsumption(@Param("userId") Long userId);
+
+    @Select("SELECT COALESCE(SUM(experience), 0) FROM member_experience_record "
+            + "WHERE user_id = #{userId} AND biz_type IN (11, 12, 13) "
+            + "AND create_time >= #{startTime} AND create_time < #{endTime}")
+    Integer selectNetConsumptionBetween(@Param("userId") Long userId,
+                                        @Param("startTime") LocalDateTime startTime,
+                                        @Param("endTime") LocalDateTime endTime);
 
     default PageResult<MemberExperienceRecordDO> selectPage(MemberExperienceRecordPageReqVO reqVO) {
         return selectPage(reqVO, new LambdaQueryWrapperX<MemberExperienceRecordDO>()

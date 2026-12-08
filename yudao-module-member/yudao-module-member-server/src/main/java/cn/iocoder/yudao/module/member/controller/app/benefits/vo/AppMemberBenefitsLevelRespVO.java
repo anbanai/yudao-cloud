@@ -11,5 +11,8 @@ public class AppMemberBenefitsLevelRespVO {
     private Integer level;
     private String name;
     private Integer experience;
+    private Integer consumptionThreshold;
+    private String icon;
+    private String backgroundUrl;
     private List<AppMemberBenefitRespVO> benefits;
 }

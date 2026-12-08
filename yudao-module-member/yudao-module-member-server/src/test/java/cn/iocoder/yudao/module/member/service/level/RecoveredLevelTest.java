@@ -36,10 +36,16 @@ class RecoveredLevelTest extends BaseDbUnitTest {
         int[] ids = {95, 42, 37, 23, 71};
         int[] thresholds = {0, 100, 1000, 5000, 10000};
         for (int index = 0; index < ids.length; index++) {
-            jdbc.update("INSERT INTO member_level (id,name,level,experience,discount_percent,icon,background_url) VALUES (?,?,?,?,?,'','')",
-                    ids[index], "L" + (index + 1), index + 1, thresholds[index], 100 - index);
+            jdbc.update("INSERT INTO member_level (id,name,level,experience,consumption_threshold,discount_percent,icon,background_url) VALUES (?,?,?,?,?,?,'','')",
+                    ids[index], "L" + (index + 1), index + 1, thresholds[index], thresholds[index], 100 - index);
         }
         jdbc.update("INSERT INTO member_user (id,mobile,status,register_ip,experience,level_id,point) VALUES (11,'synthetic',0,'test',120,42,30)");
+        doAnswer(call -> {
+            jdbc.update("INSERT INTO member_experience_record (user_id,biz_type,biz_id,experience,total_experience) VALUES (?,?,?,?,?)",
+                    call.getArgument(0), ((MemberExperienceBizTypeEnum) call.getArgument(3)).getType(),
+                    call.getArgument(4), call.getArgument(1), call.getArgument(2));
+            return null;
+        }).when(experienceRecords).createExperienceRecord(anyLong(), anyInt(), anyInt(), any(), anyString());
         when(userService.getUserForUpdate(11L)).thenAnswer(call -> users.selectByIdForUpdate(11L));
         doAnswer(call -> users.updateById(new MemberUserDO().setId(11L).setLevelId(call.getArgument(1)).setExperience(call.getArgument(2))))
                 .when(userService).updateUserLevel(eq(11L), anyLong(), anyInt());
@@ -57,7 +63,7 @@ class RecoveredLevelTest extends BaseDbUnitTest {
     }
 
     @Test
-    void restoredFloorSurvivesEarnAndRefund() {
+    void restoredFloorSurvivesEarnAndRefundUntilAnnualRetention() {
         restore(37); restore(37);
         check(37, 120);
         verifyNoInteractions(experienceRecords);
@@ -67,16 +73,16 @@ class RecoveredLevelTest extends BaseDbUnitTest {
         levels.addExperience(11L, 5000, MemberExperienceBizTypeEnum.ORDER_GIVE, "order");
         check(23, 5121);
         levels.addExperience(11L, 5100, MemberExperienceBizTypeEnum.ORDER_GIVE_CANCEL, "refund");
-        check(37, 21);
+        check(23, 21);
     }
 
     @Test
-    void lowerSnapshotDoesNotProtectOrdinaryAccountFromRecalculation() {
+    void refundDoesNotImmediatelyDowngradeOrdinaryAccount() {
         restore(95);
         check(42, 120);
         assertNull(users.selectById(11L).getRecoveredFloorLevelId());
         levels.addExperience(11L, 100, MemberExperienceBizTypeEnum.ORDER_GIVE_CANCEL, "refund");
-        check(95, 20);
+        check(42, 20);
     }
 
     @Test

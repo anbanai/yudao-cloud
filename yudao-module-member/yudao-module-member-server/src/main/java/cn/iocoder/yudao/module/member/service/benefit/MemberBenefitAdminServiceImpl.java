@@ -63,6 +63,8 @@ public class MemberBenefitAdminServiceImpl implements MemberBenefitAdminService 
         }
         existing.setName(definition.getName()).setType(definition.getType())
                 .setDescription(definition.getDescription()).setIcon(definition.getIcon())
+                .setPopupEnabled(Boolean.TRUE.equals(definition.getPopupEnabled()))
+                .setPopupImageUrl(definition.getPopupImageUrl())
                 .setActionType(definition.getActionType()).setCouponTemplateId(definition.getCouponTemplateId())
                 .setStatus(definition.getStatus()).setSort(definition.getSort());
         definitionMapper.updateById(existing);
@@ -206,6 +208,10 @@ public class MemberBenefitAdminServiceImpl implements MemberBenefitAdminService 
         if (definition.getActionType() == 1 && (definition.getCouponTemplateId() == null
                 || definition.getCouponTemplateId() <= 0)) {
             throw new IllegalArgumentException("券类权益必须配置优惠券模板");
+        }
+        if (Boolean.TRUE.equals(definition.getPopupEnabled())
+                && (definition.getPopupImageUrl() == null || definition.getPopupImageUrl().isBlank())) {
+            throw new IllegalArgumentException("启用权益弹框时必须配置图片");
         }
         if (definition.getStatus() == null || (definition.getStatus() != 0 && definition.getStatus() != 1)) {
             throw new IllegalArgumentException("权益状态不合法");

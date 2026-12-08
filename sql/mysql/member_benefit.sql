@@ -141,6 +141,8 @@ CREATE TABLE IF NOT EXISTS member_benefit_definition (
     type tinyint NOT NULL DEFAULT 1 COMMENT '权益类型',
     description varchar(500) NOT NULL DEFAULT '' COMMENT '说明',
     icon varchar(255) NOT NULL DEFAULT '' COMMENT '图标',
+    popup_enabled tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否启用权益图片弹框',
+    popup_image_url varchar(255) NOT NULL DEFAULT '' COMMENT '权益弹框图片',
     action_type tinyint NOT NULL DEFAULT 0 COMMENT '动作类型，0展示，1领取，2申请',
     coupon_template_id bigint DEFAULT NULL COMMENT '优惠券模板编号',
     status tinyint NOT NULL DEFAULT 0 COMMENT '状态',
