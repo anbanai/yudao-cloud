@@ -101,9 +101,14 @@ class YeepayCombinedRefundTest {
         verifyNoInteractions(sdk);
     }
 
-    @Test
-    void getCombineRefund_queriesFrozenParentIdWithoutCollectorAndVerifiesChildren() {
-        YopClient sdk = sdk(success());
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void getCombineRefund_queriesFrozenParentIdWithoutCollectorAndVerifiesChildren(boolean encodedChildren) {
+        Map<String, Object> response = success();
+        if (encodedChildren) {
+            response.put("subRefundOrderDTOs", JsonUtils.toJsonString(response.get("subRefundOrderDTOs")));
+        }
+        YopClient sdk = sdk(response);
         var request = request();
         var result = client(sdk).getCombineRefund("COMBINE-1", "REFUND-1", "ORIGINAL-PARENT", 300,
                 request.getFundAllocation());
@@ -117,6 +122,31 @@ class YeepayCombinedRefundTest {
         assertTrue(captured.getValue().getParameters().containsEntry("parentMerchantNo", "ORIGINAL-PARENT"));
         assertFalse(captured.getValue().getParameters().containsKey("merchantNo"));
         assertEquals(PayRefundStatusEnum.SUCCESS.getStatus(), result.getStatus());
+        assertEquals(java.time.LocalDateTime.of(2026, 12, 3, 12, 0), result.getSuccessTime());
+    }
+
+    @Test
+    void getCombineRefund_stringEncodedChildrenStillRejectMismatchedAmount() {
+        Map<String, Object> response = success();
+        children(response).get(0).put("refundAmount", "0.99");
+        response.put("subRefundOrderDTOs", JsonUtils.toJsonString(response.get("subRefundOrderDTOs")));
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> client(sdk(response)).getCombineRefund("COMBINE-1", "REFUND-1", "ORIGINAL-PARENT",
+                        300, request().getFundAllocation()));
+
+        assertTrue(error.getMessage().contains("金额"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{", "{}", "null", "[]", "[1]", "[{}]"})
+    void getCombineRefund_invalidStringEncodedChildrenCannotComplete(String children) {
+        Map<String, Object> response = success();
+        response.put("subRefundOrderDTOs", children);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> client(sdk(response)).getCombineRefund("COMBINE-1", "REFUND-1", "ORIGINAL-PARENT",
+                        300, request().getFundAllocation()));
     }
 
     private PayRefundUnifiedReqDTO request() {

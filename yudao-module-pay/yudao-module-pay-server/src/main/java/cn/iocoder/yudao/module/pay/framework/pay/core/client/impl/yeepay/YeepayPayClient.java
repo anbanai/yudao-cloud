@@ -493,8 +493,8 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
             return;
         }
         combinedRefundDetails(allocations, refundPrice);
-        Object rawChildren = response.get("subRefundOrderDTOs");
-        if (!(rawChildren instanceof List<?> children) || children.size() != allocations.size()
+        List<?> children = childList(response.get("subRefundOrderDTOs"));
+        if (children.size() != allocations.size()
                 || StrUtil.isBlank(text(response, "parentUniqueRefundNo"))) {
             throw new IllegalArgumentException("易宝合单退款成功结果缺少完整子单或退款流水号");
         }
@@ -522,13 +522,11 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
         String channelRefundNo = text(response, "parentUniqueRefundNo");
         if (Objects.equals(status, PayRefundStatusEnum.SUCCESS.getStatus())) {
             LocalDateTime successTime = null;
-            if (response.get("subRefundOrderDTOs") instanceof List<?> children) {
-                for (Object child : children) {
-                    Map<String, Object> detail = JsonUtils.parseMap(toJsonString(child));
-                    LocalDateTime time = parseTime(text(detail, "refundSuccessDate"));
-                    if (time != null && (successTime == null || time.isAfter(successTime))) {
-                        successTime = time;
-                    }
+            for (Object child : childList(response.get("subRefundOrderDTOs"))) {
+                Map<String, Object> detail = JsonUtils.parseMap(toJsonString(child));
+                LocalDateTime time = parseTime(text(detail, "refundSuccessDate"));
+                if (time != null && (successTime == null || time.isAfter(successTime))) {
+                    successTime = time;
                 }
             }
             return PayRefundRespDTO.successOf(channelRefundNo, successTime, refundNo, sanitizePayload(response));
@@ -538,6 +536,17 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
                     refundNo, sanitizePayload(response));
         }
         return PayRefundRespDTO.waitingOf(channelRefundNo, refundNo, sanitizePayload(response));
+    }
+
+    /** 易宝回调的合单子单明细可能为 JSON 字符串，查询结果通常为数组。 */
+    static List<?> childList(Object value) {
+        if (value instanceof String json) {
+            value = JsonUtils.parseObjectQuietly(json, List.class);
+        }
+        if (value instanceof List<?> children) {
+            return children;
+        }
+        throw new IllegalArgumentException("易宝合单子单明细缺失或不是有效 JSON 数组");
     }
 
     @Override

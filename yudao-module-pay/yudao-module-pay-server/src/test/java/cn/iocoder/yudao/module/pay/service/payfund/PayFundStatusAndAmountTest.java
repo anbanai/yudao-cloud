@@ -37,6 +37,8 @@ import cn.iocoder.yudao.module.pay.dal.redis.no.PayNoRedisDAO;
 import cn.iocoder.yudao.module.pay.service.channel.PayChannelService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
@@ -257,8 +259,9 @@ class PayFundStatusAndAmountTest extends BaseMockitoUnitTest {
         assertEquals(PayRefundFundDetailStatusEnum.SUCCESS.getStatus(), row.getValue().getDivideBackStatus());
     }
 
-    @Test
-    void validatePaymentNotify_combinedValidatesChildrenInsteadOfSingleCollector() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void validatePaymentNotify_combinedValidatesChildrenInsteadOfSingleCollector(boolean encodedChildren) {
         PayFundOrderDO order = combinedFundOrder().setCombineSubOrderDetail(
                 "[{\"merchantNo\":\"MERCHANT-5\",\"orderId\":\"SUB-5\",\"orderAmount\":\"5.00\"}]");
         when(fundOrderMapper.selectByPayOrderNo("P-3")).thenReturn(order);
@@ -267,10 +270,18 @@ class PayFundStatusAndAmountTest extends BaseMockitoUnitTest {
                 "orderAmount", "5.00", "status", "SUCCESS", "uniqueOrderNo", "Y-P-3",
                 "subOrderInfoList", List.of(Map.of("merchantNo", "MERCHANT-5", "orderId", "SUB-5",
                         "orderAmount", "5.00", "uniqueOrderNo", "Y-5"))));
+        if (encodedChildren) {
+            payload.put("subOrderInfoList", JsonUtils.toJsonString(
+                    payload.get("subOrderInfoList")));
+        }
 
         assertTrue(fundService.validatePaymentNotify(payload));
         payload.put("subOrderInfoList", List.of(Map.of("merchantNo", "WRONG-SELLER", "orderId", "SUB-5",
                 "orderAmount", "5.00", "uniqueOrderNo", "Y-5")));
+        if (encodedChildren) {
+            payload.put("subOrderInfoList", JsonUtils.toJsonString(
+                    payload.get("subOrderInfoList")));
+        }
         assertThrows(IllegalArgumentException.class, () -> fundService.validatePaymentNotify(payload));
     }
 

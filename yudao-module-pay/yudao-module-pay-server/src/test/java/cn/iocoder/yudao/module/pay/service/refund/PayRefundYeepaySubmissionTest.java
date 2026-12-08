@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.pay.service.refund;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.pay.api.refund.dto.PayRefundCreateReqDTO;
 import cn.iocoder.yudao.module.pay.api.refund.dto.PayRefundFundAllocationDTO;
 import cn.iocoder.yudao.module.pay.api.fund.dto.PayFundRetryReqDTO;
@@ -22,6 +23,7 @@ import cn.iocoder.yudao.module.pay.enums.refund.PayRefundStatusEnum;
 import cn.iocoder.yudao.module.pay.enums.fund.PayRefundFundDetailStatusEnum;
 import cn.iocoder.yudao.module.pay.framework.pay.config.PayProperties;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayPayClient;
+import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayPayClientConfig;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.dto.refund.PayRefundRespDTO;
 import cn.iocoder.yudao.module.pay.service.app.PayAppService;
 import cn.iocoder.yudao.module.pay.service.channel.PayChannelService;
@@ -44,6 +46,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Map;
+import java.util.LinkedHashMap;
 import java.time.LocalDateTime;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -339,21 +342,30 @@ class PayRefundYeepaySubmissionTest extends BaseDbUnitTest {
         assertThat(refundMapper.selectById(refundId).getStatus()).isEqualTo(PayRefundStatusEnum.WAITING.getStatus());
     }
 
-    @Test
-    void notifyRefund_combinedVerifiedChildrenCompleteOnlyOnce() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void notifyRefund_combinedVerifiedChildrenCompleteOnlyOnce(boolean encodedChildren) {
         combinedSnapshot();
         Long refundId = refundService.createRefund(request());
         Map<String, Object> response = Map.of("orderId", "ORIGINAL-COMBINE-1", "refundRequestId", "R-STABLE-1",
                 "parentMerchantNo", "ORIGINAL-PARENT", "parentUniqueRefundNo", "PARENT-REFUND", "status", "SUCCESS",
                 "subRefundOrderDTOs", List.of(Map.of("parentMerchantNo", "ORIGINAL-PARENT", "merchantNo", "SELLER-1",
-                        "orderId", "SUB-1", "refundRequestId", "R-STABLE-1-SUB-1", "refundAmount", "1.00", "status", "SUCCESS")));
-        PayRefundRespDTO result = PayRefundRespDTO.successOf("PARENT-REFUND", LocalDateTime.now(), "R-STABLE-1", response);
+                        "orderId", "SUB-1", "refundRequestId", "R-STABLE-1-SUB-1", "refundAmount", "1.00", "status", "SUCCESS",
+                        "refundSuccessDate", "2026-12-08 08:05:14")));
+        if (encodedChildren) {
+            response = new LinkedHashMap<>(response);
+            response.put("subRefundOrderDTOs", JsonUtils.toJsonString(
+                    response.get("subRefundOrderDTOs")));
+        }
+        PayRefundRespDTO result = new YeepayPayClient(10L, new YeepayPayClientConfig())
+                .parseYeepayRefundNotify(response);
         PayChannelDO channel = new PayChannelDO().setId(10L).setAppId(1L);
 
         refundService.notifyRefund(channel, result);
         refundService.notifyRefund(channel, result);
 
         assertThat(refundMapper.selectById(refundId).getStatus()).isEqualTo(PayRefundStatusEnum.SUCCESS.getStatus());
+        assertThat(refundMapper.selectById(refundId).getSuccessTime()).isEqualTo(LocalDateTime.of(2026, 12, 8, 8, 5, 14));
         verify(orderService, times(1)).updateOrderRefundPrice(30L, 100);
         verify(fundService, times(1)).onRefundResult(any(), eq(result));
     }

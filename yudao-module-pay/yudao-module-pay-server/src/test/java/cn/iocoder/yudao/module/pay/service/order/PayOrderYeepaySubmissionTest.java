@@ -24,6 +24,8 @@ import cn.iocoder.yudao.module.pay.service.notify.PayNotifyService;
 import cn.iocoder.yudao.module.pay.service.payfund.PayFundService;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -118,9 +120,14 @@ class PayOrderYeepaySubmissionTest extends BaseDbUnitTest {
         assertThrows(RuntimeException.class, () -> queryCombined(response));
     }
 
-    @Test
-    void queryCombinedPayment_validatesEveryChildAndUsesProviderCompletionTime() {
-        var response = queryCombined(combinedResponse());
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void queryCombinedPayment_validatesEveryChildAndUsesProviderCompletionTime(boolean encodedChildren) {
+        Map<String, Object> payload = combinedResponse();
+        if (encodedChildren) {
+            payload.put("subOrderInfoList", JsonUtils.toJsonString(payload.get("subOrderInfoList")));
+        }
+        var response = queryCombined(payload);
         assertThat(response.getStatus()).isEqualTo(PayOrderStatusEnum.SUCCESS.getStatus());
         assertThat(response.getSuccessTime()).isEqualTo(LocalDateTime.of(2026, 12, 2, 12, 0));
         assertThat(response.getOutTradeNo()).isEqualTo("P-STABLE-1");
