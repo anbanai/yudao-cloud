@@ -36,6 +36,9 @@ public class AppProductSpuRespVO {
     @Schema(description = "商品价格，单位使用：分", requiredMode = Schema.RequiredMode.REQUIRED, example = "1024")
     private Integer price;
 
+    @Schema(description = "当前会员等级可用的最低会员价，单位：分")
+    private Integer memberPrice;
+
     @Schema(description = "市场价，单位使用：分", requiredMode = Schema.RequiredMode.REQUIRED, example = "1024")
     private Integer marketPrice;
 

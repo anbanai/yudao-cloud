@@ -157,7 +157,8 @@ public class TradePriceServiceImpl implements TradePriceService {
                 AppTradeProductSettlementRespVO.Sku skuVO = new AppTradeProductSettlementRespVO.Sku()
                         .setId(sku.getId());
                 TradePriceCalculateRespBO.OrderItem orderItem = new TradePriceCalculateRespBO.OrderItem()
-                        .setPayPrice(sku.getPrice()).setCount(1);
+                        .setPayPrice(sku.getPrice()).setPrice(sku.getPrice()).setCount(1)
+                        .setMemberPrices(sku.getMemberPrices());
                 // 计算限时折扣的优惠价格
                 DiscountProductRespDTO discountProduct = skuIdAndDiscountMap.get(sku.getId());
                 Integer discountPrice = discountActivityPriceCalculator.calculateActivityPrice(discountProduct, orderItem);

@@ -232,6 +232,7 @@ public class TradePriceCalculateRespBO {
          * VIP 减免金额，单位：分
          */
         private Integer vipPrice;
+        private java.util.Map<Long, Integer> memberPrices;
         /**
          * 应付金额（总），单位：分
          *

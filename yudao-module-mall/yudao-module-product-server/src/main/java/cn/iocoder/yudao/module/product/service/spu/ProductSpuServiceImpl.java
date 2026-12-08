@@ -31,6 +31,7 @@ import cn.iocoder.yudao.module.product.service.category.ProductCategoryService;
 import cn.iocoder.yudao.module.product.service.group.ProductGroupService;
 import cn.iocoder.yudao.module.product.service.merchant.ProductMerchantService;
 import cn.iocoder.yudao.module.product.service.sku.ProductSkuService;
+import cn.iocoder.yudao.module.product.service.sku.ProductMemberPriceUtils;
 import com.google.common.collect.Maps;
 import jakarta.annotation.Resource;
 import org.jsoup.Jsoup;
@@ -100,6 +101,7 @@ public class ProductSpuServiceImpl implements ProductSpuService {
         // 校验 SKU
         List<ProductSkuSaveReqVO> skuSaveReqList = createReqVO.getSkus();
         productSkuService.validateSkuList(skuSaveReqList, createReqVO.getSpecType());
+        validateMemberPrices(createReqVO, skuSaveReqList);
         validateProductImages(createReqVO);
 
         ProductSpuDO spu = BeanUtils.toBean(createReqVO, ProductSpuDO.class);
@@ -129,9 +131,13 @@ public class ProductSpuServiceImpl implements ProductSpuService {
         brandService.validateProductBrand(updateReqVO.getBrandId());
         validateMerchantAndBrand(updateReqVO.getMerchantId(), updateReqVO.getBrandId());
         validateProductRules(updateReqVO, spu.getBuyLimitLevel());
+        if (updateReqVO.getMemberShopEnabled() == null) {
+            updateReqVO.setMemberShopEnabled(Boolean.TRUE.equals(spu.getMemberShopEnabled()));
+        }
         // 校验SKU
         List<ProductSkuSaveReqVO> skuSaveReqList = updateReqVO.getSkus();
         productSkuService.validateSkuList(skuSaveReqList, updateReqVO.getSpecType());
+        validateMemberPrices(updateReqVO, skuSaveReqList);
         validateProductImages(updateReqVO);
 
         // 更新 SPU
@@ -165,6 +171,28 @@ public class ProductSpuServiceImpl implements ProductSpuService {
         if (spu.getBuyLimit() == null) spu.setBuyLimit(0);
         if (spu.getBuyLimitLevel() == null) spu.setBuyLimitLevel("ALL");
         if (spu.getPointDiscountRate() == null) spu.setPointDiscountRate(BigDecimal.ZERO);
+        if (spu.getMemberShopEnabled() == null) spu.setMemberShopEnabled(false);
+    }
+
+    private void validateMemberPrices(ProductSpuSaveReqVO req, List<ProductSkuSaveReqVO> skus) {
+        boolean hasMemberPrice = false;
+        for (ProductSkuSaveReqVO sku : skus) {
+            try {
+                ProductMemberPriceUtils.validatePrice(sku.getPrice(), sku.getMemberPrices());
+            } catch (IllegalArgumentException e) {
+                throw exception(SPU_MARKETING_CONFIG_INVALID, e.getMessage());
+            }
+            if (sku.getMemberPrices() == null || sku.getMemberPrices().isEmpty()) continue;
+            hasMemberPrice = true;
+            for (Long levelId : sku.getMemberPrices().keySet()) {
+                MemberLevelRespDTO level = levelId == null ? null : memberLevelApi.getMemberLevel(levelId).getCheckedData();
+                if (level == null || CommonStatusEnum.isDisable(level.getStatus())) {
+                    throw exception(SPU_MARKETING_CONFIG_INVALID, "会员等级不存在或未启用");
+                }
+            }
+        }
+        if (!hasMemberPrice) req.setMemberShopEnabled(false);
+        else if (req.getMemberShopEnabled() == null) req.setMemberShopEnabled(false);
     }
 
     private void validateProductRules(ProductSpuSaveReqVO req, String previousLevel) {
@@ -567,7 +595,10 @@ public class ProductSpuServiceImpl implements ProductSpuService {
             PageResult<ProductSpuDO> candidates = selectAppSpuPage(scanReq);
             candidateCount = candidates.getTotal();
             if (candidates.getList().isEmpty()) break;
+            Set<Long> memberShopEligibleIds = Boolean.TRUE.equals(pageReqVO.getMemberShop())
+                    ? getMemberShopEligibleSpuIds(candidates.getList()) : Collections.emptySet();
             for (ProductSpuDO spu : candidates.getList()) {
+                if (Boolean.TRUE.equals(pageReqVO.getMemberShop()) && !memberShopEligibleIds.contains(spu.getId())) continue;
                 if (!Boolean.TRUE.equals(checkAccess(spu, userId, 1, context).getVisible())) continue;
                 if (visibleCount >= start && visibleCount < end) selected.add(spu);
                 visibleCount++;
@@ -575,6 +606,28 @@ public class ProductSpuServiceImpl implements ProductSpuService {
         } while ((long) (candidatePage - 1) * scanReq.getPageSize() < candidateCount);
         selected.forEach(spu -> spu.setGroupIds(getGroupIds(spu.getId())));
         return new PageResult<>(selected, visibleCount);
+    }
+
+    private Set<Long> getMemberShopEligibleSpuIds(List<ProductSpuDO> spus) {
+        Set<Long> spuIds = convertSet(spus, ProductSpuDO::getId);
+        Map<Long, List<cn.iocoder.yudao.module.product.dal.dataobject.sku.ProductSkuDO>> skuMap = convertMultiMap(
+                productSkuService.getAvailableSkuListBySpuId(spuIds),
+                cn.iocoder.yudao.module.product.dal.dataobject.sku.ProductSkuDO::getSpuId);
+        Set<Long> enabledIds = spus.stream().filter(spu -> Boolean.TRUE.equals(spu.getMemberShopEnabled()))
+                .map(ProductSpuDO::getId).collect(java.util.stream.Collectors.toSet());
+        Set<Long> eligible = new HashSet<>();
+        for (Long spuId : enabledIds) {
+            boolean hasValidPrice = skuMap.getOrDefault(spuId, Collections.emptyList()).stream().anyMatch(sku -> {
+                try {
+                    ProductMemberPriceUtils.validatePrice(sku.getPrice(), sku.getMemberPrices());
+                    return sku.getMemberPrices() != null && !sku.getMemberPrices().isEmpty();
+                } catch (IllegalArgumentException ignored) {
+                    return false;
+                }
+            });
+            if (hasValidPrice) eligible.add(spuId);
+        }
+        return eligible;
     }
 
     private PageResult<ProductSpuDO> selectAppSpuPage(AppProductSpuPageReqVO pageReqVO) {

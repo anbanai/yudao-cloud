@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import java.util.List;
+import java.util.Map;
 
 @Schema(description = "管理后台 - 商品 SKU Response VO")
 @Data
@@ -17,6 +18,9 @@ public class ProductSkuRespVO {
 
     @Schema(description = "销售价格，单位：分", requiredMode = Schema.RequiredMode.REQUIRED, example = "1999")
     private Integer price;
+
+    @Schema(description = "会员等级 ID 对应的会员价，单位：分")
+    private Map<Long, Integer> memberPrices;
 
     @Schema(description = "市场价", example = "2999")
     private Integer marketPrice;

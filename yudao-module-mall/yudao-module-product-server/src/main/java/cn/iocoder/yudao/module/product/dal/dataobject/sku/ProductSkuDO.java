@@ -44,6 +44,9 @@ public class ProductSkuDO extends TenantBaseDO {
      */
     @TableField(typeHandler = JacksonTypeHandler.class)
     private List<Property> properties;
+    /** SKU 会员等级对应的固定价格，单位：分，key 为会员等级 ID */
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private java.util.Map<Long, Integer> memberPrices;
     /**
      * 商品价格，单位：分
      */

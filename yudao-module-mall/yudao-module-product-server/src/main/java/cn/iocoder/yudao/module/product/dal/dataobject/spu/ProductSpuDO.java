@@ -154,6 +154,8 @@ public class ProductSpuDO extends TenantBaseDO {
     private Integer buyLimit;
     private String buyLimitLevel;
     private BigDecimal pointDiscountRate;
+    /** 是否加入会员商城 */
+    private Boolean memberShopEnabled;
     @TableField(typeHandler = JacksonTypeHandler.class)
     private Map<String, Object> marketingConfig;
     @TableField(exist = false)

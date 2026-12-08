@@ -147,10 +147,18 @@ public class TradeDiscountActivityPriceCalculator implements TradePriceCalculato
     public Integer calculateVipPrice(MemberLevelRespDTO level,
                                       TradePriceCalculateRespBO.OrderItem orderItem) {
         if (level == null
-                || CommonStatusEnum.isDisable(level.getStatus())
-                || level.getDiscountPercent() == null) {
+                || CommonStatusEnum.isDisable(level.getStatus())) {
             return 0;
         }
+        Integer memberPrice = orderItem.getMemberPrices() == null ? null
+                : orderItem.getMemberPrices().get(level.getId());
+        if (orderItem.getMemberPrices() != null && !orderItem.getMemberPrices().isEmpty()) {
+            if (memberPrice == null || memberPrice <= 0 || memberPrice >= orderItem.getPrice()) {
+                return 0;
+            }
+            return orderItem.getPayPrice() - memberPrice * orderItem.getCount();
+        }
+        if (level.getDiscountPercent() == null) return 0;
         Integer newPrice = calculateRatePrice(orderItem.getPayPrice(), level.getDiscountPercent().doubleValue());
         return orderItem.getPayPrice() - newPrice;
     }

@@ -88,6 +88,9 @@ public interface ProductSpuMapper extends BaseMapperX<ProductSpuDO> {
                     .inIfPresent(ProductSpuDO::getCategoryId, categoryIds);
             // 上架状态 且有库存
             query.eq(ProductSpuDO::getStatus, ProductSpuStatusEnum.ENABLE.getStatus());
+            if (Boolean.TRUE.equals(pageReqVO.getMemberShop())) {
+                query.eq(ProductSpuDO::getMemberShopEnabled, true);
+            }
             Long tenantId = TenantContextHolder.getRequiredTenantId();
             // 此查询显式限定全局商品和当前租户商品，避免租户插件只保留当前租户。
             query.apply("product_spu.tenant_id IN (0, {0})", tenantId);

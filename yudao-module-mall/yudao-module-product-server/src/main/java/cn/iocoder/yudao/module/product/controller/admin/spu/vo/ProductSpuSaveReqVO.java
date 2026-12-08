@@ -90,6 +90,9 @@ public class ProductSpuSaveReqVO {
     @Schema(description = "积分抵扣比例，范围 0..1")
     private java.math.BigDecimal pointDiscountRate;
 
+    @Schema(description = "是否加入会员商城")
+    private Boolean memberShopEnabled;
+
     @Schema(description = "额外人群与标签限购规则（兼容扩展）")
     private java.util.Map<String, Object> marketingConfig;
 

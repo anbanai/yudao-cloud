@@ -16,6 +16,10 @@ import cn.iocoder.yudao.module.product.service.history.ProductBrowseHistoryServi
 import cn.iocoder.yudao.module.product.service.brand.ProductBrandService;
 import cn.iocoder.yudao.module.product.service.sku.ProductSkuService;
 import cn.iocoder.yudao.module.product.service.spu.ProductSpuService;
+import cn.iocoder.yudao.module.member.api.level.MemberLevelApi;
+import cn.iocoder.yudao.module.member.api.level.dto.MemberLevelRespDTO;
+import cn.iocoder.yudao.module.member.api.user.MemberUserApi;
+import cn.iocoder.yudao.module.member.api.user.dto.MemberUserRespDTO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -32,6 +36,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -57,6 +62,10 @@ public class AppProductSpuController {
     private ProductBrowseHistoryService productBrowseHistoryService;
     @Resource
     private ProductBrandService productBrandService;
+    @Resource
+    private MemberUserApi memberUserApi;
+    @Resource
+    private MemberLevelApi memberLevelApi;
 
     @GetMapping("/list-by-ids")
     @Operation(summary = "获得商品 SPU 列表")
@@ -95,6 +104,7 @@ public class AppProductSpuController {
         // 拼接返回
         pageResult.getList().forEach(spu -> spu.setSalesCount(spu.getSalesCount() + spu.getVirtualSalesCount()));
         PageResult<AppProductSpuRespVO> voPageResult = BeanUtils.toBean(pageResult, AppProductSpuRespVO.class);
+        fillMemberPrices(voPageResult.getList(), getCurrentMemberLevel());
         return success(voPageResult);
     }
 
@@ -126,6 +136,17 @@ public class AppProductSpuController {
         spu.setSalesCount(spu.getSalesCount() + spu.getVirtualSalesCount());
         AppProductSpuDetailRespVO spuVO = BeanUtils.toBean(spu, AppProductSpuDetailRespVO.class)
                 .setSkus(BeanUtils.toBean(skus, AppProductSpuDetailRespVO.Sku.class));
+        MemberLevelRespDTO level = getCurrentMemberLevel();
+        if (level != null) {
+            Map<Long, ProductSkuDO> skuMap = skus.stream().collect(Collectors.toMap(ProductSkuDO::getId, sku -> sku));
+            spuVO.getSkus().forEach(sku -> {
+                ProductSkuDO source = skuMap.get(sku.getId());
+                Integer memberPrice = source == null ? null
+                        : cn.iocoder.yudao.module.product.service.sku.ProductMemberPriceUtils.getPrice(source.getMemberPrices(), level.getId());
+                sku.setMemberPrice(memberPrice);
+                sku.setVipPrice(memberPrice);
+            });
+        }
         if (spu.getBrandId() != null && spu.getBrandId() > 0 && spu.getMerchantId() != null) {
             var brand = productBrandService.getBrand(spu.getBrandId());
             if (brand != null && CommonStatusEnum.isEnable(brand.getStatus()) && Boolean.TRUE.equals(brand.getShowInDetail())
@@ -135,6 +156,30 @@ public class AppProductSpuController {
             }
         }
         return success(spuVO);
+    }
+
+    private MemberLevelRespDTO getCurrentMemberLevel() {
+        Long userId = getLoginUserId();
+        if (userId == null) return null;
+        MemberUserRespDTO user = memberUserApi.getUser(userId).getCheckedData();
+        if (user == null || user.getLevelId() == null || user.getLevelId() <= 0) return null;
+        MemberLevelRespDTO level = memberLevelApi.getMemberLevel(user.getLevelId()).getCheckedData();
+        return level == null || CommonStatusEnum.isDisable(level.getStatus()) ? null : level;
+    }
+
+    private void fillMemberPrices(List<AppProductSpuRespVO> spus, MemberLevelRespDTO level) {
+        if (level == null || CollUtil.isEmpty(spus)) return;
+        Set<Long> spuIds = spus.stream().map(AppProductSpuRespVO::getId).collect(Collectors.toSet());
+        Map<Long, List<ProductSkuDO>> skuMap = productSkuService.getAvailableSkuListBySpuId(spuIds).stream()
+                .collect(Collectors.groupingBy(ProductSkuDO::getSpuId));
+        spus.forEach(spu -> {
+            Integer memberPrice = skuMap.getOrDefault(spu.getId(), Collections.emptyList()).stream()
+                    .map(sku -> cn.iocoder.yudao.module.product.service.sku.ProductMemberPriceUtils
+                            .getPrice(sku.getMemberPrices(), level.getId()))
+                    .filter(price -> price != null && price > 0)
+                    .min(Integer::compareTo).orElse(null);
+            spu.setMemberPrice(memberPrice);
+        });
     }
 
 }
