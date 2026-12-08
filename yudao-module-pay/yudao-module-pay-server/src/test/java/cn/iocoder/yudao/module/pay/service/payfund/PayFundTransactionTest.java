@@ -32,6 +32,8 @@ import cn.iocoder.yudao.module.pay.service.channel.PayChannelService;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -242,6 +244,29 @@ class PayFundTransactionTest extends BaseDbUnitTest {
         assertThat(fundOrderMapper.selectById(snapshot.order().getId()).getDivideStatus())
                 .isEqualTo(PayFundOrderStatusEnum.CLOSED.getStatus());
         assertThat(divideMapper.selectCount()).isZero();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"DELAY_SETTLE,UN_FROZEN,false", "REAL_TIME_DIVIDE,FROZEN,false", "DELAY_SETTLE,FROZEN,true"})
+    void reconcileFrozenRefund_doesNotReleaseIneligibleChildren(String processType, String controlStatus,
+                                                               boolean divideRequested) {
+        Snapshot snapshot = snapshot(false);
+        Map<String, Object> child = Map.of("orderId", "FD-1", "merchantNo", "SUB-1", "orderAmount", "3.00",
+                "status", "SUCCESS", "fundProcessType", processType, "fundControlCsStatus", controlStatus);
+        fundOrderMapper.updateById(new PayFundOrderDO().setId(snapshot.order().getId())
+                .setCombineSubOrderDetail(JsonUtils.toJsonString(List.of(child))));
+        PayRefundDO refund = reserveRefund(snapshot);
+        if (divideRequested) {
+            divideMapper.insert(new PayDivideRequestDO().setNo("D-1").setRequestNo("DIVIDE-F-1")
+                    .setFundOrderId(snapshot.order().getId()).setFundDetailId(snapshot.detail().getId())
+                    .setAppId(1L).setAmount(300).setPrice(300).setStatus(PayDivideRequestStatusEnum.PROCESSING.getStatus()));
+        }
+
+        service.reconcileFrozenRefund(snapshot.order().getId(), refund.getId(), Map.of("code", "OPR00000",
+                "orderId", "P-1", "parentMerchantNo", "PARENT-OLD", "subOrderInfoList", List.of(child)));
+
+        assertThat(refundFundMapper.selectByRefundId(refund.getId()).getDuringFundControl()).isFalse();
+        assertThat(service.isRefundReady(refund.getId())).isFalse();
     }
 
     @Test

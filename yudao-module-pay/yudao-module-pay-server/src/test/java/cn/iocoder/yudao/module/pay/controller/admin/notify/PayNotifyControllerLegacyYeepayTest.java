@@ -15,6 +15,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -57,8 +58,8 @@ class PayNotifyControllerLegacyYeepayTest {
                 "refundAmount", matches ? "1.00" : "999.00");
         var verified = new YeepayPayClient.VerifiedCallback(payload,
                 new YeepayPayClient.YeepayCallbackAck("OFFICIAL-ACK", "application/xml", Map.of("X-Yop-Ack", "signed")));
-        when(client.handlePaymentNotify(any(), any(), any())).thenReturn(verified);
-        when(client.handleRefundNotify(any(), any(), any())).thenReturn(verified);
+        when(client.handlePaymentNotify(any(), any(), any(), anyString())).thenReturn(verified);
+        when(client.handleRefundNotify(any(), any(), any(), anyString())).thenReturn(verified);
         // Seed legacy parsers too: the old route would otherwise fail only because its mock is empty.
         PayOrderRespDTO payment = PayOrderRespDTO.successOf("YOP-1", "user", LocalDateTime.now(), "P-1", Map.of());
         PayRefundRespDTO refund = PayRefundRespDTO.successOf("YOP-R-1", LocalDateTime.now(), "R-1", Map.of());
@@ -79,9 +80,11 @@ class PayNotifyControllerLegacyYeepayTest {
             return null;
         }).when(executor).execute(any(Runnable.class));
 
+        MockHttpServletRequest request = new MockHttpServletRequest("POST",
+                "/admin-api/pay/notify/" + ("payment".equals(eventType) ? "order" : "refund") + "/10");
         Object response = "payment".equals(eventType)
-                ? controller.notifyOrder(10L, Map.of("response", "signed"), "signed-body", Map.of("header", "value"))
-                : controller.notifyRefund(10L, Map.of("response", "signed"), "signed-body", Map.of("header", "value"));
+                ? controller.notifyOrder(10L, Map.of("response", "signed"), "signed-body", Map.of("header", "value"), request)
+                : controller.notifyRefund(10L, Map.of("response", "signed"), "signed-body", Map.of("header", "value"), request);
 
         verify(funds).acceptYeepayEvent(eq(eventType), anyMap(), anyString());
         assertThat(response).isInstanceOf(ResponseEntity.class);
@@ -126,8 +129,8 @@ class PayNotifyControllerLegacyYeepayTest {
         when(client.parseRefundNotify(any(), any(), any())).thenReturn(refund);
 
         Object response = "payment".equals(eventType)
-                ? controller.notifyOrder(10L, Map.of(), "body", Map.of())
-                : controller.notifyRefund(10L, Map.of(), "body", Map.of());
+                ? controller.notifyOrder(10L, Map.of(), "body", Map.of(), new MockHttpServletRequest())
+                : controller.notifyRefund(10L, Map.of(), "body", Map.of(), new MockHttpServletRequest());
 
         assertThat(response instanceof ResponseEntity<?> ack ? ack.getBody() : response).isEqualTo("success");
         if ("payment".equals(eventType)) verify(orders).notifyOrder(10L, payment);

@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.pay.service.refund;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.pay.api.refund.dto.PayRefundCreateReqDTO;
 import cn.iocoder.yudao.module.pay.api.refund.dto.PayRefundFundAllocationDTO;
 import cn.iocoder.yudao.module.pay.api.fund.dto.PayFundRetryReqDTO;
@@ -22,6 +23,7 @@ import cn.iocoder.yudao.module.pay.enums.refund.PayRefundStatusEnum;
 import cn.iocoder.yudao.module.pay.enums.fund.PayRefundFundDetailStatusEnum;
 import cn.iocoder.yudao.module.pay.framework.pay.config.PayProperties;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayPayClient;
+import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayPayClientConfig;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.dto.refund.PayRefundRespDTO;
 import cn.iocoder.yudao.module.pay.service.app.PayAppService;
 import cn.iocoder.yudao.module.pay.service.channel.PayChannelService;
@@ -44,6 +46,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Map;
+import java.util.LinkedHashMap;
 import java.time.LocalDateTime;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -237,6 +240,64 @@ class PayRefundYeepaySubmissionTest extends BaseDbUnitTest {
     }
 
     @Test
+    void createRefund_unreadyCombinedOrderReconcilesFrozenStateBeforeFirstSubmission() {
+        combinedSnapshot();
+        when(fundService.isRefundReady(anyLong())).thenReturn(false, true);
+        Map<String, Object> orderQuery = combinedOrderQuery("FROZEN");
+        when(client.queryCombineOrder("ORIGINAL-COMBINE-1", "ORIGINAL-PARENT")).thenReturn(orderQuery);
+
+        Long refundId = refundService.createRefund(request());
+
+        verify(fundService).reconcileFrozenRefund(32L, refundId, orderQuery);
+        verify(client).unifiedRefund(argThat(req -> Boolean.TRUE.equals(req.getCombinedOrder())
+                && "ORIGINAL-COMBINE-1".equals(req.getOutTradeNo())
+                && "R-STABLE-1".equals(req.getOutRefundNo())
+                && req.getFundAllocation().size() == 1
+                && "R-STABLE-1-SUB-1".equals(req.getFundAllocation().get(0).getRefundRequestId())));
+        assertThat(refundMapper.selectById(refundId).getRequestSubmittedTime()).isNotNull();
+    }
+
+    @Test
+    void createRefund_combinedOrderStillUnreadyAfterReconciliationDoesNotSubmit() {
+        combinedSnapshot();
+        when(fundService.isRefundReady(anyLong())).thenReturn(false, false);
+        Map<String, Object> orderQuery = combinedOrderQuery("UN_FROZEN");
+        when(client.queryCombineOrder("ORIGINAL-COMBINE-1", "ORIGINAL-PARENT")).thenReturn(orderQuery);
+
+        Long refundId = refundService.createRefund(request());
+
+        verify(fundService).reconcileFrozenRefund(32L, refundId, orderQuery);
+        verify(client, never()).unifiedRefund(any());
+        assertThat(refundMapper.selectById(refundId).getRequestSubmittedTime()).isNull();
+    }
+
+    @Test
+    void syncRefund_recoversUnsubmittedCombinedRefundAfterOriginalOrderQueryTimeout() {
+        combinedSnapshot();
+        AtomicBoolean ready = new AtomicBoolean(false);
+        when(fundService.isRefundReady(anyLong())).thenAnswer(invocation -> ready.get());
+        Map<String, Object> orderQuery = combinedOrderQuery("FROZEN");
+        when(client.queryCombineOrder("ORIGINAL-COMBINE-1", "ORIGINAL-PARENT"))
+                .thenThrow(new IllegalStateException("provider timeout")).thenReturn(orderQuery);
+        doAnswer(invocation -> {
+            ready.set(true);
+            return null;
+        }).when(fundService).reconcileFrozenRefund(eq(32L), anyLong(), eq(orderQuery));
+        Long refundId = refundService.createRefund(request());
+        assertThat(refundMapper.selectById(refundId).getRequestSubmittedTime()).isNull();
+        verify(client, never()).unifiedRefund(any());
+
+        refundService.syncRefund();
+
+        assertThat(refundMapper.selectById(refundId).getRequestSubmittedTime()).isNotNull();
+        assertThat(refundMapper.selectById(refundId).getNo()).isEqualTo("R-STABLE-1");
+        assertThat(refundMapper.selectById(refundId).getChannelRefundNo()).isEqualTo("YOP-REFUND-1");
+        verify(client, times(2)).queryCombineOrder("ORIGINAL-COMBINE-1", "ORIGINAL-PARENT");
+        verify(client).unifiedRefund(argThat(req -> "R-STABLE-1".equals(req.getOutRefundNo())
+                && "R-STABLE-1-SUB-1".equals(req.getFundAllocation().get(0).getRefundRequestId())));
+    }
+
+    @Test
     void acceptedChannelNumberPreventsAConcurrentFirstSubmission() {
         combinedSnapshot();
         when(fundService.executeRefundPreparation(anyLong())).thenReturn(false);
@@ -281,21 +342,30 @@ class PayRefundYeepaySubmissionTest extends BaseDbUnitTest {
         assertThat(refundMapper.selectById(refundId).getStatus()).isEqualTo(PayRefundStatusEnum.WAITING.getStatus());
     }
 
-    @Test
-    void notifyRefund_combinedVerifiedChildrenCompleteOnlyOnce() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void notifyRefund_combinedVerifiedChildrenCompleteOnlyOnce(boolean encodedChildren) {
         combinedSnapshot();
         Long refundId = refundService.createRefund(request());
         Map<String, Object> response = Map.of("orderId", "ORIGINAL-COMBINE-1", "refundRequestId", "R-STABLE-1",
                 "parentMerchantNo", "ORIGINAL-PARENT", "parentUniqueRefundNo", "PARENT-REFUND", "status", "SUCCESS",
                 "subRefundOrderDTOs", List.of(Map.of("parentMerchantNo", "ORIGINAL-PARENT", "merchantNo", "SELLER-1",
-                        "orderId", "SUB-1", "refundRequestId", "R-STABLE-1-SUB-1", "refundAmount", "1.00", "status", "SUCCESS")));
-        PayRefundRespDTO result = PayRefundRespDTO.successOf("PARENT-REFUND", LocalDateTime.now(), "R-STABLE-1", response);
+                        "orderId", "SUB-1", "refundRequestId", "R-STABLE-1-SUB-1", "refundAmount", "1.00", "status", "SUCCESS",
+                        "refundSuccessDate", "2026-12-08 08:05:14")));
+        if (encodedChildren) {
+            response = new LinkedHashMap<>(response);
+            response.put("subRefundOrderDTOs", JsonUtils.toJsonString(
+                    response.get("subRefundOrderDTOs")));
+        }
+        PayRefundRespDTO result = new YeepayPayClient(10L, new YeepayPayClientConfig())
+                .parseYeepayRefundNotify(response);
         PayChannelDO channel = new PayChannelDO().setId(10L).setAppId(1L);
 
         refundService.notifyRefund(channel, result);
         refundService.notifyRefund(channel, result);
 
         assertThat(refundMapper.selectById(refundId).getStatus()).isEqualTo(PayRefundStatusEnum.SUCCESS.getStatus());
+        assertThat(refundMapper.selectById(refundId).getSuccessTime()).isEqualTo(LocalDateTime.of(2026, 12, 8, 8, 5, 14));
         verify(orderService, times(1)).updateOrderRefundPrice(30L, 100);
         verify(fundService, times(1)).onRefundResult(any(), eq(result));
     }
@@ -321,6 +391,12 @@ class PayRefundYeepaySubmissionTest extends BaseDbUnitTest {
                 .setCombineSubOrderDetail("[{\"merchantNo\":\"SELLER-1\",\"orderId\":\"SUB-1\",\"orderAmount\":\"3.00\"}]"));
         when(fundService.prepareRefund(any(), any(), any(), any())).thenReturn(List.of(new PayRefundFundAllocationDTO()
                 .setMerchantNo("SELLER-1").setOrderId("SUB-1").setRefundRequestId("R-STABLE-1-SUB-1").setAmount(100)));
+    }
+
+    private Map<String, Object> combinedOrderQuery(String controlStatus) {
+        return Map.of("code", "OPR00000", "orderId", "ORIGINAL-COMBINE-1", "parentMerchantNo", "ORIGINAL-PARENT",
+                "subOrderInfoList", List.of(Map.of("orderId", "SUB-1", "merchantNo", "SELLER-1", "orderAmount", "3.00",
+                        "status", "SUCCESS", "fundProcessType", "DELAY_SETTLE", "fundControlCsStatus", controlStatus)));
     }
 
     @Test

@@ -88,7 +88,6 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
     private static final String CLEARING_CALLBACK_PATH = "/pay/notify/yeepay/clearing";
     private static final String DIVIDE_CALLBACK_PATH = "/pay/notify/yeepay/divide";
     private static final String DIVIDE_BACK_CALLBACK_PATH = "/pay/notify/yeepay/divide-back";
-    private static final String MERCHANT_CALLBACK_PATH = "/pay/notify/yeepay/merchant";
     private static final DateTimeFormatter YEEPAY_DATETIME_FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final Set<String> SENSITIVE_PAYLOAD_KEYS = Set.of(
@@ -147,6 +146,8 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
         if (config.getMaxDivideRecipients() == null) {
             config.setMaxDivideRecipients(5);
         }
+        // 配置更新后在下次请求时重新注册 SDK 凭证。
+        yopClient = null;
     }
 
     @Override
@@ -494,8 +495,8 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
             return;
         }
         combinedRefundDetails(allocations, refundPrice);
-        Object rawChildren = response.get("subRefundOrderDTOs");
-        if (!(rawChildren instanceof List<?> children) || children.size() != allocations.size()
+        List<?> children = childList(response.get("subRefundOrderDTOs"));
+        if (children.size() != allocations.size()
                 || StrUtil.isBlank(text(response, "parentUniqueRefundNo"))) {
             throw new IllegalArgumentException("易宝合单退款成功结果缺少完整子单或退款流水号");
         }
@@ -523,13 +524,11 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
         String channelRefundNo = text(response, "parentUniqueRefundNo");
         if (Objects.equals(status, PayRefundStatusEnum.SUCCESS.getStatus())) {
             LocalDateTime successTime = null;
-            if (response.get("subRefundOrderDTOs") instanceof List<?> children) {
-                for (Object child : children) {
-                    Map<String, Object> detail = JsonUtils.parseMap(toJsonString(child));
-                    LocalDateTime time = parseTime(text(detail, "refundSuccessDate"));
-                    if (time != null && (successTime == null || time.isAfter(successTime))) {
-                        successTime = time;
-                    }
+            for (Object child : childList(response.get("subRefundOrderDTOs"))) {
+                Map<String, Object> detail = JsonUtils.parseMap(toJsonString(child));
+                LocalDateTime time = parseTime(text(detail, "refundSuccessDate"));
+                if (time != null && (successTime == null || time.isAfter(successTime))) {
+                    successTime = time;
                 }
             }
             return PayRefundRespDTO.successOf(channelRefundNo, successTime, refundNo, sanitizePayload(response));
@@ -539,6 +538,17 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
                     refundNo, sanitizePayload(response));
         }
         return PayRefundRespDTO.waitingOf(channelRefundNo, refundNo, sanitizePayload(response));
+    }
+
+    /** 易宝回调的合单子单明细可能为 JSON 字符串，查询结果通常为数组。 */
+    static List<?> childList(Object value) {
+        if (value instanceof String json) {
+            value = JsonUtils.parseObjectQuietly(json, List.class);
+        }
+        if (value instanceof List<?> children) {
+            return children;
+        }
+        throw new IllegalArgumentException("易宝合单子单明细缺失或不是有效 JSON 数组");
     }
 
     @Override
@@ -933,42 +943,44 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
     }
 
     /**
-     * Parse, verify, decrypt and acknowledge one callback with a single official SDK operation.
+     * Parse, verify, decrypt and acknowledge one callback through the official SDK.
      *
      * <p>{@link YopCallbackEngine#handle(YopCallbackRequest)} performs the protocol parse before
      * invoking the registered handler and creates the protocol-correct ACK afterwards. Calling
-     * parse() first and handle() second would verify and decrypt the same envelope twice, and is
-     * especially unsafe for SM2/SM4 callbacks. The handler below only captures the already parsed
-     * callback; all business work remains in the application outbox.</p>
+     * parse() first and handle() second would verify and decrypt the same envelope twice. The
+     * handler below only captures the parsed callback; all business work remains in the
+     * application outbox. The request path must be
+     * the actual HTTP URI, including the API prefix, because SM2 signs it together with the query
+     * and headers; the unified notification routes may differ from the dedicated routes.</p>
      */
     public VerifiedCallback handlePaymentNotify(Map<String, String> params, String body,
-                                                Map<String, String> headers) {
-        return handleVerifiedCallback(params, body, headers, PAYMENT_CALLBACK_PATH);
+                                                Map<String, String> headers, String requestPath) {
+        return handleVerifiedCallback(params, body, headers, requestPath);
     }
 
     public VerifiedCallback handleClearingNotify(Map<String, String> params, String body,
-                                                 Map<String, String> headers) {
-        return handleVerifiedCallback(params, body, headers, CLEARING_CALLBACK_PATH);
+                                                 Map<String, String> headers, String requestPath) {
+        return handleVerifiedCallback(params, body, headers, requestPath);
     }
 
     public VerifiedCallback handleDivideNotify(Map<String, String> params, String body,
-                                               Map<String, String> headers) {
-        return handleVerifiedCallback(params, body, headers, DIVIDE_CALLBACK_PATH);
+                                               Map<String, String> headers, String requestPath) {
+        return handleVerifiedCallback(params, body, headers, requestPath);
     }
 
     public VerifiedCallback handleRefundNotify(Map<String, String> params, String body,
-                                               Map<String, String> headers) {
-        return handleVerifiedCallback(params, body, headers, REFUND_CALLBACK_PATH);
+                                               Map<String, String> headers, String requestPath) {
+        return handleVerifiedCallback(params, body, headers, requestPath);
     }
 
     public VerifiedCallback handleDivideBackNotify(Map<String, String> params, String body,
-                                                    Map<String, String> headers) {
-        return handleVerifiedCallback(params, body, headers, DIVIDE_BACK_CALLBACK_PATH);
+                                                    Map<String, String> headers, String requestPath) {
+        return handleVerifiedCallback(params, body, headers, requestPath);
     }
 
     public VerifiedCallback handleMerchantNotify(Map<String, String> params, String body,
-                                                  Map<String, String> headers) {
-        return handleVerifiedCallback(params, body, headers, MERCHANT_CALLBACK_PATH);
+                                                  Map<String, String> headers, String requestPath) {
+        return handleVerifiedCallback(params, body, headers, requestPath);
     }
 
     /** Verified business event plus the exact SDK-generated HTTP acknowledgement. */
@@ -1056,12 +1068,26 @@ public class YeepayPayClient extends AbstractPayClient<YeepayPayClientConfig> {
                     captured.set(callback);
                 }
             });
-            YopCallbackResponse response = YopCallbackEngine.handle(buildCallbackRequest(
-                    params, body, headers, callbackPath));
+            YopCallbackRequest request = buildCallbackRequest(params, body, headers, callbackPath);
+            YopCallbackResponse response = YopCallbackEngine.handle(request);
+            YopCallback callback = captured.get();
+            // Production SM2 callbacks may sign an empty query while retaining our routing-only
+            // channelId in the URL. Retry only that exact shape; the actual URI and all signed
+            // headers must still pass the official SDK's signature verification.
+            if (callback != null && !callback.isValidSign()
+                    && StrUtil.startWith(header(request.getHeaders(), "authorization"), "YOP-SM2-")
+                    && request.getParams().equals(Map.of("channelId", List.of(String.valueOf(getId()))))) {
+                request.setParams(Collections.emptyMap());
+                response = YopCallbackEngine.handle(request);
+                callback = captured.get();
+                if (callback != null && callback.isValidSign()) {
+                    log.info("[handleVerifiedCallback][channelId({}) SM2 空查询串验签通过，path({}) requestId({})]",
+                            getId(), callbackPath, callback.getId());
+                }
+            }
             if (response.getStatus() != com.yeepay.yop.sdk.service.common.callback.enums.YopCallbackHandleStatus.SUCCESS) {
                 throw new IllegalArgumentException("易宝官方 SDK 回调处理失败: " + response.getMessage());
             }
-            YopCallback callback = captured.get();
             Map<String, Object> event = verifiedPayload(callback);
             YeepayCallbackAck ack = new YeepayCallbackAck(response.getBody(),
                     response.getContentType() == null ? null : response.getContentType().getValue(),

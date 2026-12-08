@@ -44,6 +44,18 @@ CREATE TABLE IF NOT EXISTS `trade_after_sale_return_shipment` (
   UNIQUE KEY `uk_tenant_idempotency_key` (`tenant_id`, `idempotency_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='售后逆向物流单';
 
+SET @return_shipment_merchant_id_exists := (
+  SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'trade_after_sale_return_shipment'
+    AND COLUMN_NAME = 'merchant_id'
+);
+SET @return_shipment_add_merchant_id_sql := IF(@return_shipment_merchant_id_exists = 0,
+  'ALTER TABLE `trade_after_sale_return_shipment` ADD COLUMN `merchant_id` bigint DEFAULT NULL COMMENT ''商家编号'' AFTER `after_sale_id`',
+  'SELECT 1');
+PREPARE return_shipment_add_merchant_id_stmt FROM @return_shipment_add_merchant_id_sql;
+EXECUTE return_shipment_add_merchant_id_stmt;
+DEALLOCATE PREPARE return_shipment_add_merchant_id_stmt;
+
 CREATE TABLE IF NOT EXISTS `trade_after_sale_return_trace` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `return_shipment_id` bigint NOT NULL,

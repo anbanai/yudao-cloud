@@ -20,6 +20,10 @@ The sole admin frontend for this project is the Vben Ant Design Vue app in the s
 
 Follow the existing Alibaba Java style: four-space indentation, UTF-8, one public type per file, and package names rooted at `cn.iocoder.yudao`. Match established suffixes: `*Controller`, `*Service`/`*ServiceImpl`, `*Mapper`, `*DO`, `*ReqVO`, and `*RespVO`. Keep API contracts in `-api` and implementations in `-server`. Use Lombok and MapStruct consistently with neighboring code. No repository-wide formatter is configured, so format with the IDE and avoid unrelated whitespace changes.
 
+## HTTP Diagnostic Logging
+
+File download endpoints must be listed under `yudao.http-log.exclude-paths` in `yudao-server/src/main/resources/application.yaml` when added, so the HTTP diagnostic filter bypasses them without wrapping their responses. Multipart uploads are skipped by content type. SSE and WebSocket requests are bypassed by their protocol headers.
+
 ## Testing Guidelines
 
 Tests use JUnit 5, Mockito, Spring Test, and H2-backed base classes from `yudao-spring-boot-starter-test`. Name classes `*Test.java` and methods descriptively, commonly `testOperation_condition`. Extend `BaseDbUnitTest` or `BaseMockitoUnitTest` where appropriate, and keep module fixtures in `application-unit-test.yaml` plus `sql/create_tables.sql` and `sql/clean.sql`. Add tests for changed success paths, validation, and failure behavior.

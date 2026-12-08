@@ -22,8 +22,8 @@ public final class YeepayCombinedOrderValidator {
             throw new IllegalArgumentException("易宝合单主单号或平台商编与原快照不一致");
         }
         List<Map> expected = JsonUtils.parseArray(snapshot, Map.class);
-        Object raw = response.get("subOrderInfoList");
-        if (expected == null || expected.isEmpty() || !(raw instanceof List<?> children)
+        List<?> children = YeepayPayClient.childList(response.get("subOrderInfoList"));
+        if (expected == null || expected.isEmpty()
                 || children.size() != expected.size()) {
             throw new IllegalArgumentException("易宝合单子单数量与原快照不一致");
         }

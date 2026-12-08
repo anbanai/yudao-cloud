@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.pay.service.channel;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.pay.controller.admin.channel.vo.PayChannelCreateReqVO;
@@ -114,6 +115,24 @@ public class PayChannelServiceTest extends BaseDbUnitTest {
 
         // 调用, 并断言异常
         assertServiceException(() -> channelService.updateChannel(reqVO), CHANNEL_NOT_FOUND);
+    }
+
+    @Test
+    public void testUpdateChannel_invalidYeepayConfig_returnsBadRequest() {
+        PayChannelDO dbChannel = randomPojo(PayChannelDO.class, channel -> {
+            channel.setCode(PayChannelEnum.YEEPAY_WX_LITE.getCode());
+            channel.setConfig(new YeepayPayClientConfig());
+        });
+        channelMapper.insert(dbChannel);
+        PayChannelUpdateReqVO reqVO = new PayChannelUpdateReqVO()
+                .setId(dbChannel.getId())
+                .setConfig(JsonUtils.toJsonString(new YeepayPayClientConfig()));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> channelService.updateChannel(reqVO));
+
+        assertEquals(400, exception.getCode());
+        assertEquals("易宝 AppKey 未配置，请在 appKeyRef 中配置", exception.getMessage());
     }
 
     @Test
