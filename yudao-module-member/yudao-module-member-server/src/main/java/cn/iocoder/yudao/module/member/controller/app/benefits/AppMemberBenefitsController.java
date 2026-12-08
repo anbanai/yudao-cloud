@@ -5,11 +5,13 @@ import cn.iocoder.yudao.module.member.controller.app.benefits.vo.AppMemberBenefi
 import cn.iocoder.yudao.module.member.controller.app.benefits.vo.AppMemberBenefitsLevelRespVO;
 import cn.iocoder.yudao.module.member.controller.app.benefits.vo.AppMemberBenefitsOverviewRespVO;
 import cn.iocoder.yudao.module.member.dal.dataobject.level.MemberLevelDO;
+import cn.iocoder.yudao.module.member.dal.dataobject.level.MemberLevelRecordDO;
 import cn.iocoder.yudao.module.member.dal.dataobject.benefit.MemberBenefitDefinitionDO;
 import cn.iocoder.yudao.module.member.dal.dataobject.benefit.MemberLevelBenefitDO;
 import cn.iocoder.yudao.module.member.dal.mysql.benefit.MemberBenefitDefinitionMapper;
 import cn.iocoder.yudao.module.member.dal.mysql.benefit.MemberLevelBenefitMapper;
 import cn.iocoder.yudao.module.member.dal.mysql.level.MemberExperienceRecordMapper;
+import cn.iocoder.yudao.module.member.dal.mysql.level.MemberLevelRecordMapper;
 import cn.iocoder.yudao.module.member.dal.dataobject.user.MemberUserDO;
 import cn.iocoder.yudao.module.member.service.level.MemberLevelService;
 import cn.iocoder.yudao.module.member.service.user.MemberUserService;
@@ -22,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.annotation.Resource;
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.Set;
 import java.util.Objects;
@@ -50,6 +53,8 @@ public class AppMemberBenefitsController {
     private MemberLevelBenefitMapper levelBenefitMapper;
     @Resource
     private MemberExperienceRecordMapper experienceRecordMapper;
+    @Resource
+    private MemberLevelRecordMapper levelRecordMapper;
 
     @GetMapping("/overview")
     @Operation(summary = "获得当前会员等级和权益")
@@ -83,6 +88,7 @@ public class AppMemberBenefitsController {
         result.setLevelIcon(level == null ? null : level.getIcon());
         result.setLevelBackgroundUrl(level == null ? null : level.getBackgroundUrl());
         result.setNextExperience(findNextExperience(level));
+        result.setLevelExpireTime(findLevelExpireTime(user, level));
         result.setBenefits(level == null ? Collections.emptyList() : buildBenefits(level));
         result.setLevels(levelService.getEnableLevelList().stream()
                 .sorted(Comparator.comparing(MemberLevelDO::getLevel))
@@ -92,6 +98,19 @@ public class AppMemberBenefitsController {
             result.setPointTradeGiveMultiplier(level.getPointTradeGiveMultiplier());
         }
         return result;
+    }
+
+    private LocalDateTime findLevelExpireTime(MemberUserDO user, MemberLevelDO level) {
+        if (user.getId() == null || level == null || level.getId() == null) {
+            return null;
+        }
+        MemberLevelRecordDO latestRecord = levelRecordMapper.selectOne(
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<MemberLevelRecordDO>()
+                        .eq(MemberLevelRecordDO::getUserId, user.getId())
+                        .eq(MemberLevelRecordDO::getLevelId, level.getId())
+                        .orderByDesc(MemberLevelRecordDO::getId).last("LIMIT 1"));
+        LocalDateTime periodStart = latestRecord == null ? user.getCreateTime() : latestRecord.getCreateTime();
+        return periodStart == null ? null : periodStart.plusYears(1);
     }
 
     private Integer findNextExperience(MemberLevelDO current) {
