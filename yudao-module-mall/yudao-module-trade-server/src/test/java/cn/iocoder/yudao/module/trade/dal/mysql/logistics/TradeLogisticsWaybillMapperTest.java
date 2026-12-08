@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.trade.dal.mysql.logistics;
 
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsWaybillDO;
+import com.baomidou.mybatisplus.core.conditions.AbstractWrapper;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
@@ -52,5 +53,21 @@ class TradeLogisticsWaybillMapperTest {
         ArgumentCaptor<Wrapper> wrapper = ArgumentCaptor.forClass(Wrapper.class);
         verify(mapper).selectList(wrapper.capture());
         assertThat(wrapper.getValue().getSqlSegment()).contains("active_order_id");
+    }
+
+    @Test
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    void selectCreatedByOrderIdAndWaybillNo_matchesOrderNumberAndCreatedStatus() {
+        TradeLogisticsWaybillMapper mapper = mock(TradeLogisticsWaybillMapper.class, CALLS_REAL_METHODS);
+        TradeLogisticsWaybillDO waybill = new TradeLogisticsWaybillDO().setId(2L);
+        doReturn(waybill).when(mapper).selectOne(any(Wrapper.class));
+
+        assertThat(mapper.selectCreatedByOrderIdAndWaybillNo(10L, "SF123456789")).isSameAs(waybill);
+
+        ArgumentCaptor<Wrapper> wrapper = ArgumentCaptor.forClass(Wrapper.class);
+        verify(mapper).selectOne(wrapper.capture());
+        assertThat(wrapper.getValue().getSqlSegment()).contains("order_id", "waybill_no", "status");
+        assertThat(((AbstractWrapper<?, ?, ?>) wrapper.getValue()).getParamNameValuePairs().values())
+                .contains(10L, "SF123456789", "CREATED");
     }
 }

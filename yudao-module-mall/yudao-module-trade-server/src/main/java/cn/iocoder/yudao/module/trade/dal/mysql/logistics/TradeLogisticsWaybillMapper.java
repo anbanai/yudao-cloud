@@ -48,6 +48,15 @@ public interface TradeLogisticsWaybillMapper extends BaseMapperX<TradeLogisticsW
                 .orderByDesc(TradeLogisticsWaybillDO::getId).last("LIMIT 1"));
     }
 
+    default TradeLogisticsWaybillDO selectCreatedByOrderIdAndWaybillNo(Long orderId, String waybillNo) {
+        return selectOne(new LambdaQueryWrapperX<TradeLogisticsWaybillDO>()
+                .eq(TradeLogisticsWaybillDO::getOrderId, orderId)
+                .eq(TradeLogisticsWaybillDO::getWaybillNo, waybillNo)
+                .eq(TradeLogisticsWaybillDO::getStatus, "CREATED")
+                .orderByDesc(TradeLogisticsWaybillDO::getId)
+                .last("LIMIT 1"));
+    }
+
     default List<TradeLogisticsWaybillDO> selectListWithLabelByOrderIdsAndStatuses(
             Collection<Long> orderIds, Collection<String> statuses) {
         return selectList(new LambdaQueryWrapperX<TradeLogisticsWaybillDO>()

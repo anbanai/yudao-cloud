@@ -1,10 +1,20 @@
 package cn.iocoder.yudao.module.trade.service.order;
 
+import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsTraceRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderPageReqVO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.delivery.DeliveryExpressDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsWaybillDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
+import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsWaybillMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderMapper;
+import cn.iocoder.yudao.module.trade.framework.delivery.core.client.dto.ExpressTrackRespDTO;
+import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressService;
+import cn.iocoder.yudao.module.trade.service.logistics.LogisticsWaybillService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -14,11 +24,52 @@ import static org.mockito.Mockito.when;
 
 class TradeOrderQueryServiceImplTest {
 
+    private TradeOrderQueryServiceImpl service;
+    private TradeOrderMapper orderMapper;
+    private TradeLogisticsWaybillMapper waybillMapper;
+    private LogisticsWaybillService waybillService;
+    private DeliveryExpressService deliveryExpressService;
+
+    @BeforeEach
+    void setUp() {
+        service = new TradeOrderQueryServiceImpl();
+        orderMapper = mock(TradeOrderMapper.class);
+        waybillMapper = mock(TradeLogisticsWaybillMapper.class);
+        waybillService = mock(LogisticsWaybillService.class);
+        deliveryExpressService = mock(DeliveryExpressService.class);
+        ReflectionTestUtils.setField(service, "tradeOrderMapper", orderMapper);
+        ReflectionTestUtils.setField(service, "tradeLogisticsWaybillMapper", waybillMapper);
+        ReflectionTestUtils.setField(service, "logisticsWaybillService", waybillService);
+        ReflectionTestUtils.setField(service, "deliveryExpressService", deliveryExpressService);
+    }
+
+    @Test
+    void getExpressTrackList_usesSfForOrderLinkedToCreatedSfWaybill() {
+        String trackingNo = "SF123456789";
+        LocalDateTime eventTime = LocalDateTime.of(2026, 12, 8, 14, 0);
+        TradeOrderDO order = order(11L, trackingNo);
+        when(orderMapper.selectById(11L)).thenReturn(order);
+        when(deliveryExpressService.getDeliveryExpress(2L)).thenReturn(new DeliveryExpressDO().setCode("SF"));
+        when(waybillMapper.selectCreatedByOrderIdAndWaybillNo(11L, trackingNo)).thenReturn(new TradeLogisticsWaybillDO()
+                .setId(22L).setWaybillNo(trackingNo).setStatus("CREATED"));
+        when(waybillService.syncTrace(22L)).thenReturn(List.of(new LogisticsTraceRespVO()
+                .setContent("已揽收").setOperateTime(eventTime)));
+
+        List<ExpressTrackRespDTO> tracks = service.getExpressTrackList(11L);
+
+        assertThat(tracks).singleElement().satisfies(track -> {
+            assertThat(track.getContent()).isEqualTo("已揽收");
+            assertThat(track.getTime()).isEqualTo(eventTime);
+        });
+    }
+
+    private static TradeOrderDO order(Long id, String trackingNo) {
+        return new TradeOrderDO().setId(id).setLogisticsId(2L).setLogisticsNo(trackingNo)
+                .setReceiverMobile("13800138000");
+    }
+
     @Test
     void getOrderSummary_includesProductCountForUnrefundedOrders() {
-        TradeOrderQueryServiceImpl service = new TradeOrderQueryServiceImpl();
-        TradeOrderMapper orderMapper = mock(TradeOrderMapper.class);
-        ReflectionTestUtils.setField(service, "tradeOrderMapper", orderMapper);
         when(orderMapper.selectOrderSummaryGroupByRefundStatus(new TradeOrderPageReqVO(),
                 java.util.Collections.emptySet())).thenReturn(List.of(
                 Map.of("refundStatus", 0, "count", 2L, "price", 1500L, "productCount", 3),

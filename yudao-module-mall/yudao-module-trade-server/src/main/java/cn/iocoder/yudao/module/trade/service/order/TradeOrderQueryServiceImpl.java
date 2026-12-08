@@ -8,13 +8,16 @@ import cn.hutool.extra.spring.SpringUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.member.api.user.MemberUserApi;
 import cn.iocoder.yudao.module.member.api.user.dto.MemberUserRespDTO;
+import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsTraceRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderPageReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderSummaryRespVO;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderPageReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.delivery.DeliveryExpressDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsWaybillDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
+import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsWaybillMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderItemMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderSubMapper;
@@ -26,6 +29,7 @@ import cn.iocoder.yudao.module.trade.framework.delivery.core.client.ExpressClien
 import cn.iocoder.yudao.module.trade.framework.delivery.core.client.dto.ExpressTrackQueryReqDTO;
 import cn.iocoder.yudao.module.trade.framework.delivery.core.client.dto.ExpressTrackRespDTO;
 import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressService;
+import cn.iocoder.yudao.module.trade.service.logistics.LogisticsWaybillService;
 import jakarta.annotation.Resource;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
@@ -50,6 +54,10 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
 
     @Resource
     private TradeOrderMapper tradeOrderMapper;
+    @Resource
+    private TradeLogisticsWaybillMapper tradeLogisticsWaybillMapper;
+    @Resource
+    private LogisticsWaybillService logisticsWaybillService;
     @Resource
     private TradeOrderItemMapper tradeOrderItemMapper;
     @Resource
@@ -216,8 +224,20 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
         if (express == null) {
             throw exception(EXPRESS_NOT_EXISTS);
         }
+        if ("SF".equalsIgnoreCase(express.getCode()) && StrUtil.isNotBlank(order.getLogisticsNo())) {
+            TradeLogisticsWaybillDO waybill = tradeLogisticsWaybillMapper
+                    .selectCreatedByOrderIdAndWaybillNo(order.getId(), order.getLogisticsNo());
+            if (waybill != null) {
+                return logisticsWaybillService.syncTrace(waybill.getId()).stream()
+                        .map(TradeOrderQueryServiceImpl::convertSfTrace).toList();
+            }
+        }
         // 查询物流轨迹
         return getSelf().getExpressTrackList(express.getCode(), order.getLogisticsNo(), order.getReceiverMobile());
+    }
+
+    private static ExpressTrackRespDTO convertSfTrace(LogisticsTraceRespVO trace) {
+        return new ExpressTrackRespDTO().setTime(trace.getOperateTime()).setContent(trace.getContent());
     }
 
     /**
