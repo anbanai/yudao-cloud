@@ -79,7 +79,7 @@ public class AppCouponController {
         }
         couponService.takeCouponByUser(reqVO.getTemplateId(), userId);
         AppNewcomerCouponRespVO response = qualification;
-        response.setCanTake(false).setReasonCode("ALREADY_TAKEN").setReason("新人券已领取");
+        response.setCanTake(false).setReasonCode("CLAIMED").setReason("领取成功");
         return success(response);
     }
 
