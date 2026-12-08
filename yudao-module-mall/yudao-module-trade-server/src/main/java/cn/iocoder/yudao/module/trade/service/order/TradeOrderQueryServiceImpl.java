@@ -32,6 +32,7 @@ import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressService;
 import cn.iocoder.yudao.module.trade.service.logistics.LogisticsWaybillService;
 import jakarta.annotation.Resource;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
@@ -57,6 +58,7 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
     @Resource
     private TradeLogisticsWaybillMapper tradeLogisticsWaybillMapper;
     @Resource
+    @Lazy // 延迟加载，避免经物流运单服务循环依赖订单更新服务
     private LogisticsWaybillService logisticsWaybillService;
     @Resource
     private TradeOrderItemMapper tradeOrderItemMapper;
