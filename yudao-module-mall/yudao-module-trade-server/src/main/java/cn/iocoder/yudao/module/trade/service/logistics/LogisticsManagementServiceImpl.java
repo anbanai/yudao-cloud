@@ -149,7 +149,7 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
     @Override
     @SneakyThrows
     public LogisticsPrintTaskRespVO createTestPrint(Long merchantId, Long deviceId, int paperWidthMm, int paperHeightMm) {
-        TradeLogisticsPrintDeviceDO device = requireOwnedDevice(merchantId, deviceId);
+        TradeLogisticsPrintDeviceDO device = requireAvailableDevice(merchantId, deviceId);
         if (!Integer.valueOf(0).equals(device.getStatus()) || isPending(device)) {
             throw exception(LOGISTICS_DEVICE_NOT_READY);
         }
@@ -195,6 +195,14 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
 
     private TradeLogisticsPrintDeviceDO requireOwnedDevice(Long merchantId, Long deviceId) {
         TradeLogisticsPrintDeviceDO device = deviceMapper.selectByIdAndMerchantId(deviceId, merchantId);
+        if (device == null) {
+            throw exception(LOGISTICS_DEVICE_NOT_EXISTS);
+        }
+        return device;
+    }
+
+    private TradeLogisticsPrintDeviceDO requireAvailableDevice(Long merchantId, Long deviceId) {
+        TradeLogisticsPrintDeviceDO device = deviceMapper.selectByIdAndMerchantScope(deviceId, merchantId);
         if (device == null) {
             throw exception(LOGISTICS_DEVICE_NOT_EXISTS);
         }

@@ -119,7 +119,7 @@ public class LogisticsPrintBridgeServiceImpl implements LogisticsPrintBridgeServ
         deviceMapper.updateById(new TradeLogisticsPrintDeviceDO().setId(device.getId())
                 .setDeviceName(StrUtil.blankToDefault(sanitizeHeaderDeviceName(deviceName), device.getDeviceName()))
                 .setLastPollTime(now));
-        TradeLogisticsPrintTaskDO task = taskMapper.selectClaimable(device.getId(), device.getMerchantId(), now);
+        TradeLogisticsPrintTaskDO task = taskMapper.selectClaimable(device.getId(), now);
         if (task == null) {
             return null;
         }
@@ -192,7 +192,7 @@ public class LogisticsPrintBridgeServiceImpl implements LogisticsPrintBridgeServ
         }
         TradeLogisticsPrintTaskDO task = taskMapper.selectByJobIdForUpdate(request.getJobId());
         if (task == null || !device.getId().equals(task.getDeviceId())
-                || !Objects.equals(task.getMerchantId(), device.getMerchantId())) {
+                || device.getMerchantId() != null && !Objects.equals(task.getMerchantId(), device.getMerchantId())) {
             throw exception(LOGISTICS_PRINT_TASK_NOT_EXISTS);
         }
         if (eventMapper.selectByEventId(request.getEventId()) != null) {

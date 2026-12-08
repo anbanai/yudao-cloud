@@ -171,6 +171,21 @@ class LogisticsManagementServiceImplTest {
     }
 
     @Test
+    void enrollDeviceSupportsTenantWideScopeWithoutMerchant() {
+        when(deviceMapper.selectPendingEnrollmentForUpdate(null)).thenReturn(null);
+        when(deviceMapper.selectDefaultEnabled(null)).thenReturn(null);
+        when(configFileGenerator.generate(any(), any(), any(), any(), any())).thenReturn("encrypted-config");
+
+        var response = service.enrollDevice(null);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(TradeLogisticsPrintDeviceDO.class);
+        verify(deviceMapper).insert(captor.capture());
+        assertThat(captor.getValue().getMerchantId()).isNull();
+        assertThat(response.getMerchantId()).isNull();
+        assertThat(response.getConfigFile()).isEqualTo("encrypted-config");
+    }
+
+    @Test
     void enrollDeviceUsesPlatformConfigurationBeforeEnvironmentFallback() {
         when(configApi.getConfigValueByKey("trade.logistics.printbridge.task-endpoint"))
                 .thenReturn(CommonResult.success("https://platform.example.test/tasks"));
@@ -258,13 +273,13 @@ class LogisticsManagementServiceImplTest {
     }
 
     @Test
-    void testPrintQueuesRequested76x130LabelForOwnedDevice() throws Exception {
+    void testPrintQueuesRequested76x130LabelForSharedDeviceAndSelectedMerchant() throws Exception {
         doReturn(new FileCreateRespDTO().setId(88L).setUrl("https://files.example/diagnostic"))
                 .when(fileApi).createPrivateFile(any(byte[].class), eq("printbridge-test-76x130.png"),
                         eq("trade/logistics/9/41/diagnostics"), eq("image/png"));
 
-        when(deviceMapper.selectByIdAndMerchantId(7L, 41L)).thenReturn(new TradeLogisticsPrintDeviceDO()
-                .setId(7L).setStatus(0));
+        when(deviceMapper.selectByIdAndMerchantScope(7L, 41L)).thenReturn(new TradeLogisticsPrintDeviceDO()
+                .setId(7L).setMerchantId(null).setStatus(0));
         TenantContextHolder.setTenantId(9L);
         LogisticsPrintTaskRespVO response;
         try {

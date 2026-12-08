@@ -54,7 +54,7 @@ public class SfPrintBridgeLogisticsController {
     @PostMapping("/devices/enroll")
     @ApiAccessLog(requestEnable = false)
     @PreAuthorize("@ss.hasPermission('trade:logistics:device:update')")
-    public CommonResult<LogisticsPrintDeviceRespVO> enrollDevice(@RequestParam Long merchantId,
+    public CommonResult<LogisticsPrintDeviceRespVO> enrollDevice(@RequestParam(required = false) Long merchantId,
                                                                  HttpServletResponse response) {
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
         return success(managementService.enrollDevice(merchantId));

@@ -188,7 +188,7 @@ class LogisticsPrintBridgeServiceImplTest {
                 .setJobId("JOB-1").setRequestId("REQ-1").setStatus(LogisticsPrintTaskStatusEnum.PENDING.name())
                 .setFormat("image").setLabelFileId(99L).setLabelUrl("http://files.example/label.png")
                 .setPaperWidthMm(100).setPaperHeightMm(150).setCopies(1);
-        when(taskMapper.selectClaimable(eq(1L), isNull(), any())).thenReturn(task);
+        when(taskMapper.selectClaimable(eq(1L), any())).thenReturn(task);
         when(fileApi.presignGetUrl(99L, 900))
                 .thenReturn(cn.iocoder.yudao.framework.common.pojo.CommonResult.success(task.getLabelUrl()));
 
@@ -204,7 +204,7 @@ class LogisticsPrintBridgeServiceImplTest {
                 .setJobId("JOB-1").setRequestId("REQ-1").setStatus(LogisticsPrintTaskStatusEnum.PENDING.name())
                 .setFormat("image").setLabelFileId(99L).setLabelUrl("private://label.png")
                 .setPaperWidthMm(76).setPaperHeightMm(130).setCopies(1);
-        when(taskMapper.selectClaimable(eq(1L), isNull(), any())).thenReturn(task);
+        when(taskMapper.selectClaimable(eq(1L), any())).thenReturn(task);
         when(fileApi.presignGetUrl(99L, 900))
                 .thenReturn(cn.iocoder.yudao.framework.common.pojo.CommonResult.success(
                         "https://files.example/label.png?signature=x&expires=1"));
@@ -222,7 +222,7 @@ class LogisticsPrintBridgeServiceImplTest {
                 .setJobId("JOB-1").setRequestId("REQ-1").setStatus(LogisticsPrintTaskStatusEnum.PENDING.name())
                 .setFormat("image").setLabelFileId(99L).setLabelUrl("private://label.png")
                 .setPaperWidthMm(76).setPaperHeightMm(130).setCopies(1);
-        when(taskMapper.selectClaimable(eq(1L), isNull(), any())).thenReturn(task);
+        when(taskMapper.selectClaimable(eq(1L), any())).thenReturn(task);
         when(fileApi.presignGetUrl(99L, 900))
                 .thenReturn(cn.iocoder.yudao.framework.common.pojo.CommonResult.success(
                         "https://files.example/label.png?signature=x&expires=1"));
@@ -237,7 +237,7 @@ class LogisticsPrintBridgeServiceImplTest {
     void pull_ignoresNonAsciiDeviceNameHeader() {
         TradeLogisticsPrintDeviceDO device = new TradeLogisticsPrintDeviceDO()
                 .setId(1L).setTenantId(9L).setStatus(0).setDeviceName("PrintBridge device");
-        when(taskMapper.selectClaimable(eq(1L), isNull(), any())).thenReturn(null);
+        when(taskMapper.selectClaimable(eq(1L), any())).thenReturn(null);
 
         service.pull(device, "好茶引力");
 
@@ -246,17 +246,20 @@ class LogisticsPrintBridgeServiceImplTest {
     }
 
     @Test
-    void report_rejectsDifferentMerchantEvenIfTaskReferencesDeviceId() {
+    void report_acceptsTaskForAnotherMerchantOnTenantSharedDevice() {
         TradeLogisticsPrintDeviceDO device = new TradeLogisticsPrintDeviceDO().setId(1L)
-                .setTenantId(9L).setMerchantId(41L);
+                .setTenantId(9L);
         TradeLogisticsPrintTaskDO task = new TradeLogisticsPrintTaskDO().setId(2L)
                 .setDeviceId(1L).setMerchantId(42L).setJobId("JOB-1");
         when(taskMapper.selectByJobIdForUpdate("JOB-1")).thenReturn(task);
+        when(eventMapper.selectByEventId("EVENT-1")).thenReturn(new TradeLogisticsPrintEventDO());
         var receipt = new PrintBridgeStatusReqVO().setJobId("JOB-1").setEventId("EVENT-1").setStatus("success");
 
-        assertThatThrownBy(() -> service.report(device, receipt)).isInstanceOf(ServiceException.class);
+        service.report(device, receipt);
 
-        verifyNoInteractions(eventMapper, orderUpdateService);
+        verify(eventMapper).selectByEventId("EVENT-1");
+        verify(eventMapper, never()).insert(any(TradeLogisticsPrintEventDO.class));
+        verifyNoInteractions(orderUpdateService);
     }
 
     @Test

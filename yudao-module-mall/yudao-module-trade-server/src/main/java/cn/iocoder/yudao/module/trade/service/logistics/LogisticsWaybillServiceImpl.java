@@ -322,7 +322,7 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
                                                TradeLogisticsPrintDeviceDO device) {
         return new TradeLogisticsPrintTaskDO().setRequestId("REQ-" + IdUtil.fastSimpleUUID())
                 .setJobId("JOB-" + IdUtil.fastSimpleUUID()).setOrderId(waybill.getOrderId())
-                .setWaybillId(waybill.getId()).setMerchantId(device.getMerchantId()).setDeviceId(device.getId())
+                .setWaybillId(waybill.getId()).setMerchantId(waybill.getMerchantId()).setDeviceId(device.getId())
                 .setStatus(LogisticsPrintTaskStatusEnum.PENDING.name()).setFormat("image")
                 .setLabelFileId(waybill.getLabelFileId()).setLabelUrl(waybill.getLabelUrl())
                 .setChecksum(waybill.getLabelChecksum())
@@ -494,8 +494,8 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
         Long originalId = waybill.getRequestedDeviceId();
         if (originalId != null && (deviceId == null || originalId.equals(deviceId))) {
             TradeLogisticsPrintDeviceDO original = deviceMapper.selectById(originalId);
-            if (original != null && (merchantId != null && merchantId.equals(original.getMerchantId())
-                    || waybill.getCreateRequestSnapshot() == null && original.getMerchantId() == null)) {
+            if (original != null && (original.getMerchantId() == null
+                    || merchantId != null && merchantId.equals(original.getMerchantId()))) {
                 if (deviceId != null || merchantId == null || isOnlineDevice(original)) {
                     return requireReadyDevice(original);
                 }
@@ -506,10 +506,16 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
 
     private TradeLogisticsPrintDeviceDO getDevice(Long merchantId, Long deviceId) {
         if (merchantId == null) throw exception(LOGISTICS_DEVICE_NOT_EXISTS);
-        TradeLogisticsPrintDeviceDO device = deviceId == null
-                ? deviceMapper.selectOnlineEnabled(merchantId,
-                        LocalDateTime.now().minusSeconds(DEVICE_ONLINE_TIMEOUT_SECONDS))
-                : deviceMapper.selectByIdAndMerchantId(deviceId, merchantId);
+        LocalDateTime onlineAfter = LocalDateTime.now().minusSeconds(DEVICE_ONLINE_TIMEOUT_SECONDS);
+        TradeLogisticsPrintDeviceDO device;
+        if (deviceId != null) {
+            device = deviceMapper.selectByIdAndMerchantScope(deviceId, merchantId);
+        } else {
+            device = deviceMapper.selectOnlineEnabled(null, onlineAfter);
+            if (device == null) {
+                device = deviceMapper.selectOnlineEnabled(merchantId, onlineAfter);
+            }
+        }
         if (deviceId == null && device == null) {
             throw exception(LOGISTICS_CONFIGURATION_INVALID, "没有在线的顺丰打印工作站，请先启动工作站后重试");
         }

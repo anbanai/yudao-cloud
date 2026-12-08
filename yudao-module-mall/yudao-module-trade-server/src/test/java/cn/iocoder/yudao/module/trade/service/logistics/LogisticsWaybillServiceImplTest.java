@@ -93,6 +93,7 @@ class LogisticsWaybillServiceImplTest {
         subOrder.setStatus(10);
         subOrder.setRefundStatus(TradeOrderRefundStatusEnum.NONE.getStatus());
         lenient().when(orderSubMapper.selectById(20L)).thenReturn(subOrder);
+        lenient().when(deviceMapper.selectOnlineEnabled(isNull(), any(LocalDateTime.class))).thenReturn(null);
         ReflectionTestUtils.setField(service, "templateResolver", templateResolver);
         lenient().when(merchantLogisticsConfigService.getRequiredShippingConfig(30L)).thenReturn(
                 new TradeMerchantLogisticsConfigDO().setMonthlyCard("CARD-30").setServiceCode("2")
@@ -212,7 +213,7 @@ class LogisticsWaybillServiceImplTest {
         when(deviceMapper.selectOnlineEnabled(eq(31L), any())).thenReturn(readyDevice().setMerchantId(31L));
         service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(20L)
                 .setSfDelegateMerchantId(31L));
-        verify(taskMapper).insert(argThat((TradeLogisticsPrintTaskDO t) -> t.getMerchantId().equals(31L)
+        verify(taskMapper).insert(argThat((TradeLogisticsPrintTaskDO t) -> t.getMerchantId().equals(30L)
                 && t.getWaybillId().equals(3L)));
         verifyNoInteractions(sfClient);
     }
@@ -430,11 +431,12 @@ class LogisticsWaybillServiceImplTest {
                 .setRefundStatus(TradeOrderRefundStatusEnum.NONE.getStatus());
         TradeLogisticsAccountDO account = account();
         TradeLogisticsWaybillDO waybill = new TradeLogisticsWaybillDO().setId(3L).setOrderId(10L)
-                .setOrderNo("T10").setAccountId(account.getId()).setWaybillNo("SF1164862794041")
+                .setOrderNo("T10").setMerchantId(30L).setAccountId(account.getId()).setWaybillNo("SF1164862794041")
                 .setStatus(LogisticsWaybillStatusEnum.CREATED.name()).setDeliveryStatus("PENDING");
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(order);
         when(accountMapper.selectById(account.getId())).thenReturn(account);
-        when(deviceMapper.selectOnlineEnabled(eq(30L), any())).thenReturn(readyDevice());
+        TradeLogisticsPrintDeviceDO sharedDevice = readyDevice().setMerchantId(null);
+        when(deviceMapper.selectOnlineEnabled(isNull(), any())).thenReturn(sharedDevice);
         when(waybillMapper.selectByOrderIdForUpdate(10L, 20L)).thenReturn(waybill);
         when(waybillMapper.selectByIdForUpdate(3L)).thenReturn(waybill);
         when(fileApi.isPrivateMasterSupported()).thenReturn(cn.iocoder.yudao.framework.common.pojo.CommonResult.success(true));
@@ -454,6 +456,8 @@ class LogisticsWaybillServiceImplTest {
                     ArgumentCaptor.forClass(TradeLogisticsPrintTaskDO.class);
             verify(taskMapper).insert(taskCaptor.capture());
             assertThat(taskCaptor.getValue().getLabelFileId()).isEqualTo(99L);
+            assertThat(taskCaptor.getValue().getMerchantId()).isEqualTo(30L);
+            assertThat(taskCaptor.getValue().getDeviceId()).isEqualTo(sharedDevice.getId());
             verify(sfClient, never()).createWaybill(any(), any());
         } finally {
             TenantContextHolder.clear();
