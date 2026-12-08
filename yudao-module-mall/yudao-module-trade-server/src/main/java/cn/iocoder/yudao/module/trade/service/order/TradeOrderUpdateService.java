@@ -77,6 +77,9 @@ public interface TradeOrderUpdateService {
      */
     void receiveOrderByMember(Long userId, Long id);
 
+    /** 易宝清算通知触发微信收货状态核验。 */
+    void syncWechatReceiptAfterClearing(Long orderId, Long payOrderId);
+
     /**
      * 【系统】自动收货交易订单
      *

@@ -77,6 +77,36 @@ class TradeOrderUpdateServiceImplTest {
     }
 
     @Test
+    void syncWechatReceiptAfterClearing_requiresWechatConfirmationAndMatchingPayment() {
+        TradeOrderDO order = new TradeOrderDO().setId(1L).setPayOrderId(10L)
+                .setPayChannelCode("yeepay_wx_lite").setStatus(TradeOrderStatusEnum.DELIVERED.getStatus());
+        TradeOrderMapper mapper = mock(TradeOrderMapper.class);
+        TradeWechatShippingService shipping = mock(TradeWechatShippingService.class);
+        TradeOrderSubMapper subMapper = mock(TradeOrderSubMapper.class);
+        ReflectionTestUtils.setField(service, "tradeOrderMapper", mapper);
+        ReflectionTestUtils.setField(service, "tradeWechatShippingService", shipping);
+        ReflectionTestUtils.setField(service, "tradeOrderSubMapper", subMapper);
+        ReflectionTestUtils.setField(service, "tradeOrderItemMapper", mock(TradeOrderItemMapper.class));
+        ReflectionTestUtils.setField(service, "tradeOrderHandlers", List.of());
+        when(mapper.selectById(1L)).thenReturn(order);
+        when(mapper.selectByIdForUpdate(1L)).thenReturn(order);
+        when(shipping.requiresReceiptVerification(order)).thenReturn(true);
+        when(shipping.verifyReceipt(order)).thenReturn(false, true);
+        when(mapper.updateByIdAndStatus(eq(1L), eq(20), any())).thenReturn(1);
+
+        service.syncWechatReceiptAfterClearing(1L, 99L);
+        verify(shipping, never()).verifyReceipt(any());
+        service.syncWechatReceiptAfterClearing(1L, 10L);
+        assertThat(order.getStatus()).isEqualTo(20);
+        service.syncWechatReceiptAfterClearing(1L, 10L);
+        assertThat(order.getStatus()).isEqualTo(30);
+        service.syncWechatReceiptAfterClearing(1L, 10L);
+        verify(shipping, times(2)).verifyReceipt(order);
+        verify(mapper).updateByIdAndStatus(eq(1L), eq(20), any());
+        verify(subMapper).updateByOrderIdAndStatus(eq(1L), eq(20), any());
+    }
+
+    @Test
     void convertDividePlan_rejectsMoreThanThirtyMerchantSubOrdersBeforePaymentCreation() {
         TradeOrderDO order = new TradeOrderDO().setId(1L).setPayPrice(31);
         List<TradeOrderSubDO> subOrders = IntStream.rangeClosed(1, 31)

@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.pay.service.payfund;
 
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.pay.api.refund.dto.PayRefundFundAllocationDTO;
 import cn.iocoder.yudao.module.pay.dal.dataobject.channel.PayChannelDO;
@@ -29,6 +30,7 @@ import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayP
 import cn.iocoder.yudao.module.pay.service.app.PayAppService;
 import cn.iocoder.yudao.module.pay.framework.pay.config.PayProperties;
 import cn.iocoder.yudao.module.pay.service.channel.PayChannelService;
+import cn.iocoder.yudao.module.trade.api.order.TradeOrderApi;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -77,6 +79,7 @@ class PayFundTransactionTest extends BaseDbUnitTest {
     private PayRefundMapper refundMapper;
     @Resource
     private PlatformTransactionManager transactionManager;
+    @MockitoBean private TradeOrderApi tradeOrderApi;
     @MockitoBean
     private PayNoRedisDAO noRedisDAO;
     @MockitoBean
@@ -103,7 +106,7 @@ class PayFundTransactionTest extends BaseDbUnitTest {
     void combinedClearing_startsOneDivisionAfterClearingCommit() {
         Snapshot snapshot = snapshot(false);
         fundOrderMapper.updateById(new PayFundOrderDO().setId(snapshot.order().getId())
-                .setCombineSubOrderDetail("[]").setPlatformDivideProportion(new java.math.BigDecimal("1.00")));
+                .setTradeOrderId(40L).setCombineSubOrderDetail("[]").setPlatformDivideProportion(new java.math.BigDecimal("1.00")));
         fundDetailMapper.insert(new PayFundDetailDO().setNo("FD-2").setFundOrderId(snapshot.order().getId())
                 .setMerchantId(41L).setMerchantNo("SUB-2").setAmount(200).setPrice(200)
                 .setClearingStatus(PayFundOrderStatusEnum.PENDING.getStatus()));
@@ -125,8 +128,16 @@ class PayFundTransactionTest extends BaseDbUnitTest {
                 "merchantNo", "SUB-1", "orderAmount", "3.00", "status", "SUCCESS",
                 "merchantFee", "0.01", "ypSettleAmount", "2.99", "unSplitAmount", "2.99");
 
+        when(tradeOrderApi.syncWechatReceiptAfterClearing(40L, 30L)).thenAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            assertThat(fundDetailMapper.selectById(snapshot.detail().getId()).getClearingStatus())
+                    .isEqualTo(PayFundOrderStatusEnum.SUCCESS.getStatus());
+            return CommonResult.success(true);
+        });
         service.handleClearing(clearing);
         service.handleClearing(clearing);
+
+        verify(tradeOrderApi, times(2)).syncWechatReceiptAfterClearing(40L, 30L);
 
         verify(client).applyProportionDivide(eq("FD-1"), anyString(), eq(299), anyList(),
                 eq("PARENT-OLD"), eq("SUB-1"));

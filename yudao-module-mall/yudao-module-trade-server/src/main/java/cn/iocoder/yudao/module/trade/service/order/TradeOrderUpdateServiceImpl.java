@@ -625,6 +625,25 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    @TradeOrderLog(operateType = TradeOrderOperateTypeEnum.WECHAT_RECEIVE_SYNC)
+    public void syncWechatReceiptAfterClearing(Long orderId, Long payOrderId) {
+        TradeOrderDO order = tradeOrderMapper.selectById(orderId);
+        if (order == null || !Objects.equals(order.getPayOrderId(), payOrderId)
+                || !TradeOrderStatusEnum.isDelivered(order.getStatus())
+                || !tradeWechatShippingService.requiresReceiptVerification(order)
+                || !tradeWechatShippingService.verifyReceipt(order)) {
+            return;
+        }
+        order = tradeOrderMapper.selectByIdForUpdate(orderId);
+        if (order == null || !TradeOrderStatusEnum.isDelivered(order.getStatus())
+                || !Objects.equals(order.getPayOrderId(), payOrderId)) {
+            return;
+        }
+        receiveOrder0(order);
+    }
+
+    @Override
     public int receiveOrderBySystem() {
         // 1. 查询过期的待支付订单
         LocalDateTime expireTime = minusTime(tradeOrderProperties.getReceiveExpireTime());

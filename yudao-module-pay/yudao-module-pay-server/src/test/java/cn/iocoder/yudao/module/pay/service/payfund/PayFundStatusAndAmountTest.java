@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.pay.service.payfund;
 
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.module.trade.api.order.TradeOrderApi;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.pay.api.order.dto.PayOrderDividePlanDTO;
 import cn.iocoder.yudao.module.pay.api.refund.dto.PayRefundFundAllocationDTO;
@@ -98,11 +100,34 @@ class PayFundStatusAndAmountTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void handleClearing_retriesReceiptWakeupAfterClearingWasCommitted() {
+        PayFundOrderDO order = combinedFundOrder().setPayOrderId(30L).setTradeOrderId(40L)
+                .setChannelCode(PayChannelEnum.YEEPAY_WX_LITE.getCode());
+        PayFundDetailDO child = clearedChild().setClearingStatus(PayFundOrderStatusEnum.PENDING.getStatus());
+        when(fundDetailMapper.selectByNo("SUB-5")).thenReturn(child);
+        when(fundDetailMapper.selectByNoForUpdate("SUB-5")).thenReturn(child);
+        when(fundOrderMapper.selectById(4L)).thenReturn(order);
+        when(tradeOrderApi.syncWechatReceiptAfterClearing(40L, 30L))
+                .thenThrow(new IllegalStateException("RPC unavailable")).thenReturn(CommonResult.success(true));
+        Map<String, Object> payload = Map.of("orderId", "SUB-5", "merchantNo", "MERCHANT-5",
+                "parentMerchantNo", "PARENT", "orderAmount", "3.00", "status", "SUCCESS",
+                "merchantFee", "0.01", "ypSettleAmount", "2.99", "unSplitAmount", "2.99");
+
+        assertThrows(IllegalStateException.class, () -> fundService.handleClearing(payload));
+        child.setClearingStatus(PayFundOrderStatusEnum.SUCCESS.getStatus());
+        fundService.handleClearing(payload);
+
+        verify(tradeOrderApi, times(2)).syncWechatReceiptAfterClearing(40L, 30L);
+        verify(fundDetailMapper, times(1)).updateById(any(PayFundDetailDO.class));
+    }
+
+    @Test
     void handleClearing_frozenSuccessWaitsForUnfreezeWithoutRequiringAmounts() {
         PayFundDetailDO child = clearedChild().setClearingStatus(PayFundOrderStatusEnum.PROCESSING.getStatus());
         when(fundDetailMapper.selectByNo("SUB-5")).thenReturn(child);
         when(fundDetailMapper.selectByNoForUpdate("SUB-5")).thenReturn(child);
-        when(fundOrderMapper.selectById(4L)).thenReturn(combinedFundOrder());
+        when(fundOrderMapper.selectById(4L)).thenReturn(combinedFundOrder().setPayOrderId(30L).setTradeOrderId(40L)
+                .setChannelCode(PayChannelEnum.YEEPAY_WX_LITE.getCode()));
         fundService.handleClearing(Map.of("orderId", "SUB-5", "merchantNo", "MERCHANT-5",
                 "parentMerchantNo", "PARENT", "orderAmount", "3.00", "status", "SUCCESS",
                 "fundControlCsStatus", "FROZEN"));
@@ -110,6 +135,7 @@ class PayFundStatusAndAmountTest extends BaseMockitoUnitTest {
         verify(fundDetailMapper).updateById(update.capture());
         assertEquals(PayFundOrderStatusEnum.PROCESSING.getStatus(), update.getValue().getClearingStatus());
         assertNull(update.getValue().getUnSplitAmount());
+        verify(tradeOrderApi, never()).syncWechatReceiptAfterClearing(any(), any());
     }
 
     @Test
@@ -467,6 +493,8 @@ class PayFundStatusAndAmountTest extends BaseMockitoUnitTest {
 
     @InjectMocks
     private PayFundServiceImpl fundService;
+    @Mock
+    private TradeOrderApi tradeOrderApi;
     @Mock
     private PayFundOrderMapper fundOrderMapper;
     @Mock

@@ -26,6 +26,7 @@ import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayP
 import cn.iocoder.yudao.module.pay.service.app.PayAppService;
 import cn.iocoder.yudao.module.pay.framework.pay.config.PayProperties;
 import cn.iocoder.yudao.module.pay.service.channel.PayChannelService;
+import cn.iocoder.yudao.module.trade.api.order.TradeOrderApi;
 import cn.iocoder.yudao.module.pay.service.refund.PayRefundService;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
@@ -64,6 +65,7 @@ class PayFundManualRetryTransactionTest extends BaseDbUnitTest {
     @Resource private PayRefundMapper refundMapper;
     @Resource private PayFundOperationMapper operationMapper;
     @MockitoSpyBean private PayDivideRequestMapper divideMapper;
+    @MockitoBean private TradeOrderApi tradeOrderApi;
     @MockitoBean private PayNoRedisDAO noRedisDAO;
     @MockitoBean private PayChannelService channelService;
     @MockitoBean private PayAppService appService;
