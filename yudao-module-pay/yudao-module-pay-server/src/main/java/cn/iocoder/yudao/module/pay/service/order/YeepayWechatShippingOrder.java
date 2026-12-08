@@ -56,6 +56,10 @@ final class YeepayWechatShippingOrder {
         String transactionId = transactionId(main, confirmedField);
         String merchantId = text(main, "wxMchId");
         String merchantTradeNo = text(main, "wxOutTradeNo");
+        if (transactionId == null && (merchantId == null || merchantTradeNo == null)
+                && shape == null && merchantCount == 1) {
+            transactionId = singleMerchantCombineTransactionId(fundOrder, detail, payer, (Map<String, Object>) raw);
+        }
         String childTransactionId = transactionId(sub, confirmedField);
         String childMerchantId = text(sub, "wxMchId");
         String childMerchantTradeNo = text(sub, "wxOutTradeNo");
@@ -80,6 +84,31 @@ final class YeepayWechatShippingOrder {
             result.setChildMerchantTradeNo(childMerchantTradeNo);
         }
         return result;
+    }
+
+    private static String singleMerchantCombineTransactionId(PayFundOrderDO fundOrder, PayFundDetailDO detail,
+                                                              String payer, Map<String, Object> raw) {
+        // 易宝单商家合单查询的付款人交易号与子单渠道交易号一致时，按单笔微信支付单处理。
+        if (!"OPR00000".equals(raw.get("code")) || StrUtil.isBlank(fundOrder.getCombineSubOrderDetail())
+                || !(raw.get("payerInfo") instanceof Map<?, ?> payerInfo)
+                || !Objects.equals(fundOrder.getWxAppId(), text(payerInfo, "appID"))
+                || !Objects.equals(payer, text(payerInfo, "userID"))) {
+            return null;
+        }
+        String channelTrxId = text(payerInfo, "channelTrxId");
+        if (channelTrxId == null) {
+            return null;
+        }
+        List<Map<String, Object>> children = YeepayCombinedOrderValidator.validate(raw,
+                fundOrder.getPayOrderNo(), fundOrder.getParentMerchantNo(), fundOrder.getAmount(),
+                fundOrder.getCombineSubOrderDetail());
+        if (children.size() != 1) {
+            return null;
+        }
+        Map<String, Object> child = children.get(0);
+        return Objects.equals(detail.getNo(), child.get("orderId")) && "WECHAT".equals(child.get("channel"))
+                && "MINI_PROGRAM".equals(child.get("payWay")) && channelTrxId.equals(text(child, "channelOrderId"))
+                ? channelTrxId : null;
     }
 
     private static String transactionId(Map<?, ?> data, String confirmedField) {

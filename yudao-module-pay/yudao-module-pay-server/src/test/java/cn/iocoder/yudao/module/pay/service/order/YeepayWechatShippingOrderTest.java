@@ -4,8 +4,11 @@ import cn.iocoder.yudao.module.pay.dal.dataobject.payfund.PayFundDetailDO;
 import cn.iocoder.yudao.module.pay.dal.dataobject.payfund.PayFundOrderDO;
 import cn.iocoder.yudao.module.pay.framework.pay.core.client.dto.order.PayOrderRespDTO;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -21,7 +24,8 @@ class YeepayWechatShippingOrderTest {
         assertNull(YeepayWechatShippingOrder.resolve(order, 1, child, "buyer",
                 paid(Map.of("uniqueOrderNo", "yeepay-number")), "uniqueOrderNo"));
         var resolved = YeepayWechatShippingOrder.resolve(order, 1, child, "buyer",
-                paid(Map.of("wxTransactionId", "wechat-number", "uniqueOrderNo", "yeepay-number")), null);
+                paid(Map.of("wxTransactionId", "wechat-number", "uniqueOrderNo", "yeepay-number",
+                        "subOrderInfoList", List.of())), null);
         assertEquals("wechat-number", resolved.getTransactionId());
         assertEquals("buyer", resolved.getPayerOpenId());
         assertFalse(resolved.isCombined());
@@ -51,6 +55,68 @@ class YeepayWechatShippingOrderTest {
         assertTrue(resolved.isCombined());
         assertEquals("wx-main", resolved.getTransactionId());
         assertEquals("wx-sub-1", resolved.getChildTransactionId());
+    }
+
+    @Test
+    void resolvesSingleMerchantCombineQueryIdentity() {
+        var response = singleMerchantQuery();
+        var resolved = YeepayWechatShippingOrder.resolve(order, 1, child, "buyer", paid(response), null);
+        assertNotNull(resolved);
+        assertEquals("wx-single", resolved.getTransactionId());
+        assertEquals("wx-app", resolved.getAppId());
+        assertEquals("buyer", resolved.getPayerOpenId());
+        assertFalse(resolved.isCombined());
+        assertNull(resolved.getChildTransactionId());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"other-app,buyer", "wx-app,other-buyer"})
+    void rejectsMismatchedNestedPaymentIdentity(String appId, String payer) {
+        var response = singleMerchantQuery();
+        response.put("payerInfo", Map.of("appID", appId, "userID", payer, "channelTrxId", "wx-single"));
+        assertNull(YeepayWechatShippingOrder.resolve(order, 1, child, "buyer", paid(response), null));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"wx-other,WECHAT,MINI_PROGRAM", "wx-single,ALIPAY,MINI_PROGRAM", "wx-single,WECHAT,H5"})
+    void rejectsUnconfirmedSingleMerchantChannelIdentity(String transactionId, String channel, String payWay) {
+        var response = singleMerchantQuery();
+        response.put("subOrderInfoList", List.of(Map.of("orderId", "sub-1", "merchantNo", "merchant-1",
+                "orderAmount", "8.80", "channel", channel, "payWay", payWay, "channelOrderId", transactionId)));
+        assertNull(YeepayWechatShippingOrder.resolve(order, 1, child, "buyer", paid(response), null));
+    }
+
+    @Test
+    void rejectsSingleMerchantQueryWithoutWechatTransactionId() {
+        var response = singleMerchantQuery();
+        response.put("payerInfo", Map.of("appID", "wx-app", "userID", "buyer"));
+        assertNull(YeepayWechatShippingOrder.resolve(order, 1, child, "buyer", paid(response), "uniqueOrderNo"));
+    }
+
+    @Test
+    void rejectsNativeQueryWithUnknownCrossStoreShape() {
+        var response = singleMerchantQuery();
+        assertNull(YeepayWechatShippingOrder.resolve(order, 2, child, "buyer", paid(response), null));
+    }
+
+    @Test
+    void validatesSnapshotBeforeUsingSingleMerchantChannelIdentity() {
+        var response = singleMerchantQuery();
+        order.setAmount(881);
+        assertThrows(IllegalArgumentException.class,
+                () -> YeepayWechatShippingOrder.resolve(order, 1, child, "buyer", paid(response), null));
+    }
+
+    private Map<String, Object> singleMerchantQuery() {
+        order.setPayOrderNo("main").setParentMerchantNo("platform").setAmount(880)
+                .setCombineSubOrderDetail("""
+                        [{"orderId":"sub-1","merchantNo":"merchant-1","orderAmount":"8.80"}]
+                        """);
+        return new HashMap<>(Map.of("orderId", "main", "parentMerchantNo", "platform", "code", "OPR00000",
+                "payerInfo", Map.of("appID", "wx-app", "userID", "buyer", "channelTrxId", "wx-single"),
+                "subOrderInfoList", List.of(Map.of("orderId", "sub-1", "merchantNo", "merchant-1",
+                        "orderAmount", "8.80", "status", "SUCCESS", "channel", "WECHAT", "payWay", "MINI_PROGRAM",
+                        "channelOrderId", "wx-single", "uniqueOrderNo", "yeepay-number"))));
     }
 
     private static PayOrderRespDTO paid(Map<String, Object> payload) {
