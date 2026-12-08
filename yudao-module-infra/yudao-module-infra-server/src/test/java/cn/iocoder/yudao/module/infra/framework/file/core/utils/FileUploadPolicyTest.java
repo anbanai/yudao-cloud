@@ -64,14 +64,14 @@ class FileUploadPolicyTest {
     }
 
     @Test
-    void productImage_rejectsSizeAtOverThreeMegabytes() {
+    void productImage_acceptsUpToTwentyMegabytesAndRejectsLargerImages() {
+        assertDoesNotThrow(() -> FileUploadPolicy.validateMetadata(
+                FileUploadSceneEnum.PRODUCT, "product.jpg", "image/jpeg", 20L * 1024 * 1024));
         AssertUtils.assertServiceException(() -> FileUploadPolicy.validateMetadata(
-                FileUploadSceneEnum.PRODUCT, "product.jpg", "image/jpeg", 3L * 1024 * 1024 + 1),
-                FILE_UPLOAD_SIZE_EXCEEDED, "product", 3);
+                FileUploadSceneEnum.PRODUCT, "product.jpg", "image/jpeg", 20L * 1024 * 1024 + 1),
+                FILE_UPLOAD_SIZE_EXCEEDED, "product", 20);
         assertDoesNotThrow(() -> FileUploadPolicy.validateMetadata(
-                FileUploadSceneEnum.PRODUCT, "product.jpg", "image/jpeg", 3L * 1024 * 1024));
-        assertDoesNotThrow(() -> FileUploadPolicy.validateMetadata(
-                FileUploadSceneEnum.PRODUCT, "product.webp", "image/webp", 3L * 1024 * 1024));
+                FileUploadSceneEnum.PRODUCT, "product.webp", "image/webp", 20L * 1024 * 1024));
     }
 
     @Test
