@@ -100,13 +100,27 @@ public class PayOrderServiceImpl implements PayOrderService {
     @Override
     public PayWechatShippingOrderRespDTO getWechatShippingOrder(Long payOrderId, Long tradeOrderId, Long tradeOrderSubId) {
         PayOrderDO order = orderMapper.selectById(payOrderId);
-        if (order == null || !PayOrderStatusEnum.isSuccessOrRefund(order.getStatus())
-                || !PayChannelEnum.YEEPAY_WX_LITE.getCode().equals(order.getChannelCode())) {
+        if (order == null) {
+            logWechatShippingIdentityUnavailable(payOrderId, tradeOrderId, tradeOrderSubId, "pay_order_missing");
+            return null;
+        }
+        if (!PayOrderStatusEnum.isSuccessOrRefund(order.getStatus())) {
+            logWechatShippingIdentityUnavailable(payOrderId, tradeOrderId, tradeOrderSubId,
+                    "pay_order_status_invalid:" + order.getStatus());
+            return null;
+        }
+        if (!PayChannelEnum.YEEPAY_WX_LITE.getCode().equals(order.getChannelCode())) {
+            logWechatShippingIdentityUnavailable(payOrderId, tradeOrderId, tradeOrderSubId, "pay_channel_mismatch");
             return null;
         }
         PayFundService service = getPayFundService();
         PayFundOrderDO fundOrder = service == null ? null : service.getFundOrderByPayOrderId(payOrderId);
-        if (fundOrder == null || StrUtil.isBlank(fundOrder.getWxAppId())) {
+        if (fundOrder == null) {
+            logWechatShippingIdentityUnavailable(payOrderId, tradeOrderId, tradeOrderSubId, "fund_order_missing");
+            return null;
+        }
+        if (StrUtil.isBlank(fundOrder.getWxAppId())) {
+            logWechatShippingIdentityUnavailable(payOrderId, tradeOrderId, tradeOrderSubId, "fund_wx_app_id_missing");
             return null;
         }
         List<PayFundDetailDO> fundDetails = fundDetailMapper.selectListByFundOrderId(fundOrder.getId());
@@ -115,19 +129,29 @@ public class PayOrderServiceImpl implements PayOrderService {
                         && (tradeOrderSubId == null || Objects.equals(row.getTradeOrderSubId(), tradeOrderSubId)))
                 .toList();
         if (matches.size() != 1) {
+            logWechatShippingIdentityUnavailable(payOrderId, tradeOrderId, tradeOrderSubId,
+                    "fund_detail_match_count:" + matches.size());
             return null;
         }
         PayOrderExtensionDO extension = orderExtensionMapper.selectById(order.getExtensionId());
-        if (extension == null || !PayOrderStatusEnum.isSuccess(extension.getStatus())) {
+        if (extension == null) {
+            logWechatShippingIdentityUnavailable(payOrderId, tradeOrderId, tradeOrderSubId, "pay_extension_missing");
+            return null;
+        }
+        if (!PayOrderStatusEnum.isSuccess(extension.getStatus())) {
+            logWechatShippingIdentityUnavailable(payOrderId, tradeOrderId, tradeOrderSubId,
+                    "pay_extension_status_invalid:" + extension.getStatus());
             return null;
         }
         Map<String, String> extras = extension.getChannelExtras();
         String payer = extras == null ? null : StrUtil.blankToDefault(extras.get("openId"), extras.get("openid"));
         if (StrUtil.isBlank(payer)) {
+            logWechatShippingIdentityUnavailable(payOrderId, tradeOrderId, tradeOrderSubId, "payer_open_id_missing");
             return null;
         }
         PayClient<?> client = channelService.getPayClient(order.getChannelId());
         if (!(client instanceof YeepayPayClient yeepay)) {
+            logWechatShippingIdentityUnavailable(payOrderId, tradeOrderId, tradeOrderSubId, "yeepay_client_missing");
             return null;
         }
         PayOrderRespDTO recorded = JsonUtils.parseObjectQuietly(extension.getChannelNotifyData(), PayOrderRespDTO.class);
@@ -136,9 +160,46 @@ public class PayOrderServiceImpl implements PayOrderService {
         if (result != null) {
             return result;
         }
+        String transactionIdField = yeepay.getConfig().getWechatTransactionIdField();
+        logWechatShippingResponseUnresolved(payOrderId, tradeOrderId, tradeOrderSubId, "notify", recorded,
+                fundDetails.size(), StrUtil.isNotBlank(fundOrder.getCombineSubOrderDetail()), transactionIdField);
         PayOrderRespDTO queried = queryOrderWithSnapshot(yeepay, extension);
-        return YeepayWechatShippingOrder.resolve(fundOrder, fundDetails.size(),
-                matches.get(0), payer, queried, yeepay.getConfig().getWechatTransactionIdField());
+        result = YeepayWechatShippingOrder.resolve(fundOrder, fundDetails.size(),
+                matches.get(0), payer, queried, transactionIdField);
+        if (result == null) {
+            logWechatShippingResponseUnresolved(payOrderId, tradeOrderId, tradeOrderSubId, "query", queried,
+                    fundDetails.size(), StrUtil.isNotBlank(fundOrder.getCombineSubOrderDetail()), transactionIdField);
+        }
+        return result;
+    }
+
+    private void logWechatShippingIdentityUnavailable(Long payOrderId, Long tradeOrderId, Long tradeOrderSubId,
+                                                       String reason) {
+        log.warn("[getWechatShippingOrder][易宝微信发货支付身份不可用] payOrderId={}, tradeOrderId={}, tradeOrderSubId={}, reason={}",
+                payOrderId, tradeOrderId, tradeOrderSubId, reason);
+    }
+
+    private void logWechatShippingResponseUnresolved(Long payOrderId, Long tradeOrderId, Long tradeOrderSubId,
+                                                    String source, PayOrderRespDTO response, int fundDetailCount,
+                                                    boolean combineDetailPresent, String transactionIdField) {
+        Object rawData = response == null ? null : response.getRawData();
+        Map<?, ?> raw = rawData instanceof Map<?, ?> map ? map : Map.of();
+        Object combined = raw.get("wxOrderCombined");
+        String combinedFlag = Boolean.TRUE.equals(combined) ? "true"
+                : Boolean.FALSE.equals(combined) ? "false" : "unknown";
+        Object childDetails = raw.get("subOrderInfoList");
+        Object configuredTransactionId = StrUtil.isBlank(transactionIdField) ? null : raw.get(transactionIdField);
+        boolean configuredTransactionIdPresent = configuredTransactionId instanceof String value
+                && StrUtil.isNotBlank(value);
+        int childDetailCount = childDetails instanceof Collection<?> children ? children.size() : -1;
+        log.warn("[getWechatShippingOrder][易宝支付报文未解析出微信订单标识] payOrderId={}, tradeOrderId={}, tradeOrderSubId={}, source={}, responseStatus={}, rawDataPresent={}, rawDataIsMap={}, fundDetailCount={}, combineDetailPresent={}, appIdPresent={}, payerPresent={}, combinedFlag={}, childDetailCount={}, wxTransactionIdPresent={}, transactionIdPresent={}, configuredTransactionIdPresent={}, merchantOrderKeyPresent={}",
+                payOrderId, tradeOrderId, tradeOrderSubId, source, response == null ? null : response.getStatus(),
+                rawData != null, rawData instanceof Map<?, ?>, fundDetailCount, combineDetailPresent,
+                raw.get("appId") != null, raw.get("openId") != null || raw.get("userId") != null, combinedFlag,
+                childDetailCount,
+                raw.get("wxTransactionId") != null, raw.get("transaction_id") != null,
+                configuredTransactionIdPresent,
+                raw.get("wxMchId") != null && raw.get("wxOutTradeNo") != null);
     }
 
     @Override
