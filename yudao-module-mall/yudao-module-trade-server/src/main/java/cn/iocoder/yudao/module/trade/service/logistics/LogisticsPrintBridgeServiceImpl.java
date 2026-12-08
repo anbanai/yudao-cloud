@@ -36,6 +36,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.regex.Pattern;
 import java.util.function.Supplier;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -47,6 +48,8 @@ public class LogisticsPrintBridgeServiceImpl implements LogisticsPrintBridgeServ
 
     private static final int LABEL_URL_EXPIRATION_SECONDS = 15 * 60;
     private static final int ENROLLMENT_TTL_MINUTES = 10;
+    private static final int MAX_AUTOMATIC_DOWNLOAD_RETRIES = 3;
+    private static final Pattern URL_WITH_QUERY = Pattern.compile("(?i)(https?://[^\\s?()]+)\\?[^\\s)]+");
 
     @Resource
     private TradeLogisticsPrintDeviceMapper deviceMapper;
@@ -203,26 +206,62 @@ public class LogisticsPrintBridgeServiceImpl implements LogisticsPrintBridgeServ
         if (!LogisticsPrintTaskStateMachine.canTransition(current, next)) {
             throw exception(LOGISTICS_PRINT_TASK_INVALID_STATE);
         }
+        String safeMessage = sanitizeErrorMessage(request.getMessage());
+        PrintBridgeStatusReqVO safeRequest = new PrintBridgeStatusReqVO().setEvent(request.getEvent())
+                .setEventId(request.getEventId()).setJobId(request.getJobId()).setStatus(request.getStatus())
+                .setMessage(safeMessage).setOccurredAt(request.getOccurredAt());
         TradeLogisticsPrintEventDO event = new TradeLogisticsPrintEventDO().setEventId(request.getEventId())
                 .setTaskId(task.getId()).setDeviceId(device.getId()).setJobId(task.getJobId())
-                .setEventType(request.getEvent()).setStatus(request.getStatus()).setMessage(request.getMessage())
+                .setEventType(request.getEvent()).setStatus(request.getStatus()).setMessage(safeMessage)
                 .setEventTime(request.getOccurredAt() == null ? LocalDateTime.now()
                         : request.getOccurredAt().atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime())
-                .setRawPayload(JsonUtils.toJsonString(request));
+                .setRawPayload(JsonUtils.toJsonString(safeRequest));
         try {
             eventMapper.insert(event);
         } catch (DuplicateKeyException ignored) {
             return null;
         }
         LocalDateTime now = LocalDateTime.now();
-        task.setStatus(next.name()).setLastError(next == LogisticsPrintTaskStatusEnum.FAILED ? request.getMessage() : null);
+        task.setStatus(next.name()).setLastError(next == LogisticsPrintTaskStatusEnum.FAILED ? safeMessage : null);
         if (next == LogisticsPrintTaskStatusEnum.ACCEPTED) {
             task.setAcceptedTime(now).setLeaseExpireTime(null);
         } else if (next == LogisticsPrintTaskStatusEnum.SUCCESS || next == LogisticsPrintTaskStatusEnum.FAILED) {
             task.setCompletedTime(now).setLeaseExpireTime(null);
         }
         taskMapper.updateById(task);
+        if (next == LogisticsPrintTaskStatusEnum.FAILED && isDownloadFailure(safeMessage)) {
+            createAutomaticDownloadRetry(task);
+        }
         return task;
+    }
+
+    private void createAutomaticDownloadRetry(TradeLogisticsPrintTaskDO failedTask) {
+        int retryCount = failedTask.getAutoRetryCount() == null ? 0 : failedTask.getAutoRetryCount();
+        if (retryCount >= MAX_AUTOMATIC_DOWNLOAD_RETRIES
+                || taskMapper.selectByRetryOfTaskId(failedTask.getId()) != null) {
+            return;
+        }
+        TradeLogisticsPrintTaskDO retryTask = new TradeLogisticsPrintTaskDO()
+                .setMerchantId(failedTask.getMerchantId())
+                .setRequestId("REQ-" + cn.hutool.core.util.IdUtil.fastSimpleUUID())
+                .setJobId("JOB-" + cn.hutool.core.util.IdUtil.fastSimpleUUID())
+                .setOrderId(failedTask.getOrderId()).setWaybillId(failedTask.getWaybillId())
+                .setDeviceId(failedTask.getDeviceId()).setStatus(LogisticsPrintTaskStatusEnum.PENDING.name())
+                .setFormat(failedTask.getFormat()).setLabelFileId(failedTask.getLabelFileId())
+                .setLabelUrl(failedTask.getLabelUrl()).setChecksum(failedTask.getChecksum())
+                .setPaperWidthMm(failedTask.getPaperWidthMm()).setPaperHeightMm(failedTask.getPaperHeightMm())
+                .setDpi(failedTask.getDpi()).setCopies(failedTask.getCopies())
+                .setTestFlag(failedTask.getTestFlag()).setAutoRetryCount(retryCount + 1)
+                .setRetryOfTaskId(failedTask.getId());
+        taskMapper.insert(retryTask);
+    }
+
+    private static boolean isDownloadFailure(String message) {
+        return message != null && message.toLowerCase(Locale.ROOT).startsWith("download failed");
+    }
+
+    private static String sanitizeErrorMessage(String message) {
+        return message == null ? null : URL_WITH_QUERY.matcher(message).replaceAll("$1?[query redacted]");
     }
 
     private void deliver(TradeLogisticsWaybillDO waybill) {

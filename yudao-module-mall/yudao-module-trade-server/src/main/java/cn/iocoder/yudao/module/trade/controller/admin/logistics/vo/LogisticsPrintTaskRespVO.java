@@ -22,5 +22,6 @@ public class LogisticsPrintTaskRespVO {
     private Integer copies;
     private LocalDateTime leaseExpireTime;
     private String lastError;
+    private Integer autoRetryCount;
     private LocalDateTime createTime;
 }

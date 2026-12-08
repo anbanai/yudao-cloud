@@ -19,6 +19,11 @@ public interface TradeLogisticsPrintTaskMapper extends BaseMapperX<TradeLogistic
                 .eq(TradeLogisticsPrintTaskDO::getJobId, jobId).last("FOR UPDATE"));
     }
 
+    default TradeLogisticsPrintTaskDO selectByRetryOfTaskId(Long taskId) {
+        return selectOne(new LambdaQueryWrapperX<TradeLogisticsPrintTaskDO>()
+                .eq(TradeLogisticsPrintTaskDO::getRetryOfTaskId, taskId));
+    }
+
     default TradeLogisticsPrintTaskDO selectClaimable(Long deviceId, LocalDateTime now) {
         return selectOne(new LambdaQueryWrapperX<TradeLogisticsPrintTaskDO>()
                 .eq(TradeLogisticsPrintTaskDO::getDeviceId, deviceId)

@@ -38,4 +38,6 @@ public class TradeLogisticsPrintTaskDO extends TenantBaseDO {
     private LocalDateTime acceptedTime;
     private LocalDateTime completedTime;
     private String lastError;
+    private Integer autoRetryCount;
+    private Long retryOfTaskId;
 }

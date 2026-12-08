@@ -185,6 +185,8 @@ CREATE TABLE IF NOT EXISTS `trade_logistics_print_task` (
   `accepted_time` datetime DEFAULT NULL,
   `completed_time` datetime DEFAULT NULL,
   `last_error` varchar(1024) DEFAULT NULL,
+  `auto_retry_count` int NOT NULL DEFAULT 0 COMMENT '自动下载重试次数',
+  `retry_of_task_id` bigint DEFAULT NULL COMMENT '自动重试来源任务',
   `merchant_id` bigint DEFAULT NULL,
   `creator` varchar(64) DEFAULT '', `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updater` varchar(64) DEFAULT '', `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -192,6 +194,7 @@ CREATE TABLE IF NOT EXISTS `trade_logistics_print_task` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_logistics_request_id` (`request_id`),
   UNIQUE KEY `uk_logistics_job_id` (`job_id`),
+  UNIQUE KEY `uk_logistics_retry_of_task` (`retry_of_task_id`),
   KEY `idx_logistics_task_pull` (`tenant_id`,`device_id`,`status`,`lease_expire_time`),
   KEY `idx_logistics_task_waybill` (`tenant_id`,`waybill_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='持久化打印任务';
@@ -235,7 +238,24 @@ CALL `tmp_sf_add_column`('trade_logistics_waybill', 'create_request_snapshot', '
 CALL `tmp_sf_add_column`('trade_logistics_waybill', 'creation_rejected', 'bit(1) NOT NULL DEFAULT b''0'' COMMENT ''顺丰明确拒绝下单''');
 CALL `tmp_sf_add_column`('trade_logistics_print_device', 'merchant_id', 'bigint');
 CALL `tmp_sf_add_column`('trade_logistics_print_task', 'merchant_id', 'bigint');
+CALL `tmp_sf_add_column`('trade_logistics_print_task', 'auto_retry_count', 'int NOT NULL DEFAULT 0 COMMENT ''自动下载重试次数''');
+CALL `tmp_sf_add_column`('trade_logistics_print_task', 'retry_of_task_id', 'bigint DEFAULT NULL COMMENT ''自动重试来源任务''');
 DROP PROCEDURE `tmp_sf_add_column`;
+
+SET @logistics_retry_index_count = (
+  SELECT COUNT(*) FROM `information_schema`.`statistics`
+  WHERE `table_schema` = DATABASE()
+    AND `table_name` = 'trade_logistics_print_task'
+    AND `index_name` = 'uk_logistics_retry_of_task'
+);
+SET @logistics_retry_index_sql = IF(
+  @logistics_retry_index_count = 0,
+  'ALTER TABLE `trade_logistics_print_task` ADD UNIQUE KEY `uk_logistics_retry_of_task` (`retry_of_task_id`)',
+  'SELECT 1'
+);
+PREPARE logistics_retry_index_stmt FROM @logistics_retry_index_sql;
+EXECUTE logistics_retry_index_stmt;
+DEALLOCATE PREPARE logistics_retry_index_stmt;
 
 ALTER TABLE `trade_logistics_waybill`
   MODIFY COLUMN `template_code` varchar(96) DEFAULT NULL;

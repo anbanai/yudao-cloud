@@ -184,7 +184,8 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
                 .setRequestId("REQ-" + UUID.randomUUID()).setJobId("JOB-" + UUID.randomUUID())
                 .setFormat("image").setLabelFileId(file.getId()).setLabelUrl(file.getUrl())
                 .setPaperWidthMm(paperWidthMm).setPaperHeightMm(paperHeightMm).setDpi(203).setCopies(1)
-                .setChecksum(DigestUtil.sha256Hex(data)).setTestFlag(true).setStatus(LogisticsPrintTaskStatusEnum.PENDING.name());
+                .setChecksum(DigestUtil.sha256Hex(data)).setTestFlag(true).setAutoRetryCount(0)
+                .setStatus(LogisticsPrintTaskStatusEnum.PENDING.name());
         taskMapper.insert(task);
         return BeanUtils.toBean(task, LogisticsPrintTaskRespVO.class);
     }

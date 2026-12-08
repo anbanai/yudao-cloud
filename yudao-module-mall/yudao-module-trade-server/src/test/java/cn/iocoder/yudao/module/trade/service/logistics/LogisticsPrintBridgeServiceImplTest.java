@@ -181,6 +181,77 @@ class LogisticsPrintBridgeServiceImplTest {
     }
 
     @Test
+    void report_requeuesDownloadFailureAsNewTask() {
+        TradeLogisticsPrintDeviceDO device = new TradeLogisticsPrintDeviceDO()
+                .setId(1L).setTenantId(9L).setStatus(0);
+        TradeLogisticsPrintTaskDO task = new TradeLogisticsPrintTaskDO().setId(2L).setWaybillId(3L)
+                .setOrderId(4L).setMerchantId(5L).setDeviceId(1L).setJobId("JOB-1")
+                .setRequestId("REQ-1").setStatus(LogisticsPrintTaskStatusEnum.DISPATCHED.name())
+                .setFormat("image").setLabelFileId(99L).setLabelUrl("private://label.png")
+                .setChecksum("checksum").setPaperWidthMm(76).setPaperHeightMm(130).setDpi(203)
+                .setCopies(1).setTestFlag(false).setAutoRetryCount(0);
+        when(taskMapper.selectByJobIdForUpdate("JOB-1")).thenReturn(task);
+        when(eventMapper.selectByEventId("EVENT-1")).thenReturn(null);
+        PrintBridgeStatusReqVO request = new PrintBridgeStatusReqVO().setEvent("status")
+                .setEventId("EVENT-1").setJobId("JOB-1").setStatus("failed")
+                .setMessage("download failed: error sending request for url (https://files.example/label.png?X-Amz-Signature=secret)");
+
+        service.report(device, request);
+
+        var retry = org.mockito.ArgumentCaptor.forClass(TradeLogisticsPrintTaskDO.class);
+        verify(taskMapper).insert(retry.capture());
+        assertThat(task.getStatus()).isEqualTo(LogisticsPrintTaskStatusEnum.FAILED.name());
+        assertThat(retry.getValue().getJobId()).isNotEqualTo(task.getJobId());
+        assertThat(retry.getValue().getStatus()).isEqualTo(LogisticsPrintTaskStatusEnum.PENDING.name());
+        assertThat(retry.getValue().getAutoRetryCount()).isEqualTo(1);
+        assertThat(retry.getValue().getRetryOfTaskId()).isEqualTo(task.getId());
+        assertThat(retry.getValue().getWaybillId()).isEqualTo(task.getWaybillId());
+        assertThat(retry.getValue().getDeviceId()).isEqualTo(task.getDeviceId());
+        assertThat(retry.getValue().getLabelFileId()).isEqualTo(task.getLabelFileId());
+        assertThat(task.getLastError()).contains("https://files.example/label.png?[query redacted]")
+                .doesNotContain("X-Amz-Signature");
+        var event = org.mockito.ArgumentCaptor.forClass(TradeLogisticsPrintEventDO.class);
+        verify(eventMapper).insert(event.capture());
+        assertThat(event.getValue().getRawPayload()).doesNotContain("X-Amz-Signature");
+    }
+
+    @Test
+    void report_doesNotAutomaticallyRetryPrinterFailure() {
+        TradeLogisticsPrintDeviceDO device = new TradeLogisticsPrintDeviceDO()
+                .setId(1L).setTenantId(9L).setStatus(0);
+        TradeLogisticsPrintTaskDO task = new TradeLogisticsPrintTaskDO().setId(2L).setWaybillId(3L)
+                .setDeviceId(1L).setJobId("JOB-1").setStatus(LogisticsPrintTaskStatusEnum.ACCEPTED.name())
+                .setAutoRetryCount(0);
+        when(taskMapper.selectByJobIdForUpdate("JOB-1")).thenReturn(task);
+        when(eventMapper.selectByEventId("EVENT-1")).thenReturn(null);
+        PrintBridgeStatusReqVO request = new PrintBridgeStatusReqVO().setEvent("status")
+                .setEventId("EVENT-1").setJobId("JOB-1").setStatus("failed")
+                .setMessage("printer failed: paper jam");
+
+        service.report(device, request);
+
+        verify(taskMapper, never()).insert(any(TradeLogisticsPrintTaskDO.class));
+    }
+
+    @Test
+    void report_doesNotRetryDownloadFailureAfterRetryLimit() {
+        TradeLogisticsPrintDeviceDO device = new TradeLogisticsPrintDeviceDO()
+                .setId(1L).setTenantId(9L).setStatus(0);
+        TradeLogisticsPrintTaskDO task = new TradeLogisticsPrintTaskDO().setId(2L).setWaybillId(3L)
+                .setDeviceId(1L).setJobId("JOB-1").setStatus(LogisticsPrintTaskStatusEnum.DISPATCHED.name())
+                .setAutoRetryCount(3);
+        when(taskMapper.selectByJobIdForUpdate("JOB-1")).thenReturn(task);
+        when(eventMapper.selectByEventId("EVENT-1")).thenReturn(null);
+        PrintBridgeStatusReqVO request = new PrintBridgeStatusReqVO().setEvent("status")
+                .setEventId("EVENT-1").setJobId("JOB-1").setStatus("failed")
+                .setMessage("download failed: connection timed out");
+
+        service.report(device, request);
+
+        verify(taskMapper, never()).insert(any(TradeLogisticsPrintTaskDO.class));
+    }
+
+    @Test
     void pull_rejectsPublicOrInsecureLabelUrl() {
         TradeLogisticsPrintDeviceDO device = new TradeLogisticsPrintDeviceDO()
                 .setId(1L).setTenantId(9L).setStatus(0);

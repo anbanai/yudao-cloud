@@ -328,7 +328,7 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
                 .setLabelFileId(waybill.getLabelFileId()).setLabelUrl(waybill.getLabelUrl())
                 .setChecksum(waybill.getLabelChecksum())
                 .setPaperWidthMm(waybill.getPaperWidthMm()).setPaperHeightMm(waybill.getPaperHeightMm())
-                .setDpi(waybill.getDpi()).setCopies(1).setTestFlag(false);
+                .setDpi(waybill.getDpi()).setCopies(1).setTestFlag(false).setAutoRetryCount(0);
     }
 
     @Override
@@ -604,7 +604,8 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
                 .setDeviceId(task.getDeviceId()).setStatus(task.getStatus()).setFormat(task.getFormat())
                 .setPaperWidthMm(task.getPaperWidthMm()).setPaperHeightMm(task.getPaperHeightMm())
                 .setDpi(task.getDpi()).setCopies(task.getCopies()).setLeaseExpireTime(task.getLeaseExpireTime())
-                .setLastError(task.getLastError()).setCreateTime(task.getCreateTime());
+                .setLastError(task.getLastError()).setAutoRetryCount(task.getAutoRetryCount())
+                .setCreateTime(task.getCreateTime());
     }
 
     private LogisticsTraceRespVO toTraceResp(TradeLogisticsTraceDO trace) {
