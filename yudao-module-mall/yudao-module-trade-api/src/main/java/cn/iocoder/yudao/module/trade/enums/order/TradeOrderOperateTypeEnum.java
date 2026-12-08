@@ -23,6 +23,7 @@ public enum TradeOrderOperateTypeEnum {
     ADMIN_PICK_UP_RECEIVE(32, "管理员自提收货"),
     MEMBER_COMMENT(33, "用户评价"),
     SYSTEM_COMMENT(34, "到期未评价，系统自动评价"),
+    WECHAT_RECEIVE_SYNC(35, "同步微信已收货状态"),
     MEMBER_CANCEL(40, "取消订单"),
     SYSTEM_CANCEL(41, "到期未支付，系统自动取消订单"),
     ADMIN_CANCEL(42, "运营取消订单"),

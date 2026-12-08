@@ -45,6 +45,7 @@ import cn.iocoder.yudao.module.pay.framework.pay.core.client.impl.yeepay.YeepayP
 import cn.iocoder.yudao.module.pay.framework.pay.config.PayProperties;
 import cn.iocoder.yudao.module.pay.service.channel.PayChannelService;
 import cn.iocoder.yudao.module.pay.service.app.PayAppService;
+import cn.iocoder.yudao.module.trade.api.order.TradeOrderApi;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.beans.factory.ObjectProvider;
@@ -125,6 +126,8 @@ public class PayFundServiceImpl implements PayFundService {
     private PayNoRedisDAO noRedisDAO;
     @Resource
     private PayChannelService channelService;
+    @Resource
+    private TradeOrderApi tradeOrderApi;
     @Resource
     @Lazy
     private PayFundServiceImpl self;
@@ -2030,18 +2033,22 @@ public class PayFundServiceImpl implements PayFundService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void handleClearing(Map<String, Object> payload) {
-        handleClearing(payload, null);
+        PayFundOrderDO order = self.handleClearing(payload, null);
+        if (order != null && order.getTradeOrderId() != null && order.getPayOrderId() != null
+                && PayChannelEnum.YEEPAY_WX_LITE.getCode().equals(order.getChannelCode())) {
+            tradeOrderApi.syncWechatReceiptAfterClearing(order.getTradeOrderId(), order.getPayOrderId()).checkError();
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public void handleClearing(Map<String, Object> payload, Integer refundedAtQuery) {
+    public PayFundOrderDO handleClearing(Map<String, Object> payload, Integer refundedAtQuery) {
         String orderId = text(payload, "orderId");
         String merchantNo = text(payload, "merchantNo");
-        if (StrUtil.isBlank(orderId) || StrUtil.isBlank(merchantNo)) return;
+        if (StrUtil.isBlank(orderId) || StrUtil.isBlank(merchantNo)) return null;
         PayFundDetailDO detail = fundDetailMapper.selectByNo(orderId);
-        if (detail == null) { handleLegacyClearing(payload); return; }
+        if (detail == null) return handleLegacyClearing(payload);
         if (!Objects.equals(detail.getMerchantNo(), merchantNo)) throw new IllegalArgumentException("清算通知商编与子单不一致");
         fundOrderMapper.lockById(detail.getFundOrderId());
         // 锁定读绕过 MySQL REPEATABLE READ 下加锁前建立的一致性快照。
@@ -2055,12 +2062,12 @@ public class PayFundServiceImpl implements PayFundService {
         if (!Objects.equals(amount, detail.getAmount())) {
             throw new IllegalArgumentException("易宝清算子单金额与本地资金快照不一致");
         }
-        if (isFullyRefunded(detail)) return;
+        if (isFullyRefunded(detail)) return null;
         String currentControl = childFundControl(fundOrder, detail);
-        if (isStaleFreeze(currentControl, payload)) return;
+        if (isStaleFreeze(currentControl, payload)) return null;
         String control = fundControlStatus(currentControl, payload);
         int refunded = Objects.requireNonNullElse(detail.getRefundedAmount(), 0);
-        if (refundedAtQuery != null && refundedAtQuery != refunded) return;
+        if (refundedAtQuery != null && refundedAtQuery != refunded) return null;
         // 部分退款前生成的清算通知可能迟到。以退款后发起的原子单查询重新确定可分账金额。
         boolean needsBalanceQuery = control != null && refunded > 0 && refundedAtQuery == null;
         boolean waitingForUnfreeze = waitsForUnfreeze(control)
@@ -2068,7 +2075,10 @@ public class PayFundServiceImpl implements PayFundService {
         Integer status = waitingForUnfreeze || needsBalanceQuery
                 ? PayFundOrderStatusEnum.PROCESSING.getStatus() : parseClearingStatus(payload);
         if (PayFundOrderStatusEnum.isSuccess(detail.getClearingStatus()) && !waitsForUnfreeze(currentControl)
-                && (!waitingForUnfreeze || "UN_FROZEN".equals(currentControl))) return;
+                && (!waitingForUnfreeze || "UN_FROZEN".equals(currentControl))) {
+            // 清算事件重放时，资金已成功也需要继续补偿交易服务通知。
+            return PayFundOrderStatusEnum.isSuccess(status) ? fundOrder : null;
+        }
         PayFundDetailDO update = new PayFundDetailDO().setId(detail.getId())
                 .setFundControlStatus(control).setFundUnfrozenTime(fundUnfrozenTime(control, payload))
                 .setClearingStatus(status == null ? PayFundOrderStatusEnum.PROCESSING.getStatus() : status)
@@ -2109,24 +2119,25 @@ public class PayFundServiceImpl implements PayFundService {
                 }
             });
         }
+        return PayFundOrderStatusEnum.isSuccess(status) ? fundOrder : null;
     }
 
-    private void handleLegacyClearing(Map<String, Object> payload) {
+    private PayFundOrderDO handleLegacyClearing(Map<String, Object> payload) {
         // 清算回调只负责记录/触发分账，支付成功和清算成功保持独立。
         String orderNo = text(payload, "orderId", "outTradeNo", "uniqueOrderNo", "channelOrderId", "channelOrderNo");
-        if (StrUtil.isBlank(orderNo)) return;
+        if (StrUtil.isBlank(orderNo)) return null;
         PayFundOrderDO fundOrder = findFundOrder(payload);
         if (fundOrder != null) {
             fundOrderMapper.lockById(fundOrder.getId());
             fundOrder = fundOrderMapper.selectById(fundOrder.getId());
             validateFundOrderCallback(fundOrder, payload, "清算");
-            if (isStaleFreeze(fundOrder.getFundControlStatus(), payload)) return;
+            if (isStaleFreeze(fundOrder.getFundControlStatus(), payload)) return null;
             String control = fundControlStatus(fundOrder.getFundControlStatus(), payload);
             boolean waitingForUnfreeze = waitsForUnfreeze(control);
             Integer status = waitingForUnfreeze ? PayFundOrderStatusEnum.PROCESSING.getStatus() : parseClearingStatus(payload);
             if (PayFundOrderStatusEnum.isSuccess(fundOrder.getClearingStatus())
                     && !Objects.equals(status, PayFundOrderStatusEnum.SUCCESS.getStatus()) && !waitingForUnfreeze) {
-                return;
+                return null;
             }
             PayFundOrderDO update = new PayFundOrderDO().setId(fundOrder.getId())
                     .setFundControlStatus(control).setFundUnfrozenTime(fundUnfrozenTime(control, payload))
@@ -2140,7 +2151,9 @@ public class PayFundServiceImpl implements PayFundService {
             if (update.getChannelOrderNo() != null) {
                 fundOrder.setChannelOrderNo(update.getChannelOrderNo());
             }
+            return PayFundOrderStatusEnum.isSuccess(status) ? fundOrder : null;
         }
+        return null;
     }
 
 

@@ -48,6 +48,12 @@ public class TradeOrderApiImpl implements TradeOrderApi {
     }
 
     @Override
+    public CommonResult<Boolean> syncWechatReceiptAfterClearing(Long orderId, Long payOrderId) {
+        tradeOrderUpdateService.syncWechatReceiptAfterClearing(orderId, payOrderId);
+        return success(true);
+    }
+
+    @Override
     public CommonResult<Boolean> cancelPaidOrder(Long userId, Long orderId, Integer cancelType) {
         tradeOrderUpdateService.cancelPaidOrder(userId, orderId, cancelType);
         return success(true);

@@ -40,6 +40,11 @@ public interface TradeOrderApi {
     @Parameter(name = "userId", description = "用户编号", required = true)
     CommonResult<Boolean> hasOrderHistory(@RequestParam("userId") Long userId);
 
+    @PutMapping(PREFIX + "/sync-wechat-receipt-after-clearing")
+    @Operation(summary = "易宝清算后核验微信收货状态")
+    CommonResult<Boolean> syncWechatReceiptAfterClearing(@RequestParam("orderId") Long orderId,
+                                                        @RequestParam("payOrderId") Long payOrderId);
+
     @PutMapping(PREFIX + "/cancel-paid")
     @Parameters({
             @Parameter(name = "userId", description = "用户编号", required = true, example = "1024"),
