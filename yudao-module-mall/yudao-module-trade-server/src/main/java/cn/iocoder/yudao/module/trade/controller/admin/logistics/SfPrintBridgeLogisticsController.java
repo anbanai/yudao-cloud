@@ -74,38 +74,49 @@ public class SfPrintBridgeLogisticsController {
         return success(waybillService.createWaybill(request));
     }
 
+    @PostMapping("/waybills/order-create")
+    @PreAuthorize("@ss.hasAnyPermissions('trade:logistics:sf-waybill:create', 'trade:order:update')")
+    public CommonResult<List<LogisticsWaybillRespVO>> createOrderWaybills(
+            @Valid @RequestBody LogisticsWaybillOrderCreateReqVO request) {
+        return success(createOrderWaybills(request.getOrderId(), null));
+    }
+
     @PostMapping("/waybills/batch-create")
     @PreAuthorize("@ss.hasPermission('trade:logistics:sf-waybill:create')")
     public CommonResult<List<LogisticsWaybillRespVO>> batchCreateWaybill(
             @Valid @RequestBody LogisticsWaybillBatchCreateReqVO request) {
         List<LogisticsWaybillRespVO> result = new ArrayList<>();
         for (Long orderId : request.getOrderIds().stream().distinct().toList()) {
-            List<TradeOrderSubDO> subOrders = orderSubMapper.selectListByOrderId(orderId);
-            if (subOrders.isEmpty()) {
-                result.add(new LogisticsWaybillRespVO().setOrderId(orderId).setStatus("FAILED")
-                        .setErrorCode("SUB_ORDER_NOT_EXISTS").setErrorMessage("订单没有可发货的商家子订单"));
-                continue;
-            }
-            List<TradeOrderSubDO> undeliveredSubOrders = subOrders.stream()
-                    .filter(item -> TradeOrderStatusEnum.isUndelivered(item.getStatus())).toList();
-            if (undeliveredSubOrders.isEmpty()) {
-                result.add(new LogisticsWaybillRespVO().setOrderId(orderId).setStatus("FAILED")
-                        .setErrorCode("NO_UNDELIVERED_SUB_ORDER").setErrorMessage("订单没有待发货的商家履约单"));
-                continue;
-            }
-            for (TradeOrderSubDO subOrder : undeliveredSubOrders) {
-                try {
-                    result.add(waybillService.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(orderId)
-                            .setSubOrderId(subOrder.getId()).setAccountId(request.getAccountId())));
-                } catch (ServiceException exception) {
-                    result.add(new LogisticsWaybillRespVO().setOrderId(orderId).setSubOrderId(subOrder.getId())
-                            .setMerchantId(subOrder.getMerchantId()).setMerchantName(subOrder.getMerchantName())
-                            .setStatus("FAILED")
-                            .setErrorCode(String.valueOf(exception.getCode())).setErrorMessage(exception.getMessage()));
-                }
-            }
+            result.addAll(createOrderWaybills(orderId, request.getAccountId()));
         }
         return success(result);
+    }
+
+    private List<LogisticsWaybillRespVO> createOrderWaybills(Long orderId, Long accountId) {
+        List<TradeOrderSubDO> subOrders = orderSubMapper.selectListByOrderId(orderId);
+        if (subOrders.isEmpty()) {
+            return List.of(new LogisticsWaybillRespVO().setOrderId(orderId).setStatus("FAILED")
+                    .setErrorCode("SUB_ORDER_NOT_EXISTS").setErrorMessage("订单没有可发货的商家子订单"));
+        }
+        List<TradeOrderSubDO> undeliveredSubOrders = subOrders.stream()
+                .filter(item -> TradeOrderStatusEnum.isUndelivered(item.getStatus())).toList();
+        if (undeliveredSubOrders.isEmpty()) {
+            return List.of(new LogisticsWaybillRespVO().setOrderId(orderId).setStatus("FAILED")
+                    .setErrorCode("NO_UNDELIVERED_SUB_ORDER").setErrorMessage("订单没有待发货的商家履约单"));
+        }
+        List<LogisticsWaybillRespVO> result = new ArrayList<>();
+        for (TradeOrderSubDO subOrder : undeliveredSubOrders) {
+            try {
+                result.add(waybillService.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(orderId)
+                        .setSubOrderId(subOrder.getId()).setAccountId(accountId)));
+            } catch (ServiceException exception) {
+                result.add(new LogisticsWaybillRespVO().setOrderId(orderId).setSubOrderId(subOrder.getId())
+                        .setMerchantId(subOrder.getMerchantId()).setMerchantName(subOrder.getMerchantName())
+                        .setStatus("FAILED")
+                        .setErrorCode(String.valueOf(exception.getCode())).setErrorMessage(exception.getMessage()));
+            }
+        }
+        return result;
     }
 
     @GetMapping("/waybills")

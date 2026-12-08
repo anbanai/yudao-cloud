@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.trade.controller.admin.logistics;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsWaybillBatchCreateReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsWaybillCreateReqVO;
+import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsWaybillOrderCreateReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsWaybillRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsPrintDeviceRespVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
@@ -25,6 +26,36 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class SfPrintBridgeLogisticsControllerTest {
+
+    @Test
+    void createOrderWaybillsProcessesEveryUndeliveredMerchantSubOrder() {
+        LogisticsWaybillService waybillService = mock(LogisticsWaybillService.class);
+        SfPrintBridgeLogisticsController controller = new SfPrintBridgeLogisticsController();
+        ReflectionTestUtils.setField(controller, "managementService", mock(LogisticsManagementService.class));
+        ReflectionTestUtils.setField(controller, "waybillService", waybillService);
+        TradeOrderSubMapper orderSubMapper = mock(TradeOrderSubMapper.class);
+        ReflectionTestUtils.setField(controller, "orderSubMapper", orderSubMapper);
+        when(orderSubMapper.selectListByOrderId(1L)).thenReturn(List.of(
+                subOrder(11L, 1L, 101L), subOrder(12L, 1L, 202L),
+                subOrder(13L, 1L, 303L).setStatus(TradeOrderStatusEnum.DELIVERED.getStatus())));
+        LogisticsWaybillCreateReqVO first = new LogisticsWaybillCreateReqVO()
+                .setOrderId(1L).setSubOrderId(11L);
+        LogisticsWaybillCreateReqVO second = new LogisticsWaybillCreateReqVO()
+                .setOrderId(1L).setSubOrderId(12L);
+        when(waybillService.createWaybill(first)).thenReturn(new LogisticsWaybillRespVO()
+                .setOrderId(1L).setSubOrderId(11L).setMerchantId(101L).setPrintStatus("PENDING"));
+        when(waybillService.createWaybill(second)).thenReturn(new LogisticsWaybillRespVO()
+                .setOrderId(1L).setSubOrderId(12L).setMerchantId(202L).setPrintStatus("PENDING"));
+
+        List<LogisticsWaybillRespVO> results = controller.createOrderWaybills(
+                new LogisticsWaybillOrderCreateReqVO().setOrderId(1L)).getData();
+
+        assertThat(results).extracting(LogisticsWaybillRespVO::getSubOrderId).containsExactly(11L, 12L);
+        verify(waybillService).createWaybill(first);
+        verify(waybillService).createWaybill(second);
+        verify(waybillService, times(0)).createWaybill(new LogisticsWaybillCreateReqVO()
+                .setOrderId(1L).setSubOrderId(13L));
+    }
 
     @Test
     void enrollDeviceDelegatesToTenantWideRegistrationAndPreventsCredentialCaching() {
