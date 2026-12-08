@@ -128,7 +128,7 @@ CREATE TABLE IF NOT EXISTS `trade_logistics_print_device` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_logistics_device_code` (`tenant_id`,`merchant_id`,`device_code`,`deleted`),
   UNIQUE KEY `uk_logistics_device_token` (`token_hash`),
-  UNIQUE KEY `uk_logistics_device_enrollment` (`tenant_id`,`merchant_id`,`enrollment_key`)
+  UNIQUE KEY `uk_logistics_device_enrollment` (`tenant_id`,`merchant_id`,`enrollment_key`,`deleted`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='PrintBridge 设备';
 
 -- 兼容已执行旧版脚本的数据库。
@@ -269,9 +269,9 @@ SET @sf_index_cols = (
   SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics
   WHERE table_schema = DATABASE() AND table_name = 'trade_logistics_print_device' AND index_name = 'uk_logistics_device_enrollment'
 );
-SET @sf_ddl = IF(@sf_index_cols = 'tenant_id,merchant_id,enrollment_key', 'SELECT 1',
+SET @sf_ddl = IF(@sf_index_cols = 'tenant_id,merchant_id,enrollment_key,deleted', 'SELECT 1',
   CONCAT('ALTER TABLE `trade_logistics_print_device` ', IF(@sf_index_cols IS NULL, '', 'DROP INDEX `uk_logistics_device_enrollment`, '),
-         'ADD UNIQUE KEY `uk_logistics_device_enrollment` (`tenant_id`,`merchant_id`,`enrollment_key`)'));
+         'ADD UNIQUE KEY `uk_logistics_device_enrollment` (`tenant_id`,`merchant_id`,`enrollment_key`,`deleted`)'));
 PREPARE sf_stmt FROM @sf_ddl;
 EXECUTE sf_stmt;
 DEALLOCATE PREPARE sf_stmt;
