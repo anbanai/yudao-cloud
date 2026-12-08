@@ -16,9 +16,13 @@ import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.LOGISTICS_C
 public class SfLabelTemplateResolver {
 
     private final String largeTemplateCode;
+    private final String smallTemplateCode;
 
-    public SfLabelTemplateResolver(@Value("${yudao.trade.logistics.sf.template-100x150-code:}") String largeTemplateCode) {
+    public SfLabelTemplateResolver(
+            @Value("${yudao.trade.logistics.sf.template-100x150-code:}") String largeTemplateCode,
+            @Value("${yudao.trade.logistics.sf.template-76x130-code:}") String smallTemplateCode) {
         this.largeTemplateCode = largeTemplateCode;
+        this.smallTemplateCode = smallTemplateCode;
     }
 
     public List<String> supportedPaperSpecs(TradeLogisticsAccountDO account) {
@@ -42,13 +46,19 @@ public class SfLabelTemplateResolver {
             return null;
         }
         if (spec == SfLabelSpec.FM_76_130) {
-            return "fm_76130_standard_" + account.getPartnerId();
+            String code = StrUtil.blankToDefault(smallTemplateCode,
+                    "fm_76130_standard_" + account.getPartnerId());
+            return isValidSmallTemplateCode(code) ? code : null;
         }
         // 升级前已验证的专属大纸张模板属于原开放平台账号。
         String code = Integer.valueOf(100).equals(account.getPaperWidthMm())
                 && Integer.valueOf(150).equals(account.getPaperHeightMm())
                 && StrUtil.isNotBlank(account.getTemplateCode()) ? account.getTemplateCode() : largeTemplateCode;
-        return code != null && code.matches("[A-Za-z0-9_-]{3,64}") && !StrUtil.startWithIgnoreCase(code, "fm_76130_")
-                ? code : null;
+        return code != null && code.matches("[A-Za-z0-9_-]{3,64}")
+                && !StrUtil.startWithIgnoreCase(code, "fm_76130_") ? code : null;
+    }
+
+    private static boolean isValidSmallTemplateCode(String code) {
+        return code.matches("[A-Za-z0-9_-]{3,64}") && StrUtil.startWithIgnoreCase(code, "fm_76130_standard_");
     }
 }

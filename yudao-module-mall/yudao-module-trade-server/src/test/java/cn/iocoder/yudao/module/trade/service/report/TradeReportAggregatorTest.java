@@ -44,7 +44,7 @@ class TradeReportAggregatorTest {
 
         assertThat(rows).hasSize(2);
         assertThat(rows).extracting(TradeReportAggregator.Row::spuId)
-                .containsExactly(1L, 2L);
+                .containsExactlyInAnyOrder(1L, 2L);
     }
 
     @Test

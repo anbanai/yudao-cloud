@@ -32,7 +32,7 @@ class TradeMerchantLogisticsConfigServiceImplTest {
     private TradeLogisticsAccountMapper accountMapper;
     @Mock
     private ProductMerchantApi productMerchantApi;
-    private final SfLabelTemplateResolver templates = new SfLabelTemplateResolver("");
+    private final SfLabelTemplateResolver templates = new SfLabelTemplateResolver("", "");
     private TradeMerchantLogisticsConfigServiceImpl service;
 
     @BeforeEach
@@ -158,7 +158,17 @@ class TradeMerchantLogisticsConfigServiceImplTest {
         var another = new TradeLogisticsAccountDO().setPartnerId("other");
         assertThatThrownBy(() -> templates.requireTemplate(another, 100, 150, 203)).hasMessageContaining("规格");
         assertThat(templates.requireTemplate(another, 76, 130, 203)).isEqualTo("fm_76130_standard_other");
-        assertThat(new SfLabelTemplateResolver("fm_server").supportedPaperSpecs(another))
+        assertThat(new SfLabelTemplateResolver("fm_server", "").supportedPaperSpecs(another))
                 .containsExactly("76x130", "100x150");
+    }
+
+    @Test
+    void configured76x130TemplateOverridesPartnerDefault() {
+        var account = new TradeLogisticsAccountDO().setPartnerId("partner");
+        var resolver = new SfLabelTemplateResolver("", "fm_76130_standard_custom_10063549149_1");
+
+        assertThat(resolver.requireTemplate(account, 76, 130, 203))
+                .isEqualTo("fm_76130_standard_custom_10063549149_1");
+        assertThat(resolver.supportedPaperSpecs(account)).contains("76x130");
     }
 }

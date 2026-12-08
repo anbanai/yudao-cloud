@@ -132,7 +132,7 @@ class LogisticsManagementServiceImplTest {
         verify(accountMapper).updateById(existing);
         assertThat(existing.getPartnerId()).isEqualTo("new-partner");
         assertThat(existing.getTemplateCode()).isNull();
-        assertThat(new SfLabelTemplateResolver("").supportedPaperSpecs(existing)).containsExactly("76x130");
+        assertThat(new SfLabelTemplateResolver("", "").supportedPaperSpecs(existing)).containsExactly("76x130");
     }
 
     @Test
