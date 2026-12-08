@@ -27,21 +27,21 @@ import static org.mockito.Mockito.when;
 class SfPrintBridgeLogisticsControllerTest {
 
     @Test
-    void enrollDeviceDelegatesToSelectedMerchantAndPreventsCredentialCaching() {
+    void enrollDeviceDelegatesToTenantWideRegistrationAndPreventsCredentialCaching() {
         LogisticsManagementService managementService = mock(LogisticsManagementService.class);
         SfPrintBridgeLogisticsController controller = new SfPrintBridgeLogisticsController();
         ReflectionTestUtils.setField(controller, "managementService", managementService);
         ReflectionTestUtils.setField(controller, "waybillService", mock(LogisticsWaybillService.class));
         ReflectionTestUtils.setField(controller, "orderSubMapper", mock(TradeOrderSubMapper.class));
-        when(managementService.enrollDevice(41L)).thenReturn(new LogisticsPrintDeviceRespVO()
-                .setMerchantId(41L).setConfigFile("encrypted-config"));
+        when(managementService.enrollDevice()).thenReturn(new LogisticsPrintDeviceRespVO()
+                .setConfigFile("encrypted-config"));
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        var result = controller.enrollDevice(41L, response);
+        var result = controller.enrollDevice(response);
 
         assertThat(result.getData().getConfigFile()).isEqualTo("encrypted-config");
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
-        verify(managementService).enrollDevice(41L);
+        verify(managementService).enrollDevice();
     }
 
     @Test

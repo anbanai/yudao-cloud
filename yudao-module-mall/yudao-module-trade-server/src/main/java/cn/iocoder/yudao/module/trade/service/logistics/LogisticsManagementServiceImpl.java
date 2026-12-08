@@ -119,17 +119,17 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public LogisticsPrintDeviceRespVO enrollDevice(Long merchantId) {
+    public LogisticsPrintDeviceRespVO enrollDevice() {
         PrintBridgeConfiguration configuration = resolvePrintBridgeConfiguration();
         LocalDateTime now = LocalDateTime.now();
-        TradeLogisticsPrintDeviceDO device = deviceMapper.selectPendingEnrollmentForUpdate(merchantId);
+        TradeLogisticsPrintDeviceDO device = deviceMapper.selectPendingEnrollmentForUpdate(null);
         String token = LogisticsTokenUtils.generate();
         String deviceCode = UUID.randomUUID().toString();
         String deviceName = "打印工作站-" + StrUtil.subSuf(deviceCode, deviceCode.length() - 6);
         if (device == null) {
-            device = new TradeLogisticsPrintDeviceDO().setMerchantId(merchantId).setDeviceCode(deviceCode)
+            device = new TradeLogisticsPrintDeviceDO().setMerchantId(null).setDeviceCode(deviceCode)
                     .setDeviceName(deviceName).setEnrollmentKey(ACTIVE_ENROLLMENT_KEY)
-                    .setDefaultFlag(deviceMapper.selectDefaultEnabled(merchantId) == null).setStatus(0);
+                    .setDefaultFlag(deviceMapper.selectDefaultEnabled(null) == null).setStatus(0);
             device.setTokenHash(LogisticsTokenUtils.hash(token)).setTokenCreatedTime(now);
             try {
                 deviceMapper.insert(device);
@@ -148,8 +148,11 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
 
     @Override
     @SneakyThrows
-    public LogisticsPrintTaskRespVO createTestPrint(Long merchantId, Long deviceId, int paperWidthMm, int paperHeightMm) {
-        TradeLogisticsPrintDeviceDO device = requireAvailableDevice(merchantId, deviceId);
+    public LogisticsPrintTaskRespVO createTestPrint(Long deviceId, int paperWidthMm, int paperHeightMm) {
+        TradeLogisticsPrintDeviceDO device = deviceMapper.selectById(deviceId);
+        if (device == null) {
+            throw exception(LOGISTICS_DEVICE_NOT_EXISTS);
+        }
         if (!Integer.valueOf(0).equals(device.getStatus()) || isPending(device)) {
             throw exception(LOGISTICS_DEVICE_NOT_READY);
         }
@@ -175,9 +178,9 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
         byte[] data = output.toByteArray();
         FileCreateRespDTO file = fileApi.createPrivateFile(data,
                 "printbridge-test-" + paperWidthMm + "x" + paperHeightMm + ".png",
-                "trade/logistics/" + TenantContextHolder.getRequiredTenantId() + "/" + merchantId + "/diagnostics", "image/png");
+                "trade/logistics/" + TenantContextHolder.getRequiredTenantId() + "/diagnostics", "image/png");
         TradeLogisticsPrintTaskDO task = new TradeLogisticsPrintTaskDO()
-                .setMerchantId(merchantId).setDeviceId(deviceId)
+                .setMerchantId(device.getMerchantId()).setDeviceId(deviceId)
                 .setRequestId("REQ-" + UUID.randomUUID()).setJobId("JOB-" + UUID.randomUUID())
                 .setFormat("image").setLabelFileId(file.getId()).setLabelUrl(file.getUrl())
                 .setPaperWidthMm(paperWidthMm).setPaperHeightMm(paperHeightMm).setDpi(203).setCopies(1)
@@ -195,14 +198,6 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
 
     private TradeLogisticsPrintDeviceDO requireOwnedDevice(Long merchantId, Long deviceId) {
         TradeLogisticsPrintDeviceDO device = deviceMapper.selectByIdAndMerchantId(deviceId, merchantId);
-        if (device == null) {
-            throw exception(LOGISTICS_DEVICE_NOT_EXISTS);
-        }
-        return device;
-    }
-
-    private TradeLogisticsPrintDeviceDO requireAvailableDevice(Long merchantId, Long deviceId) {
-        TradeLogisticsPrintDeviceDO device = deviceMapper.selectByIdAndMerchantScope(deviceId, merchantId);
         if (device == null) {
             throw exception(LOGISTICS_DEVICE_NOT_EXISTS);
         }

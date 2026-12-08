@@ -54,18 +54,16 @@ public class SfPrintBridgeLogisticsController {
     @PostMapping("/devices/enroll")
     @ApiAccessLog(requestEnable = false)
     @PreAuthorize("@ss.hasPermission('trade:logistics:device:update')")
-    public CommonResult<LogisticsPrintDeviceRespVO> enrollDevice(@RequestParam(required = false) Long merchantId,
-                                                                 HttpServletResponse response) {
+    public CommonResult<LogisticsPrintDeviceRespVO> enrollDevice(HttpServletResponse response) {
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
-        return success(managementService.enrollDevice(merchantId));
+        return success(managementService.enrollDevice());
     }
 
     @PostMapping("/devices/{id}/test-print")
     @PreAuthorize("@ss.hasPermission('trade:logistics:device:update')")
     public CommonResult<LogisticsPrintTaskRespVO> testPrint(@PathVariable("id") Long id,
-                                                            @RequestParam Long merchantId,
                                                             @Valid @RequestBody LogisticsDiagnosticPayloadReqVO request) {
-        return success(managementService.createTestPrint(merchantId, id, request.getPaperWidthMm(),
+        return success(managementService.createTestPrint(id, request.getPaperWidthMm(),
                 request.getPaperHeightMm()));
     }
 

@@ -150,15 +150,15 @@ class LogisticsManagementServiceImplTest {
 
     @Test
     void enrollDeviceUsesOnlyServerConfigurationAndDoesNotExposeToken() {
-        when(deviceMapper.selectPendingEnrollmentForUpdate(41L)).thenReturn(null);
-        when(deviceMapper.selectDefaultEnabled(41L)).thenReturn(null);
+        when(deviceMapper.selectPendingEnrollmentForUpdate(null)).thenReturn(null);
+        when(deviceMapper.selectDefaultEnabled(null)).thenReturn(null);
         when(configFileGenerator.generate(any(), any(), any(), any(), any())).thenReturn("encrypted-config");
 
-        var response = service.enrollDevice(41L);
+        var response = service.enrollDevice();
 
         var captor = org.mockito.ArgumentCaptor.forClass(TradeLogisticsPrintDeviceDO.class);
         verify(deviceMapper).insert(captor.capture());
-        assertThat(captor.getValue().getMerchantId()).isEqualTo(41L);
+        assertThat(captor.getValue().getMerchantId()).isNull();
         assertThat(captor.getValue().getEnrollmentKey()).isEqualTo("ACTIVE");
         assertThat(captor.getValue().getDeviceCode()).doesNotStartWith("pending-");
         assertThat(captor.getValue().getDeviceName()).startsWith("打印工作站-");
@@ -171,31 +171,16 @@ class LogisticsManagementServiceImplTest {
     }
 
     @Test
-    void enrollDeviceSupportsTenantWideScopeWithoutMerchant() {
-        when(deviceMapper.selectPendingEnrollmentForUpdate(null)).thenReturn(null);
-        when(deviceMapper.selectDefaultEnabled(null)).thenReturn(null);
-        when(configFileGenerator.generate(any(), any(), any(), any(), any())).thenReturn("encrypted-config");
-
-        var response = service.enrollDevice(null);
-
-        var captor = org.mockito.ArgumentCaptor.forClass(TradeLogisticsPrintDeviceDO.class);
-        verify(deviceMapper).insert(captor.capture());
-        assertThat(captor.getValue().getMerchantId()).isNull();
-        assertThat(response.getMerchantId()).isNull();
-        assertThat(response.getConfigFile()).isEqualTo("encrypted-config");
-    }
-
-    @Test
     void enrollDeviceUsesPlatformConfigurationBeforeEnvironmentFallback() {
         when(configApi.getConfigValueByKey("trade.logistics.printbridge.task-endpoint"))
                 .thenReturn(CommonResult.success("https://platform.example.test/tasks"));
         when(configApi.getConfigValueByKey("trade.logistics.printbridge.merchant-origin"))
                 .thenReturn(CommonResult.success("https://merchant.example.test"));
-        when(deviceMapper.selectPendingEnrollmentForUpdate(41L)).thenReturn(null);
-        when(deviceMapper.selectDefaultEnabled(41L)).thenReturn(null);
+        when(deviceMapper.selectPendingEnrollmentForUpdate(null)).thenReturn(null);
+        when(deviceMapper.selectDefaultEnabled(null)).thenReturn(null);
         when(configFileGenerator.generate(any(), any(), any(), any(), any())).thenReturn("encrypted-config");
 
-        service.enrollDevice(41L);
+        service.enrollDevice();
 
         verify(configFileGenerator).generate(eq("https://platform.example.test/tasks"),
                 eq("https://merchant.example.test"), any(), any(), any());
@@ -204,13 +189,13 @@ class LogisticsManagementServiceImplTest {
     @Test
     void enrollDeviceRegeneratesConfigForFreshPendingEnrollment() {
         TradeLogisticsPrintDeviceDO pendingDevice = new TradeLogisticsPrintDeviceDO()
-                .setId(9L).setMerchantId(41L).setDeviceCode("old-device-code")
+                .setId(9L).setMerchantId(null).setDeviceCode("old-device-code")
                 .setTokenHash("old-token-hash").setEnrollmentKey("ACTIVE")
                 .setTokenCreatedTime(LocalDateTime.now());
-        when(deviceMapper.selectPendingEnrollmentForUpdate(41L)).thenReturn(pendingDevice);
+        when(deviceMapper.selectPendingEnrollmentForUpdate(null)).thenReturn(pendingDevice);
         when(configFileGenerator.generate(any(), any(), any(), any(), any())).thenReturn("new-encrypted-config");
 
-        var response = service.enrollDevice(41L);
+        var response = service.enrollDevice();
 
         verify(deviceMapper).updateById(pendingDevice);
         verify(deviceMapper, never()).insert(any(TradeLogisticsPrintDeviceDO.class));
@@ -225,7 +210,7 @@ class LogisticsManagementServiceImplTest {
     void enrollDeviceRejectsMissingServerConfiguration() {
         ReflectionTestUtils.setField(service, "printBridgeTaskEndpoint", "");
 
-        assertThatThrownBy(() -> service.enrollDevice(41L))
+        assertThatThrownBy(() -> service.enrollDevice())
                 .isInstanceOf(RuntimeException.class)
                 .hasMessageContaining("PRINTBRIDGE_TASK_ENDPOINT");
         verifyNoInteractions(deviceMapper, configFileGenerator);
@@ -235,7 +220,7 @@ class LogisticsManagementServiceImplTest {
     void enrollDeviceRejectsAdminOriginWithPathOrTrailingSlash() {
         ReflectionTestUtils.setField(service, "printBridgeMerchantOrigin", "https://admin.example.test/");
 
-        assertThatThrownBy(() -> service.enrollDevice(41L))
+        assertThatThrownBy(() -> service.enrollDevice())
                 .isInstanceOf(RuntimeException.class)
                 .hasMessageContaining("不能带路径或尾部斜杠");
         verifyNoInteractions(deviceMapper, configFileGenerator);
@@ -266,38 +251,38 @@ class LogisticsManagementServiceImplTest {
     }
 
     @Test
-    void diagnosticRejectsAnotherMerchantDeviceBeforeCreatingFile() {
-        assertThatThrownBy(() -> service.createTestPrint(41L, 7L, 76, 130))
+    void diagnosticRejectsMissingDeviceBeforeCreatingFile() {
+        assertThatThrownBy(() -> service.createTestPrint(7L, 76, 130))
                 .hasMessageContaining("打印设备不存在");
         verifyNoInteractions(fileApi);
     }
 
     @Test
-    void testPrintQueuesRequested76x130LabelForSharedDeviceAndSelectedMerchant() throws Exception {
+    void testPrintQueuesRequested76x130LabelForTenantWideDevice() throws Exception {
         doReturn(new FileCreateRespDTO().setId(88L).setUrl("https://files.example/diagnostic"))
                 .when(fileApi).createPrivateFile(any(byte[].class), eq("printbridge-test-76x130.png"),
-                        eq("trade/logistics/9/41/diagnostics"), eq("image/png"));
+                        eq("trade/logistics/9/diagnostics"), eq("image/png"));
 
-        when(deviceMapper.selectByIdAndMerchantScope(7L, 41L)).thenReturn(new TradeLogisticsPrintDeviceDO()
+        when(deviceMapper.selectById(7L)).thenReturn(new TradeLogisticsPrintDeviceDO()
                 .setId(7L).setMerchantId(null).setStatus(0));
         TenantContextHolder.setTenantId(9L);
         LogisticsPrintTaskRespVO response;
         try {
-            response = service.createTestPrint(41L, 7L, 76, 130);
+            response = service.createTestPrint(7L, 76, 130);
         } finally {
             TenantContextHolder.clear();
         }
 
         var contentCaptor = org.mockito.ArgumentCaptor.forClass(byte[].class);
         org.mockito.Mockito.verify(fileApi).createPrivateFile(contentCaptor.capture(),
-                eq("printbridge-test-76x130.png"), eq("trade/logistics/9/41/diagnostics"), eq("image/png"));
+                eq("printbridge-test-76x130.png"), eq("trade/logistics/9/diagnostics"), eq("image/png"));
         BufferedImage image = ImageIO.read(new ByteArrayInputStream(contentCaptor.getValue()));
         assertThat(image.getWidth()).isEqualTo(607);
         assertThat(image.getHeight()).isEqualTo(1039);
         var taskCaptor = org.mockito.ArgumentCaptor.forClass(TradeLogisticsPrintTaskDO.class);
         verify(taskMapper).insert(taskCaptor.capture());
         TradeLogisticsPrintTaskDO task = taskCaptor.getValue();
-        assertThat(task.getMerchantId()).isEqualTo(41L);
+        assertThat(task.getMerchantId()).isNull();
         assertThat(task.getDeviceId()).isEqualTo(7L);
         assertThat(task.getLabelFileId()).isEqualTo(88L);
         assertThat(task.getTestFlag()).isTrue();

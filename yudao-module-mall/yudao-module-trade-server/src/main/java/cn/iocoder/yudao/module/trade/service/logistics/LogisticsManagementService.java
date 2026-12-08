@@ -10,6 +10,6 @@ public interface LogisticsManagementService {
     List<LogisticsPrintDeviceRespVO> getDevices();
     LogisticsPrintDeviceRespVO saveDevice(Long merchantId, LogisticsPrintDeviceSaveReqVO request);
     List<LogisticsPrintDeviceRespVO> getMerchantDevices(Long merchantId);
-    LogisticsPrintDeviceRespVO enrollDevice(Long merchantId);
-    LogisticsPrintTaskRespVO createTestPrint(Long merchantId, Long deviceId, int paperWidthMm, int paperHeightMm);
+    LogisticsPrintDeviceRespVO enrollDevice();
+    LogisticsPrintTaskRespVO createTestPrint(Long deviceId, int paperWidthMm, int paperHeightMm);
 }
