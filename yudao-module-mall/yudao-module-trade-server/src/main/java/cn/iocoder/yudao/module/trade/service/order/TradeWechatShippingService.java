@@ -148,7 +148,9 @@ public class TradeWechatShippingService {
             try {
                 error = processTask(task, now);
             } catch (RuntimeException ex) {
-                log.warn("[process][微信发货任务({})上游请求异常: {}]", task.getId(), ex.getClass().getSimpleName());
+                log.warn("[process][微信发货任务上游请求异常] taskId={}, orderId={}, payOrderId={}, subOrderId={}, exception={}",
+                        task.getId(), task.getOrderId(), task.getPayOrderId(), task.getSubOrderId(),
+                        ex.getClass().getSimpleName());
                 error = "UPSTREAM_UNAVAILABLE";
             }
             int attempts = task.getAttempts() + 1;
@@ -156,6 +158,9 @@ public class TradeWechatShippingService {
             taskMapper.updateOutcome(task.setAttempts(attempts).setErrorCode(error)
                     .setStatus(error == null ? SYNCED : retry ? RETRY : MANUAL_REQUIRED)
                     .setNextRetryTime(retry ? now.plusMinutes(1L << (attempts - 1)) : null));
+            log.info("[process][微信发货任务处理完成] taskId={}, orderId={}, payOrderId={}, subOrderId={}, attempt={}, outcome={}, errorCode={}",
+                    task.getId(), task.getOrderId(), task.getPayOrderId(), task.getSubOrderId(), attempts,
+                    error == null ? SYNCED : retry ? RETRY : MANUAL_REQUIRED, error);
             return true;
         } finally {
             lock.unlock();
@@ -171,6 +176,8 @@ public class TradeWechatShippingService {
         Long subOrderId = task.getSubOrderId() == WHOLE_ORDER ? null : task.getSubOrderId();
         PaymentOrder payment = resolve(task.getPayOrderId(), task.getOrderId(), subOrderId, task.getAppId());
         if (payment == null) {
+            log.warn("[processTask][微信发货支付身份未解析] orderId={}, payOrderId={}, subOrderId={}",
+                    task.getOrderId(), task.getPayOrderId(), subOrderId);
             return "PAYMENT_IDENTITY_PENDING";
         }
         return sync(task, payment.payer(), payment.parent(), payment.child(), now);
@@ -200,10 +207,22 @@ public class TradeWechatShippingService {
                 return "SHIPPING_MISMATCH";
             }
         } else {
-            Result upload = socialClientApi.uploadWxaShippingOrder(new Upload(task.getAppId(), payer, parent, child,
-                    task.getLogisticsType(), task.getExpressCompany(), task.getTrackingNo(), task.getItemDesc(),
-                    task.getReceiverContact(), now.atZone(ZoneId.systemDefault()).format(UTC_MS_WITH_XXX_OFFSET_FORMATTER)))
-                    .getCheckedData();
+            log.info("[sync][调用微信发货上传接口] orderId={}, payOrderId={}, subOrderId={}, logisticsType={}",
+                    task.getOrderId(), task.getPayOrderId(), task.getSubOrderId(), task.getLogisticsType());
+            Result upload;
+            try {
+                upload = socialClientApi.uploadWxaShippingOrder(new Upload(task.getAppId(), payer, parent, child,
+                        task.getLogisticsType(), task.getExpressCompany(), task.getTrackingNo(), task.getItemDesc(),
+                        task.getReceiverContact(), now.atZone(ZoneId.systemDefault())
+                                .format(UTC_MS_WITH_XXX_OFFSET_FORMATTER)))
+                        .getCheckedData();
+            } catch (RuntimeException ex) {
+                log.warn("[sync][微信发货上传接口调用异常] orderId={}, payOrderId={}, subOrderId={}, exception={}",
+                        task.getOrderId(), task.getPayOrderId(), task.getSubOrderId(), ex.getClass().getSimpleName());
+                throw ex;
+            }
+            log.info("[sync][微信发货上传接口返回] orderId={}, payOrderId={}, subOrderId={}, errorCode={}",
+                    task.getOrderId(), task.getPayOrderId(), task.getSubOrderId(), upload.errorCode());
             if (upload.errorCode() != null) {
                 return upload.errorCode();
             }
