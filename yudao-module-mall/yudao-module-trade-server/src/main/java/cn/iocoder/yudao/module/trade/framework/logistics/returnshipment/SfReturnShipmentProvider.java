@@ -24,6 +24,8 @@ import java.util.List;
 @Component
 public class SfReturnShipmentProvider implements ReturnShipmentProvider {
 
+    private static final DateTimeFormatter PICKUP_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
     @Value("${yudao.trade.logistics.sf.return-shipment-enabled:false}")
     private boolean enabled;
 
@@ -124,7 +126,8 @@ public class SfReturnShipmentProvider implements ReturnShipmentProvider {
         contacts.add(contact(2, shipment.getWarehouseName(), shipment.getWarehousePhone(), shipment.getWarehouseProvince(),
                 shipment.getWarehouseCity(), shipment.getWarehouseDistrict(), shipment.getWarehouseAddress()));
         if (shipment.getAppointmentTime() != null) {
-            request.put("appointmentTime", shipment.getAppointmentTime().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
+            request.put("sendStartTm", shipment.getAppointmentTime().format(PICKUP_TIME_FORMAT));
+            request.put("isDocall", 1);
         }
         request.putArray("cargoDetails").addObject().put("name", "退货商品").put("count", 1).put("unit", "件");
         return request;
