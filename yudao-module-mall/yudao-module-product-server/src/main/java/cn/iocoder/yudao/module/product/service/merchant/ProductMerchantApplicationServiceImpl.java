@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.product.service.merchant;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
+import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.infra.api.file.FileApi;
 import cn.iocoder.yudao.module.product.controller.admin.merchant.vo.ProductMerchantApplicationDetailRespVO;
 import cn.iocoder.yudao.module.product.controller.admin.merchant.vo.ProductMerchantApplicationDraftReqVO;
@@ -50,6 +51,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.Objects;
@@ -230,6 +232,7 @@ public class ProductMerchantApplicationServiceImpl implements ProductMerchantApp
         ProductMerchantService.validateSellerName(application.getMerchantName());
         ProductMerchantService.validateSellerName(application.getStoreName());
         validateMerchantNameUnique(merchant.getId(), application.getMerchantName());
+        validateCreditCodeUnique(merchant.getId(), application.getCreditCode());
         snapshotQualifications(application, businessTypes);
 
         // InnoDB locks the upper end of this tenant's revision range through commit.
@@ -646,12 +649,50 @@ public class ProductMerchantApplicationServiceImpl implements ProductMerchantApp
                 || !StringUtils.hasText(application.getContactMobile())) {
             throw exception(MERCHANT_APPLICATION_INFO_INCOMPLETE);
         }
+        if (!cn.iocoder.yudao.framework.common.util.validation.ValidationUtils
+                .isMobile(application.getContactMobile())) {
+            throw exception(MERCHANT_APPLICATION_MOBILE_INVALID);
+        }
+        if (!isValidCreditCode(application.getCreditCode())) {
+            throw exception(MERCHANT_APPLICATION_CREDIT_CODE_INVALID);
+        }
+    }
+
+    private boolean isValidCreditCode(String creditCode) {
+        if (!StringUtils.hasText(creditCode)) {
+            return false;
+        }
+        String code = creditCode.trim().toUpperCase(Locale.ROOT);
+        if (!code.matches("[0-9A-HJ-NPQRTUWXY]{18}")) {
+            return false;
+        }
+        String alphabet = "0123456789ABCDEFGHJKLMNPQRTUWXY";
+        int[] weights = {1, 3, 9, 27, 19, 26, 16, 17, 20, 29, 25, 13, 8, 24, 10, 30, 28};
+        int sum = 0;
+        for (int index = 0; index < weights.length; index++) {
+            sum += alphabet.indexOf(code.charAt(index)) * weights[index];
+        }
+        int checkIndex = (31 - sum % 31) % 31;
+        return code.charAt(17) == alphabet.charAt(checkIndex);
     }
 
     private void validateMerchantNameUnique(Long merchantId, String name) {
         ProductMerchantDO duplicate = merchantMapper.selectByName(name);
         if (duplicate != null && !duplicate.getId().equals(merchantId)) {
             throw exception(MERCHANT_NAME_EXISTS);
+        }
+    }
+
+    private void validateCreditCodeUnique(Long merchantId, String creditCode) {
+        String normalizedCreditCode = creditCode.trim().toUpperCase(Locale.ROOT);
+        boolean duplicateExists = TenantUtils.executeIgnore(() -> applicationMapper.selectListByStatuses(List.of(
+                        ProductMerchantApplicationStatusEnum.PENDING.getStatus(),
+                        ProductMerchantApplicationStatusEnum.APPROVED.getStatus()))).stream()
+                .anyMatch(existing -> !merchantId.equals(existing.getMerchantId())
+                        && StringUtils.hasText(existing.getCreditCode())
+                        && normalizedCreditCode.equals(existing.getCreditCode().trim().toUpperCase(Locale.ROOT)));
+        if (duplicateExists) {
+            throw exception(MERCHANT_APPLICATION_CREDIT_CODE_EXISTS);
         }
     }
 

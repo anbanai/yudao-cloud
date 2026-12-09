@@ -37,6 +37,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.time.LocalDate;
 
+import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.MERCHANT_APPLICATION_CREDIT_CODE_EXISTS;
+import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.MERCHANT_APPLICATION_CREDIT_CODE_INVALID;
+import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.MERCHANT_APPLICATION_MOBILE_INVALID;
 import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.MERCHANT_APPLICATION_QUALIFICATION_REQUIRED;
 import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.MERCHANT_APPLICATION_REJECT_REASON_REQUIRED;
 import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.MERCHANT_APPLICATION_STATUS_ERROR;
@@ -106,7 +109,7 @@ class ProductMerchantApplicationServiceImplTest extends BaseDbUnitTest {
                 .setName("新商家")
                 .setStoreName("新店铺")
                 .setCompanyName("新企业")
-                .setCreditCode("91310000MA1FL8X123")
+                .setCreditCode("91350100M000100Y43")
                 .setLegalPerson("张三")
                 .setContactName("李四")
                 .setContactMobile("13800138000")
@@ -125,7 +128,7 @@ class ProductMerchantApplicationServiceImplTest extends BaseDbUnitTest {
         ProductMerchantApplicationDraftReqVO draft = new ProductMerchantApplicationDraftReqVO()
                 .setBusinessTypes(List.of(businessType.getCode()))
                 .setName("新商家").setStoreName("新店铺").setCompanyName("新企业")
-                .setCreditCode("91310000MA1FL8X123").setLegalPerson("张三")
+                .setCreditCode("91350100M000100Y43").setLegalPerson("张三")
                 .setContactName("李四").setContactMobile("13800138000");
 
         Long applicationId = applicationService.saveDraft(2002L, draft);
@@ -149,7 +152,7 @@ class ProductMerchantApplicationServiceImplTest extends BaseDbUnitTest {
         ProductMerchantApplicationDraftReqVO draft = new ProductMerchantApplicationDraftReqVO()
                 .setBusinessTypes(List.of(businessType.getCode())).setName("可重试商家")
                 .setStoreName("可重试店铺").setCompanyName("可重试企业")
-                .setCreditCode("91310000MA1FL8X123").setLegalPerson("张三")
+                .setCreditCode("91350100M000100Y43").setLegalPerson("张三")
                 .setContactName("李四").setContactMobile("13800138000");
 
         assertThatThrownBy(() -> applicationService.saveDraft(2003L, draft))
@@ -476,7 +479,7 @@ class ProductMerchantApplicationServiceImplTest extends BaseDbUnitTest {
         assertThat(savedRepair.getType()).isEqualTo("NEW");
         assertThat(savedRepair.getStatus()).isEqualTo(ProductMerchantApplicationStatusEnum.DRAFT.getStatus());
         assertThat(savedRepair.getMerchantName()).isEqualTo("更正后的名称");
-        assertThat(savedRepair.getCreditCode()).isEqualTo("91310000MA1FL8X123");
+        assertThat(savedRepair.getCreditCode()).isEqualTo("91350100M000100Y43");
         assertThat(savedRepair.getBusinessTypes()).containsExactly("RETAIL", "WHOLESALE");
         assertThat(savedRepair.getConsentAccepted()).isNull();
         assertThat(savedRepair.getAgreementVersion()).isNull();
@@ -508,15 +511,91 @@ class ProductMerchantApplicationServiceImplTest extends BaseDbUnitTest {
         assertThat(applicationMapper.selectById(application.getId()).getStatus()).isZero();
         assertThat(applicationQualificationMapper.selectById(qualification.getId()).getCertificateNoPattern()).isNull();
 
-        qualification.setCertificateNo("91310000MA1FL8X123");
+        qualification.setCertificateNo("91350100M000100Y43");
         applicationQualificationMapper.updateById(qualification);
         applicationService.submit(2010L, acceptedConsent(), "198.51.100.30");
         assertThat(applicationQualificationMapper.selectListByApplicationId(application.getId())).singleElement()
                 .satisfies(snapshot -> {
                     assertThat(snapshot.getRequired()).isTrue();
-                    assertThat(java.util.regex.Pattern.matches(snapshot.getCertificateNoPattern(), "91310000MA1FL8X123")).isTrue();
+                    assertThat(java.util.regex.Pattern.matches(snapshot.getCertificateNoPattern(), "91350100M000100Y43")).isTrue();
                     assertThat(java.util.regex.Pattern.matches(snapshot.getCertificateNoPattern(), "00110000MA1FL8X123")).isFalse();
                 });
+    }
+
+    @Test
+    void submit_rejectsInvalidUnifiedSocialCreditCodeAndKeepsDraft() {
+        ProductMerchantDO merchant = createMerchant(2020L, ProductMerchantStatusEnum.DRAFT.getStatus());
+        createBusinessType("RETAIL");
+        ProductMerchantApplicationDO application = createApplication(merchant, "RETAIL", "信用代码校验申请",
+                "INITIAL", ProductMerchantApplicationStatusEnum.DRAFT.getStatus());
+        application.setCreditCode("bad-code");
+        applicationMapper.updateById(application);
+
+        assertThatThrownBy(() -> applicationService.submit(2020L, acceptedConsent(), "198.51.100.40"))
+                .extracting("code").isEqualTo(MERCHANT_APPLICATION_CREDIT_CODE_INVALID.getCode());
+
+        assertThat(applicationMapper.selectById(application.getId()).getStatus())
+                .isEqualTo(ProductMerchantApplicationStatusEnum.DRAFT.getStatus());
+        assertThat(merchantMapper.selectById(merchant.getId()).getStatus())
+                .isEqualTo(ProductMerchantStatusEnum.DRAFT.getStatus());
+    }
+
+    @Test
+    void submit_rejectsInvalidContactMobileAndKeepsDraft() {
+        ProductMerchantDO merchant = createMerchant(2021L, ProductMerchantStatusEnum.DRAFT.getStatus());
+        createBusinessType("RETAIL");
+        ProductMerchantApplicationDO application = createApplication(merchant, "RETAIL", "手机号校验申请",
+                "INITIAL", ProductMerchantApplicationStatusEnum.DRAFT.getStatus());
+        application.setContactMobile("12345");
+        applicationMapper.updateById(application);
+
+        assertThatThrownBy(() -> applicationService.submit(2021L, acceptedConsent(), "198.51.100.41"))
+                .extracting("code").isEqualTo(MERCHANT_APPLICATION_MOBILE_INVALID.getCode());
+
+        assertThat(applicationMapper.selectById(application.getId()).getStatus())
+                .isEqualTo(ProductMerchantApplicationStatusEnum.DRAFT.getStatus());
+        assertThat(merchantMapper.selectById(merchant.getId()).getStatus())
+                .isEqualTo(ProductMerchantStatusEnum.DRAFT.getStatus());
+    }
+
+    @Test
+    void submit_rejectsCreditCodeAlreadyUnderReviewAndKeepsDraft() {
+        ProductMerchantDO existingMerchant = createMerchant(2022L, ProductMerchantStatusEnum.PENDING.getStatus());
+        ProductMerchantDO newMerchant = createMerchant(2023L, ProductMerchantStatusEnum.DRAFT.getStatus());
+        createBusinessType("RETAIL");
+        createApplication(existingMerchant, "RETAIL", "已有待审主体", "INITIAL",
+                ProductMerchantApplicationStatusEnum.PENDING.getStatus());
+        ProductMerchantApplicationDO newApplication = createApplication(newMerchant, "RETAIL", "重复申请主体",
+                "INITIAL", ProductMerchantApplicationStatusEnum.DRAFT.getStatus())
+                .setCreditCode("91350100m000100y43");
+        applicationMapper.updateById(newApplication);
+
+        assertThatThrownBy(() -> applicationService.submit(2023L, acceptedConsent(), "198.51.100.42"))
+                .extracting("code").isEqualTo(MERCHANT_APPLICATION_CREDIT_CODE_EXISTS.getCode());
+
+        assertThat(applicationMapper.selectById(newApplication.getId()).getStatus())
+                .isEqualTo(ProductMerchantApplicationStatusEnum.DRAFT.getStatus());
+        assertThat(merchantMapper.selectById(newMerchant.getId()).getStatus())
+                .isEqualTo(ProductMerchantStatusEnum.DRAFT.getStatus());
+    }
+
+    @Test
+    void submit_rejectsCreditCodeAlreadyApprovedAndKeepsDraft() {
+        ProductMerchantDO existingMerchant = createMerchant(2024L, ProductMerchantStatusEnum.APPROVED.getStatus());
+        ProductMerchantDO newMerchant = createMerchant(2025L, ProductMerchantStatusEnum.DRAFT.getStatus());
+        createBusinessType("RETAIL");
+        createApplication(existingMerchant, "RETAIL", "已通过主体", "INITIAL",
+                ProductMerchantApplicationStatusEnum.APPROVED.getStatus());
+        ProductMerchantApplicationDO newApplication = createApplication(newMerchant, "RETAIL", "重复申请主体",
+                "INITIAL", ProductMerchantApplicationStatusEnum.DRAFT.getStatus());
+
+        assertThatThrownBy(() -> applicationService.submit(2025L, acceptedConsent(), "198.51.100.43"))
+                .extracting("code").isEqualTo(MERCHANT_APPLICATION_CREDIT_CODE_EXISTS.getCode());
+
+        assertThat(applicationMapper.selectById(newApplication.getId()).getStatus())
+                .isEqualTo(ProductMerchantApplicationStatusEnum.DRAFT.getStatus());
+        assertThat(merchantMapper.selectById(newMerchant.getId()).getStatus())
+                .isEqualTo(ProductMerchantStatusEnum.DRAFT.getStatus());
     }
 
     @Test
@@ -733,7 +812,7 @@ class ProductMerchantApplicationServiceImplTest extends BaseDbUnitTest {
                 .setMerchantId(merchant.getId()).setOwnerAccountId(merchant.getOwnerAccountId())
                 .setVersionNo(1).setType(type).setStatus(status).setBusinessType(businessType)
                 .setMerchantName(merchantName).setStoreName(merchantName).setCompanyName("测试企业")
-                .setCreditCode("91310000MA1FL8X123").setLegalPerson("张三")
+                .setCreditCode("91350100M000100Y43").setLegalPerson("张三")
                 .setContactName("李四").setContactMobile("13800138000");
         applicationMapper.insert(application);
         return application;

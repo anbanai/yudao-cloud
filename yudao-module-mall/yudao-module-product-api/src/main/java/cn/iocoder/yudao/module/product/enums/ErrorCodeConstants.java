@@ -89,5 +89,7 @@ public interface ErrorCodeConstants {
     ErrorCode MERCHANT_TERMS_VERSION_REUSED = new ErrorCode(1_008_010_022, "该协议版本已发布，替换文件时请填写新的版本号");
     ErrorCode MERCHANT_TERMS_DOCUMENT_INVALID = new ErrorCode(1_008_010_023, "请上传不超过 10 MB 的 PDF 文件");
     ErrorCode MERCHANT_TERMS_PUBLISH_CONFLICT = new ErrorCode(1_008_010_024, "协议已被其他管理员更新，请刷新后重试");
-
+    ErrorCode MERCHANT_APPLICATION_MOBILE_INVALID = new ErrorCode(1_008_010_025, "商家联系人手机号格式不正确");
+    ErrorCode MERCHANT_APPLICATION_CREDIT_CODE_INVALID = new ErrorCode(1_008_010_026, "统一社会信用代码格式不正确");
+    ErrorCode MERCHANT_APPLICATION_CREDIT_CODE_EXISTS = new ErrorCode(1_008_010_027, "该统一社会信用代码已存在待审核或已通过的商家申请");
 }

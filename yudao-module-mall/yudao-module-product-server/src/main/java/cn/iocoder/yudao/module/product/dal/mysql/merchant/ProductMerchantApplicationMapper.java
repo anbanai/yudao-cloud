@@ -35,6 +35,12 @@ public interface ProductMerchantApplicationMapper extends BaseMapperX<ProductMer
                 .orderByDesc(ProductMerchantApplicationDO::getVersionNo));
     }
 
+    default List<ProductMerchantApplicationDO> selectListByStatuses(List<Integer> statuses) {
+        return selectList(new LambdaQueryWrapperX<ProductMerchantApplicationDO>()
+                .select(ProductMerchantApplicationDO::getMerchantId, ProductMerchantApplicationDO::getCreditCode)
+                .in(ProductMerchantApplicationDO::getStatus, statuses));
+    }
+
     default ProductMerchantApplicationDO selectLatestByOwnerAccountId(Long ownerAccountId) {
         return selectOne(new LambdaQueryWrapperX<ProductMerchantApplicationDO>()
                 .eq(ProductMerchantApplicationDO::getOwnerAccountId, ownerAccountId)
