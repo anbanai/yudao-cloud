@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.product.controller.app.spu;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
@@ -140,12 +141,10 @@ public class AppProductSpuController {
         AppProductSpuDetailRespVO spuVO = BeanUtils.toBean(spu, AppProductSpuDetailRespVO.class)
                 .setSkus(BeanUtils.toBean(skus, AppProductSpuDetailRespVO.Sku.class));
         if (spu.getMerchantId() != null) {
-            Map<Long, String> merchantNames = productMerchantMapper.selectAvailableNames(List.of(spu.getMerchantId()))
-                    .stream().collect(Collectors.toMap(
-                            cn.iocoder.yudao.module.product.dal.dataobject.merchant.ProductMerchantDO::getId,
-                            merchant -> cn.hutool.core.util.StrUtil.blankToDefault(
-                                    merchant.getStoreName(), merchant.getName())));
-            spuVO.setMerchantName(merchantNames.get(spu.getMerchantId()));
+            productMerchantMapper.selectAvailableNames(List.of(spu.getMerchantId())).stream()
+                    .findFirst().map(merchant -> StrUtil.blankToDefault(
+                            merchant.getStoreName(), merchant.getName()))
+                    .ifPresent(spuVO::setMerchantName);
         }
         MemberLevelRespDTO level = getCurrentMemberLevel();
         if (level != null) {
