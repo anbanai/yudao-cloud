@@ -3,7 +3,9 @@ package cn.iocoder.yudao.module.product.dal.mysql.spu;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.product.controller.app.spu.vo.AppProductSpuPageReqVO;
+import cn.iocoder.yudao.module.product.dal.dataobject.sku.ProductSkuDO;
 import cn.iocoder.yudao.module.product.dal.dataobject.spu.ProductSpuDO;
+import cn.iocoder.yudao.module.product.dal.mysql.sku.ProductSkuMapper;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,11 +16,14 @@ import javax.sql.DataSource;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class ProductSpuMapperMerchantVisibilityTest extends BaseDbUnitTest {
 
     @Resource
     private ProductSpuMapper spuMapper;
+    @Resource
+    private ProductSkuMapper skuMapper;
     @Resource
     private DataSource dataSource;
 
@@ -52,11 +57,32 @@ class ProductSpuMapperMerchantVisibilityTest extends BaseDbUnitTest {
         ProductSpuDO first = new ProductSpuDO().setId(1000L).setMerchantId(100L).setName("首次保存");
         ProductSpuDO stale = new ProductSpuDO().setId(1000L).setMerchantId(200L).setName("过期的修改");
 
-        assertEquals(1, spuMapper.updateIfMerchantUnbound(first));
-        assertEquals(0, spuMapper.updateIfMerchantUnbound(stale));
+        assertEquals(1, spuMapper.updateProduct(first, true));
+        assertEquals(0, spuMapper.updateProduct(stale, true));
         ProductSpuDO saved = spuMapper.selectById(1000L);
+        assertNull(saved.getMarketPrice());
+        assertNull(saved.getCostPrice());
         assertEquals(100L, saved.getMerchantId());
         assertEquals("首次保存", saved.getName());
+    }
+
+    @Test
+    void testSkuSaveClearsPricesAndPreservesExplicitZero() {
+        ProductSkuDO sku = new ProductSkuDO().setSpuId(1000L).setPicUrl("").setPrice(100)
+                .setCostPrice(25).setMarketPrice(150);
+        sku.setTenantId(1L);
+        skuMapper.insert(sku);
+
+        skuMapper.updateProductSku(new ProductSkuDO().setId(sku.getId()).setMarketPrice(0));
+        ProductSkuDO saved = skuMapper.selectById(sku.getId());
+        assertNull(saved.getCostPrice());
+        assertEquals(0, saved.getMarketPrice());
+        assertEquals(100, saved.getPrice());
+
+        skuMapper.updateProductSku(new ProductSkuDO().setId(sku.getId()).setCostPrice(25));
+        saved = skuMapper.selectById(sku.getId());
+        assertNull(saved.getMarketPrice());
+        assertEquals(25, saved.getCostPrice());
     }
 
     private void insertMerchant(JdbcTemplate jdbc, Long id, Integer status) {

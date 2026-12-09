@@ -31,6 +31,13 @@ public interface ProductSkuMapper extends BaseMapperX<ProductSkuDO> {
     })
     ProductSkuDO selectByIdIncludeDeleted(@Param("id") Long id);
 
+    default int updateProductSku(ProductSkuDO sku) {
+        return update(sku, new LambdaUpdateWrapper<ProductSkuDO>()
+                .eq(ProductSkuDO::getId, sku.getId())
+                .set(sku.getMarketPrice() == null, ProductSkuDO::getMarketPrice, null)
+                .set(sku.getCostPrice() == null, ProductSkuDO::getCostPrice, null));
+    }
+
     default List<ProductSkuDO> selectListBySpuId(Long spuId) {
         return selectList(ProductSkuDO::getSpuId, spuId);
     }

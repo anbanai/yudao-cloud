@@ -153,8 +153,8 @@ public class ProductSpuServiceImpl implements ProductSpuService {
         if (updateReqVO.getMarketingConfig() == null) updateObj.setMarketingConfig(spu.getMarketingConfig());
         initSpuFromSkus(updateObj, skuSaveReqList);
         if (spu.getMerchantId() != null) {
-            productSpuMapper.updateById(updateObj);
-        } else if (productSpuMapper.updateIfMerchantUnbound(updateObj) == 0) {
+            productSpuMapper.updateProduct(updateObj, false);
+        } else if (productSpuMapper.updateProduct(updateObj, true) == 0) {
             throw exception(SPU_MERCHANT_CHANGE_FORBIDDEN);
         }
         // 批量更新 SKU
@@ -358,9 +358,11 @@ public class ProductSpuServiceImpl implements ProductSpuService {
         // sku 单价最低的商品的价格
         spu.setPrice(getMinValue(skus, ProductSkuSaveReqVO::getPrice));
         // sku 单价最低的商品的市场价格
-        spu.setMarketPrice(getMinValue(skus, ProductSkuSaveReqVO::getMarketPrice));
+        spu.setMarketPrice(skus.stream().map(ProductSkuSaveReqVO::getMarketPrice)
+                .filter(Objects::nonNull).min(Integer::compareTo).orElse(null));
         // sku 单价最低的商品的成本价格
-        spu.setCostPrice(getMinValue(skus, ProductSkuSaveReqVO::getCostPrice));
+        spu.setCostPrice(skus.stream().map(ProductSkuSaveReqVO::getCostPrice)
+                .filter(Objects::nonNull).min(Integer::compareTo).orElse(null));
         // skus 库存总数
         spu.setStock(getSumValue(skus, ProductSkuSaveReqVO::getStock, Math::addExact));
         // 若是 spu 已有状态则不处理

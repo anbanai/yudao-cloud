@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.product.controller.admin.spu.vo;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -25,10 +26,12 @@ public class ProductSkuSaveReqVO {
     @Schema(description = "会员等级 ID 对应的会员价，单位：分")
     private Map<Long, Integer> memberPrices;
 
-    @Schema(description = "市场价", example = "2999")
+    @Schema(description = "市场价，单位：分", example = "2999")
+    @PositiveOrZero(message = "市场价不能为负数")
     private Integer marketPrice;
 
-    @Schema(description = "成本价", example = "19")
+    @Schema(description = "成本价，单位：分", example = "19")
+    @PositiveOrZero(message = "成本价不能为负数")
     private Integer costPrice;
 
     @Schema(description = "条形码", example = "15156165456")

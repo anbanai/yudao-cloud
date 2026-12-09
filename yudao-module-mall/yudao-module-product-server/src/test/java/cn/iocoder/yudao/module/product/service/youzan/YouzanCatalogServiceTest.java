@@ -94,8 +94,8 @@ class YouzanCatalogServiceTest {
         assertTrue(form.getSpecType());
         var sku = form.getSkus().get(0);
         assertEquals(1200, sku.getPrice());
-        assertEquals(0, sku.getMarketPrice());
-        assertEquals(0, sku.getCostPrice());
+        assertNull(sku.getMarketPrice());
+        assertNull(sku.getCostPrice());
         assertEquals(0.0, sku.getWeight());
         assertEquals(0.0, sku.getVolume());
         assertEquals(3, sku.getStock());

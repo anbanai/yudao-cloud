@@ -24,10 +24,13 @@ import java.util.Set;
 @Mapper
 public interface ProductSpuMapper extends BaseMapperX<ProductSpuDO> {
 
-    /** 绑定历史商品的商家时，防止并发编辑覆盖已保存的归属。 */
-    default int updateIfMerchantUnbound(ProductSpuDO spu) {
+    /** 保存商品表单，可清空选填价格。首次绑定商家时校验归属。 */
+    default int updateProduct(ProductSpuDO spu, boolean requireUnboundMerchant) {
         return update(spu, new LambdaUpdateWrapper<ProductSpuDO>()
-                .eq(ProductSpuDO::getId, spu.getId()).isNull(ProductSpuDO::getMerchantId));
+                .eq(ProductSpuDO::getId, spu.getId())
+                .isNull(requireUnboundMerchant, ProductSpuDO::getMerchantId)
+                .set(spu.getMarketPrice() == null, ProductSpuDO::getMarketPrice, null)
+                .set(spu.getCostPrice() == null, ProductSpuDO::getCostPrice, null));
     }
 
     /**

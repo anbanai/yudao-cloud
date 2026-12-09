@@ -264,7 +264,7 @@ public class ProductSkuServiceImpl implements ProductSkuService {
             productSkuMapper.insertBatch(insertSkus);
         }
         if (CollUtil.isNotEmpty(updateSkus)) {
-            updateSkus.forEach(sku -> productSkuMapper.updateById(sku));
+            updateSkus.forEach(productSkuMapper::updateProductSku);
         }
         if (CollUtil.isNotEmpty(existsSkuMap)) {
             productSkuMapper.deleteByIds(existsSkuMap.values());

@@ -39,6 +39,7 @@ import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.SPU_MERCH
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -122,7 +123,7 @@ class ProductSpuServiceImplTest {
         productSpuService.updateSpu(reqVO);
 
         ArgumentCaptor<ProductSpuDO> spuCaptor = ArgumentCaptor.forClass(ProductSpuDO.class);
-        verify(productSpuMapper).updateById(spuCaptor.capture());
+        verify(productSpuMapper).updateProduct(spuCaptor.capture(), eq(false));
         assertNull(spuCaptor.getValue().getCategoryId());
         verify(categoryService).validateCategory(9L);
         verify(productGroupService).syncSpuGroups(100L, null);
@@ -138,11 +139,11 @@ class ProductSpuServiceImplTest {
         when(productSpuMapper.selectById(100L)).thenReturn(new ProductSpuDO().setId(100L).setCategoryId(10L).setStatus(1));
         when(brandService.getBrand(8L)).thenReturn(new ProductBrandDO().setId(8L).setMerchantId(1L));
 
-        when(productSpuMapper.updateIfMerchantUnbound(any())).thenReturn(1);
+        when(productSpuMapper.updateProduct(any(), eq(true))).thenReturn(1);
         productSpuService.updateSpu(reqVO);
 
         ArgumentCaptor<ProductSpuDO> spuCaptor = ArgumentCaptor.forClass(ProductSpuDO.class);
-        verify(productSpuMapper).updateIfMerchantUnbound(spuCaptor.capture());
+        verify(productSpuMapper).updateProduct(spuCaptor.capture(), eq(true));
         assertEquals(1L, spuCaptor.getValue().getMerchantId());
         assertEquals(9L, spuCaptor.getValue().getCategoryId());
         verify(categoryService).validateCategory(9L);
@@ -157,7 +158,7 @@ class ProductSpuServiceImplTest {
                 .thenReturn(new ProductSpuDO().setId(100L).setMerchantId(1L));
 
         assertServiceException(() -> productSpuService.updateSpu(reqVO), SPU_MERCHANT_CHANGE_FORBIDDEN);
-        verify(productSpuMapper, never()).updateById(any(ProductSpuDO.class));
+        verify(productSpuMapper, never()).updateProduct(any(ProductSpuDO.class), anyBoolean());
     }
 
     @Test
@@ -168,7 +169,23 @@ class ProductSpuServiceImplTest {
                 .when(categoryService).validateCategory(9L);
 
         assertServiceException(() -> productSpuService.updateSpu(reqVO), CATEGORY_DISABLED, "茶器");
-        verify(productSpuMapper, never()).updateById(any(ProductSpuDO.class));
+        verify(productSpuMapper, never()).updateProduct(any(ProductSpuDO.class), anyBoolean());
+    }
+
+    @Test
+    void testCreateSpuIgnoresUnsetPricesWhenAggregatingSkus() {
+        ProductSkuSaveReqVO first = new ProductSkuSaveReqVO().setPrice(100).setMarketPrice(150).setStock(1);
+        ProductSkuSaveReqVO second = new ProductSkuSaveReqVO().setPrice(200).setStock(2);
+        ProductSpuSaveReqVO request = new ProductSpuSaveReqVO().setCategoryId(9L).setBrandId(8L)
+                .setMerchantId(1L).setSpecType(true).setSkus(List.of(first, second));
+        when(brandService.getBrand(8L)).thenReturn(new ProductBrandDO().setId(8L).setMerchantId(1L));
+
+        productSpuService.createSpu(request);
+
+        ArgumentCaptor<ProductSpuDO> saved = ArgumentCaptor.forClass(ProductSpuDO.class);
+        verify(productSpuMapper).insert(saved.capture());
+        assertEquals(150, saved.getValue().getMarketPrice());
+        assertNull(saved.getValue().getCostPrice());
     }
 
     @Test

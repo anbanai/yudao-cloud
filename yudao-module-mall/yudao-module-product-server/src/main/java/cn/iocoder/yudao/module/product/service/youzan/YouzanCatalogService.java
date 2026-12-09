@@ -199,7 +199,7 @@ public class YouzanCatalogService {
         String sourceId = item.key().sku();
         ProductSkuSaveReqVO sku = new ProductSkuSaveReqVO()
                 .setName(item.specification().isBlank() ? name : item.specification())
-                .setPrice(item.cents()).setStock(item.stock()).setMarketPrice(0).setCostPrice(0)
+                .setPrice(item.cents()).setStock(item.stock())
                 .setWeight(0.0).setVolume(0.0)
                 .setFirstBrokeragePrice(0).setSecondBrokeragePrice(0)
                 .setPicUrl(picture);
