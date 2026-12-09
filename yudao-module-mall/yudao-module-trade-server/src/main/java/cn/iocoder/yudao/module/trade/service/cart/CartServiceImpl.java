@@ -145,9 +145,6 @@ public class CartServiceImpl implements CartService {
         List<ProductSpuRespDTO> spus = productSpuApi.getAvailableSpuList(convertSet(carts, CartDO::getSpuId)).getCheckedData();
         List<ProductSkuRespDTO> skus = productSkuApi.getAvailableSkuList(convertSet(carts, CartDO::getSkuId)).getCheckedData();
 
-        // 商品下架、商家冻结、租户不可见或 SKU 删除时，延迟删除购物车项。
-        deleteCartIfUnavailable(carts, spus, skus);
-
         // 拼接数据
         return TradeCartConvert.INSTANCE.convertList(carts, spus, skus);
     }
@@ -158,19 +155,6 @@ public class CartServiceImpl implements CartService {
             return Collections.emptyList();
         }
         return cartMapper.selectListByUserId(userId, ids);
-    }
-
-    private void deleteCartIfUnavailable(List<CartDO> carts, List<ProductSpuRespDTO> spus,
-                                        List<ProductSkuRespDTO> skus) {
-        carts.removeIf(cart -> {
-            boolean spuMissing = spus.stream().noneMatch(spu -> spu.getId().equals(cart.getSpuId()));
-            boolean skuMissing = skus.stream().noneMatch(sku -> sku.getId().equals(cart.getSkuId()));
-            if (spuMissing || skuMissing) {
-                cartMapper.deleteById(cart.getId());
-                return true;
-            }
-            return false;
-        });
     }
 
     /**

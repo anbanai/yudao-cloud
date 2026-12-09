@@ -14,6 +14,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -21,7 +22,7 @@ import static org.mockito.Mockito.when;
 class CartServiceMerchantVisibilityTest {
 
     @Test
-    void getCartList_usesAvailableSpuLookup() {
+    void getCartList_keepsUnavailableEntriesForUserRemoval() {
         CartMapper cartMapper = Mockito.mock(CartMapper.class);
         ProductSpuApi spuApi = Mockito.mock(ProductSpuApi.class);
         ProductSkuApi skuApi = Mockito.mock(ProductSkuApi.class);
@@ -31,14 +32,20 @@ class CartServiceMerchantVisibilityTest {
         ReflectionTestUtils.setField(service, "productSkuApi", skuApi);
 
         CartDO cart = new CartDO().setId(1L).setSpuId(10L).setSkuId(20L).setCount(1);
-        when(cartMapper.selectListByUserId(1L)).thenReturn(new ArrayList<>(List.of(cart)));
-        when(spuApi.getAvailableSpuList(anyCollection()))
-                .thenReturn(CommonResult.success(List.of(new ProductSpuRespDTO().setId(10L))));
-        when(skuApi.getAvailableSkuList(anyCollection()))
-                .thenReturn(CommonResult.success(List.of(new ProductSkuRespDTO().setId(20L).setSpuId(10L))));
+        CartDO missingSku = new CartDO().setId(2L).setSpuId(11L).setSkuId(21L).setCount(1);
+        CartDO available = new CartDO().setId(3L).setSpuId(11L).setSkuId(22L).setCount(1);
+        when(cartMapper.selectListByUserId(1L)).thenReturn(new ArrayList<>(List.of(cart, missingSku, available)));
+        when(spuApi.getAvailableSpuList(anyCollection())).thenReturn(CommonResult.success(List.of(
+                new ProductSpuRespDTO().setId(11L).setStatus(1).setStock(2))));
+        when(skuApi.getAvailableSkuList(anyCollection())).thenReturn(CommonResult.success(List.of(
+                new ProductSkuRespDTO().setId(22L).setSpuId(11L).setStock(2))));
 
-        service.getCartList(1L);
-
+        var result = service.getCartList(1L);
+        assertThat(result.getValidList()).extracting("id").containsExactly(3L);
+        assertThat(result.getInvalidList()).extracting("id").containsExactly(2L, 1L);
+        assertThat(result.getInvalidList().get(1).getSpu()).isNull();
+        verify(cartMapper).selectListByUserId(1L);
+        Mockito.verifyNoMoreInteractions(cartMapper);
         verify(spuApi).getAvailableSpuList(anyCollection());
         Mockito.verify(spuApi, Mockito.never()).getSpuList(anyCollection());
     }
