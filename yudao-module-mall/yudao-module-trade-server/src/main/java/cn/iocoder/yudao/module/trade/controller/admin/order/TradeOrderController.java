@@ -132,13 +132,14 @@ public class TradeOrderController {
     @PreAuthorize("@ss.hasPermission('trade:order:query')")
     public CommonResult<TradeOrderDetailRespVO> getOrderDetail(@RequestParam("id") Long id) {
         // 查询订单
-        TradeOrderDO order = tradeOrderQueryService.getOrder(id);
+        TradeOrderDO order = tradeOrderQueryService.getAdminOrderIncludingDeleted(id);
         if (order == null) {
             return success(null);
         }
         // 查询订单项
         List<TradeOrderItemDO> orderItems = tradeOrderQueryService.getOrderItemListByOrderId(id);
-        List<cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO> subOrders = tradeOrderQueryService.getOrderSubListByOrderId(id);
+        List<cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO> subOrders =
+                tradeOrderQueryService.getOrderSubListByOrderIdIncludingDeleted(id);
 
         // 拼接数据
         MemberUserRespDTO user = memberUserApi.getUser(order.getUserId()).getCheckedData();
@@ -166,7 +167,7 @@ public class TradeOrderController {
     @PutMapping("/delivery")
     @Operation(summary = "订单发货")
     @PreAuthorize("@ss.hasPermission('trade:order:update')")
-    public CommonResult<Boolean> deliveryOrder(@RequestBody TradeOrderDeliveryReqVO deliveryReqVO) {
+    public CommonResult<Boolean> deliveryOrder(@Valid @RequestBody TradeOrderDeliveryReqVO deliveryReqVO) {
         logisticsWaybillService.deliverManually(deliveryReqVO);
         return success(true);
     }

@@ -24,7 +24,7 @@ public class AppAfterSaleCreateReqVO {
 
     @Schema(description = "退款金额", requiredMode = Schema.RequiredMode.REQUIRED, example = "100")
     @NotNull(message = "退款金额不能为空")
-    @Min(value = 1, message = "退款金额必须大于 0")
+    @Min(value = 0, message = "退款金额不能小于 0")
     private Integer refundPrice;
 
     @Schema(description = "申请原因", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")

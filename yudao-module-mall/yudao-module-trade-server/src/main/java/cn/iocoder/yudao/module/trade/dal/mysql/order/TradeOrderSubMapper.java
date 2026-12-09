@@ -33,6 +33,10 @@ public interface TradeOrderSubMapper extends BaseMapperX<TradeOrderSubDO> {
         return selectList(TradeOrderSubDO::getOrderId, orderId);
     }
 
+    @org.apache.ibatis.annotations.Select("SELECT * FROM trade_order_sub WHERE order_id = #{orderId} ORDER BY id")
+    List<TradeOrderSubDO> selectListByOrderIdIncludingDeleted(
+            @org.apache.ibatis.annotations.Param("orderId") Long orderId);
+
     default List<TradeOrderSubDO> selectListByOrderIdForUpdate(Long orderId) {
         return selectList(new LambdaQueryWrapperX<TradeOrderSubDO>().eq(TradeOrderSubDO::getOrderId, orderId)
                 .orderByAsc(TradeOrderSubDO::getId).last("FOR UPDATE"));

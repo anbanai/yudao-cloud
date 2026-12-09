@@ -37,6 +37,11 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
         return selectOne(TradeOrderDO::getId, id, TradeOrderDO::getUserId, userId);
     }
 
+    // The member-facing logical delete only hides the order from the buyer. Admins still need
+    // the original order as a transaction record, for example when opening its after-sale.
+    @org.apache.ibatis.annotations.Select("SELECT * FROM trade_order WHERE id = #{id}")
+    TradeOrderDO selectByIdIncludingDeleted(@org.apache.ibatis.annotations.Param("id") Long id);
+
     default TradeOrderDO selectByIdForUpdate(Long id) {
         return selectOne(new LambdaQueryWrapperX<TradeOrderDO>()
                 .eq(TradeOrderDO::getId, id).last("FOR UPDATE"));
@@ -60,7 +65,10 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
                         "EXISTS (SELECT 1 FROM trade_order_item toi WHERE toi.order_id = trade_order.id " +
                                 "AND toi.spu_name LIKE {0})", "%" + reqVO.getProductName() + "%")
                 .inSql(TradeOrderStatusEnum.isUndelivered(reqVO.getStatus()), TradeOrderDO::getId, PENDING_SHIPMENT_ORDER_IDS)
-                .orderByDesc(TradeOrderDO::getId));
+                .orderByDesc(TradeOrderDO::getId)
+                .apply(cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getSubNo()),
+                        "EXISTS (SELECT 1 FROM trade_order_sub tos WHERE tos.order_id = trade_order.id " +
+                                "AND tos.no LIKE {0})", "%" + reqVO.getSubNo() + "%"));
     }
 
     // TODO @疯狂：如果用 map 返回，要不这里直接用 TradeOrderSummaryRespVO 返回？也算合理，就当  sql 查询出这么个玩意~~
@@ -86,7 +94,10 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
                         "EXISTS (SELECT 1 FROM trade_order_item toi WHERE toi.order_id = trade_order.id " +
                                 "AND toi.spu_name LIKE {0})", "%" + reqVO.getProductName() + "%")
                 .inSql(TradeOrderStatusEnum.isUndelivered(reqVO.getStatus()), TradeOrderDO::getId, PENDING_SHIPMENT_ORDER_IDS)
-                .groupBy(TradeOrderDO::getRefundStatus)); // 按售后状态分组
+                .groupBy(TradeOrderDO::getRefundStatus) // 按售后状态分组
+                .apply(cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getSubNo()),
+                        "EXISTS (SELECT 1 FROM trade_order_sub tos WHERE tos.order_id = trade_order.id " +
+                                "AND tos.no LIKE {0})", "%" + reqVO.getSubNo() + "%"));
     }
 
     default PageResult<TradeOrderDO> selectPage(AppTradeOrderPageReqVO reqVO, Long userId) {

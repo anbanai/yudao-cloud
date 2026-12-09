@@ -79,6 +79,11 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
     }
 
     @Override
+    public TradeOrderDO getAdminOrderIncludingDeleted(Long id) {
+        return tradeOrderMapper.selectByIdIncludingDeleted(id);
+    }
+
+    @Override
     public TradeOrderDO getOrder(Long userId, Long id) {
         TradeOrderDO order = tradeOrderMapper.selectById(id);
         if (order != null
@@ -303,6 +308,11 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
     @Override
     public List<TradeOrderSubDO> getOrderSubListByOrderId(Long orderId) {
         return tradeOrderSubMapper.selectListByOrderId(orderId);
+    }
+
+    @Override
+    public List<TradeOrderSubDO> getOrderSubListByOrderIdIncludingDeleted(Long orderId) {
+        return tradeOrderSubMapper.selectListByOrderIdIncludingDeleted(orderId);
     }
 
     /**
