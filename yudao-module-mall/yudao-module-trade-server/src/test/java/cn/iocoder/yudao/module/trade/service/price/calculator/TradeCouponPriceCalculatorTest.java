@@ -28,6 +28,38 @@ class TradeCouponPriceCalculatorTest {
  @Test void exchangeRequiresOneBoundSkuAndFullyDiscountsIt(){CouponRespDTO c=coupon(1).setCouponType(2).setExchangeSpuId(10L).setExchangeSkuId(20L);when(api.getCouponListByUserId(anyLong(),anyInt())).thenReturn(CommonResult.success(Collections.singletonList(c)));TradePriceCalculateRespBO r=result();calculator.calculate(new TradePriceCalculateReqBO().setUserId(1L).setCouponId(1L),r);assertEquals(0,r.getPrice().getPayPrice());TradePriceCalculateRespBO wrong=result();wrong.getItems().get(0).setSkuId(21L);assertThrows(RuntimeException.class,()->calculator.calculate(new TradePriceCalculateReqBO().setUserId(1L).setCouponId(1L),wrong));}
 
     @Test
+    void testCalculate_couponAvailabilityWithMemberDiscount() {
+        CouponRespDTO exclusive = coupon(1).setDiscountPrice(1000).setStackWithPromotion(false);
+        CouponRespDTO compatible = coupon(2).setDiscountPrice(1000);
+        when(api.getCouponListByUserId(anyLong(), anyInt()))
+                .thenReturn(CommonResult.success(List.of(exclusive, compatible)));
+        TradePriceCalculateReqBO request = new TradePriceCalculateReqBO().setUserId(1L);
+        TradePriceCalculateRespBO preview = memberDiscountOrder();
+        calculator.calculate(request, preview);
+
+        var coupons = preview.getCoupons();
+        assertFalse(coupons.get(0).getMatch());
+        assertTrue(coupons.get(1).getMatch());
+        assertEquals(17424, preview.getPrice().getPayPrice());
+
+        TradePriceCalculateRespBO selected = memberDiscountOrder();
+        calculator.calculate(request.setCouponIds(List.of(1L, 2L)).setStrictCouponSelection(false), selected);
+        assertNotNull(coupons.get(0).getMismatchReason());
+        assertEquals(coupons.get(0).getMismatchReason(), selected.getCouponExclusionReasons().get(1L));
+        assertEquals(List.of(2L), selected.getEffectiveCouponIds());
+        assertEquals(1000, selected.getPrice().getCouponPrice());
+        assertEquals(16424, selected.getPrice().getPayPrice());
+    }
+
+    private TradePriceCalculateRespBO memberDiscountOrder() {
+        TradePriceCalculateRespBO order = result();
+        var item = order.getItems().get(0).setPrice(19800).setVipPrice(2376);
+        TradePriceCalculatorHelper.recountPayPrice(item);
+        TradePriceCalculatorHelper.recountAllPrice(order);
+        return order;
+    }
+
+    @Test
     void testSettlementAndCreate_useOnlyEffectiveScopedCoupon() {
         CouponRespDTO scoped = coupon(1).setProductScope(2).setProductScopeValues(List.of(10L));
         CouponRespDTO belowThreshold = coupon(2).setUsePrice(1500);
