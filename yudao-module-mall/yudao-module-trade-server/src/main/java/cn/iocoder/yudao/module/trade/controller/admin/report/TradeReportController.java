@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.trade.controller.admin.report;
 
 import cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.trade.controller.admin.report.vo.*;
@@ -46,6 +47,15 @@ public class TradeReportController {
     @PreAuthorize("@ss.hasPermission('trade:report:reconciliation:query')")
     public CommonResult<TradeReportPageRespVO> getReconciliationPage(@Valid TradeReportPageReqVO reqVO) {
         return success(tradeReportService.getReportPage("reconciliation", reqVO));
+    }
+
+    @GetMapping("/{reportType}/print")
+    @Operation(summary = "获得交易报表打印数据")
+    @PreAuthorize("@ss.hasPermission('trade:report:' + #reportType + ':query')")
+    public CommonResult<TradeReportPageRespVO> getPrintReport(@PathVariable String reportType,
+                                                              @Valid TradeReportPageReqVO reqVO) {
+        validateReportType(reportType);
+        return success(tradeReportService.getReportPage(reportType, all(reqVO)));
     }
 
     @PostMapping("/{reportType}/history/save")
@@ -130,7 +140,7 @@ public class TradeReportController {
 
     private static TradeReportPageReqVO all(TradeReportPageReqVO source) {
         source.setPageNo(1);
-        source.setPageSize(-1);
+        source.setPageSize(PageParam.PAGE_SIZE_NONE);
         return source;
     }
 
