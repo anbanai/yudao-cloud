@@ -12,6 +12,10 @@ import java.math.BigDecimal;
 public class AppProductSpuDetailRespVO {
 
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    @Schema(description = "供应商展示名称")
+    private String merchantName;
+
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     @Schema(description = "仅在所属品牌启用详情展示时返回品牌名称")
     private String brandName;
 

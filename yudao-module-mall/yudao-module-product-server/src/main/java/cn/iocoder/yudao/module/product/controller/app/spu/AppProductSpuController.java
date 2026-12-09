@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.product.controller.app.spu.vo.AppProductSpuPageRe
 import cn.iocoder.yudao.module.product.controller.app.spu.vo.AppProductSpuRespVO;
 import cn.iocoder.yudao.module.product.dal.dataobject.sku.ProductSkuDO;
 import cn.iocoder.yudao.module.product.dal.dataobject.spu.ProductSpuDO;
+import cn.iocoder.yudao.module.product.dal.mysql.merchant.ProductMerchantMapper;
 import cn.iocoder.yudao.module.product.enums.spu.ProductSpuStatusEnum;
 import cn.iocoder.yudao.module.product.service.history.ProductBrowseHistoryService;
 import cn.iocoder.yudao.module.product.service.brand.ProductBrandService;
@@ -66,6 +67,8 @@ public class AppProductSpuController {
     private MemberUserApi memberUserApi;
     @Resource
     private MemberLevelApi memberLevelApi;
+    @Resource
+    private ProductMerchantMapper productMerchantMapper;
 
     @GetMapping("/list-by-ids")
     @Operation(summary = "获得商品 SPU 列表")
@@ -136,6 +139,14 @@ public class AppProductSpuController {
         spu.setSalesCount(spu.getSalesCount() + spu.getVirtualSalesCount());
         AppProductSpuDetailRespVO spuVO = BeanUtils.toBean(spu, AppProductSpuDetailRespVO.class)
                 .setSkus(BeanUtils.toBean(skus, AppProductSpuDetailRespVO.Sku.class));
+        if (spu.getMerchantId() != null) {
+            Map<Long, String> merchantNames = productMerchantMapper.selectAvailableNames(List.of(spu.getMerchantId()))
+                    .stream().collect(Collectors.toMap(
+                            cn.iocoder.yudao.module.product.dal.dataobject.merchant.ProductMerchantDO::getId,
+                            merchant -> cn.hutool.core.util.StrUtil.blankToDefault(
+                                    merchant.getStoreName(), merchant.getName())));
+            spuVO.setMerchantName(merchantNames.get(spu.getMerchantId()));
+        }
         MemberLevelRespDTO level = getCurrentMemberLevel();
         if (level != null) {
             Map<Long, ProductSkuDO> skuMap = skus.stream().collect(Collectors.toMap(ProductSkuDO::getId, sku -> sku));
