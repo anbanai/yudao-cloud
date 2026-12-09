@@ -60,6 +60,16 @@ class CouponNewcomerServiceTest {
  @Test void ordinaryTemplatesCannotBeClaimedAsNewcomer(){template.setNewcomerOnly(false);assertNull(service.qualification(1L,9L));}
 
     @Test
+    void claimedCouponRemainsVisibleAfterLevelUpgrade() {
+        when(coupons.getTakeCount(1L, 9L)).thenReturn(1);
+        when(levels.getMemberLevel(10L)).thenReturn(CommonResult.success(new MemberLevelRespDTO().setLevel(1)));
+        var qualification = service.qualification(1L, 9L);
+        assertTrue(qualification.getShowEntry());
+        assertFalse(qualification.getCanTake());
+        assertEquals("ALREADY_TAKEN", qualification.getReasonCode());
+    }
+
+    @Test
     void guestPreviewRequiresAnExistingMemberWithoutOrders() {
         assertTrue(service.canShowVisitorEntry(9L));
         when(orders.hasOrderHistory(9L)).thenReturn(CommonResult.success(true));

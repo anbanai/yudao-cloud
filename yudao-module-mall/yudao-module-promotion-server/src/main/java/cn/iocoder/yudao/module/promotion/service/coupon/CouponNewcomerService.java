@@ -45,15 +45,15 @@ public class CouponNewcomerService {
             return result.setCanTake(false).setReasonCode("REGISTER_AUTO_ISSUE")
                     .setReason("该模板用于注册自动发放，请使用已发放的优惠券");
         }
+        Integer takeCount = couponService.getTakeCount(id, userId);
+        if (takeCount > 0) {
+            return result.setCanTake(false).setReasonCode("ALREADY_TAKEN").setReason("已领取过新人券");
+        }
         MemberLevelRespDTO level = user.getLevelId() == null || user.getLevelId() == 0
                 ? null : memberLevelApi.getMemberLevel(user.getLevelId()).getCheckedData();
         if (user.getLevelId() != null && user.getLevelId() != 0 && (level == null || !Integer.valueOf(0).equals(level.getLevel()))) {
             return result.setCanTake(false).setReasonCode("LEVEL_UPGRADED")
                     .setReason("会员等级已升级");
-        }
-        Integer takeCount = couponService.getTakeCount(id, userId);
-        if (takeCount > 0) {
-            return result.setCanTake(false).setReasonCode("ALREADY_TAKEN").setReason("已领取过新人券");
         }
         Map<Long, Boolean> canTakeMap = couponService.getUserCanCanTakeMap(userId, singletonList(template));
         if (!Boolean.TRUE.equals(canTakeMap.get(id))) {
