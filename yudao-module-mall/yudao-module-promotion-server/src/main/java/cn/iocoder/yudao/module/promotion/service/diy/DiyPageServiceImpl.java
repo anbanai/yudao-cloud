@@ -40,7 +40,7 @@ public class DiyPageServiceImpl implements DiyPageService {
         validateNameUnique(null, createReqVO.getTemplateId(), createReqVO.getName());
         // 插入
         DiyPageDO diyPage = DiyPageConvert.INSTANCE.convert(createReqVO);
-        diyPage.setProperty("{}");
+        diyPage.setProperty(StrUtil.blankToDefault(createReqVO.getProperty(), "{}"));
         diyPageMapper.insert(diyPage);
         return diyPage.getId();
     }

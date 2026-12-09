@@ -54,6 +54,7 @@ public interface ProductSpuMapper extends BaseMapperX<ProductSpuDO> {
         LambdaQueryWrapperX<ProductSpuDO> queryWrapper = new LambdaQueryWrapperX<ProductSpuDO>()
                 .likeIfPresent(ProductSpuDO::getName, reqVO.getName())
                 .eqIfPresent(ProductSpuDO::getMerchantId, reqVO.getMerchantId())
+                .eqIfPresent(ProductSpuDO::getMemberShopEnabled, reqVO.getMemberShopEnabled())
                 .inIfPresent(ProductSpuDO::getCategoryId, categoryIds)
                 .betweenIfPresent(ProductSpuDO::getCreateTime, reqVO.getCreateTime());
         appendGroupQuery(queryWrapper, reqVO.getGroupIds(), reqVO.getUngrouped());

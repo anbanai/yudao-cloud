@@ -59,6 +59,9 @@ public class ProductSpuPageReqVO extends PageParam {
     @Schema(description = "商品分类编号", example = "1")
     private Long categoryId;
 
+    @Schema(description = "是否已加入会员商城")
+    private Boolean memberShopEnabled;
+
     @Schema(description = "商品分类编号数组", example = "[1, 2]")
     private List<Long> categoryIds;
 

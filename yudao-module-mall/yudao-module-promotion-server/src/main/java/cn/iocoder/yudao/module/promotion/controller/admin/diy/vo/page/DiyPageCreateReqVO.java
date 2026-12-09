@@ -11,4 +11,7 @@ import lombok.ToString;
 @ToString(callSuper = true)
 public class DiyPageCreateReqVO extends DiyPageBaseVO {
 
+    @Schema(description = "页面属性，JSON 格式", example = "{}")
+    private String property;
+
 }
