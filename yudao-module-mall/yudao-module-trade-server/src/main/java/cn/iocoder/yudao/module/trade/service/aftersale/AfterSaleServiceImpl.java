@@ -146,8 +146,10 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         if (!TradeOrderItemAfterSaleStatusEnum.isNone(orderItem.getAfterSaleStatus())) {
             throw exception(AFTER_SALE_CREATE_FAIL_ORDER_ITEM_APPLIED);
         }
-        // 申请的退款金额，不能超过商品的价格
-        if (createReqVO.getRefundPrice() > orderItem.getPayPrice()) {
+        // 只有零实付订单项可以申请零元退款（例如纯积分兑换）。
+        int payPrice = orderItem.getPayPrice();
+        int refundPrice = createReqVO.getRefundPrice();
+        if (refundPrice < 0 || refundPrice > payPrice || (refundPrice == 0 && payPrice > 0)) {
             throw exception(AFTER_SALE_CREATE_FAIL_REFUND_PRICE_ERROR);
         }
 

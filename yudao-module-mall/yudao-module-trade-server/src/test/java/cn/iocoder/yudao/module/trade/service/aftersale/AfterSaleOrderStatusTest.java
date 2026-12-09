@@ -3,6 +3,10 @@ package cn.iocoder.yudao.module.trade.service.aftersale;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.member.api.level.MemberLevelApi;
+import cn.iocoder.yudao.module.member.api.point.MemberPointApi;
+import cn.iocoder.yudao.module.member.enums.MemberExperienceBizTypeEnum;
+import cn.iocoder.yudao.module.member.enums.point.MemberPointBizTypeEnum;
 import cn.iocoder.yudao.module.pay.api.refund.PayRefundApi;
 import cn.iocoder.yudao.module.pay.api.refund.dto.PayRefundRespDTO;
 import cn.iocoder.yudao.module.pay.enums.refund.PayRefundStatusEnum;
@@ -26,7 +30,9 @@ import cn.iocoder.yudao.module.trade.framework.order.config.TradeOrderProperties
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderQueryServiceImpl;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderUpdateServiceImpl;
 import cn.iocoder.yudao.module.trade.service.order.TradeWechatShippingService;
+import cn.iocoder.yudao.module.trade.service.order.handler.TradeMemberPointOrderHandler;
 import jakarta.annotation.Resource;
+import jakarta.validation.Validation;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -173,6 +179,54 @@ class AfterSaleOrderStatusTest extends BaseDbUnitTest {
         assertThat(orders.selectById(1L).getRefundStatus()).isEqualTo(10);
         assertThat(orders.selectById(1L).getRefundPrice()).isZero();
         assertPending(1, 12L);
+    }
+
+    @Test
+    void paidItemRejectsZeroRefundBeforeCreatingClaim() {
+        AppAfterSaleCreateReqVO request = new AppAfterSaleCreateReqVO()
+                .setOrderItemId(11L).setWay(10).setRefundPrice(0).setApplyReason("退款");
+        assertThatThrownBy(() -> afterSale.createAfterSale(1L, request))
+                .isInstanceOf(ServiceException.class).hasMessage("申请退款金额错误");
+        assertThat(items.selectById(11L).getAfterSaleId()).isNull();
+    }
+
+    @Test
+    void pointsOnlyItemAcceptsZeroCashAndReturnsPointsOnce() {
+        jdbc.update("UPDATE trade_order SET type = 4, pay_price = 0, use_point = 100 WHERE id = 1");
+        jdbc.update("UPDATE trade_order_item SET pay_price = 0, use_point = 100 WHERE id = 11");
+        AppAfterSaleCreateReqVO request = new AppAfterSaleCreateReqVO()
+                .setOrderItemId(11L).setWay(10).setRefundPrice(0).setApplyReason("积分兑换退回");
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            assertThat(factory.getValidator().validate(request)).isEmpty();
+        }
+
+        MemberPointApi points = mock(MemberPointApi.class);
+        int returnPoints = MemberPointBizTypeEnum.ORDER_USE_CANCEL_ITEM.getType();
+        when(points.addPoint(1L, 100, returnPoints, "11")).thenReturn(CommonResult.success(true));
+        MemberLevelApi levels = mock(MemberLevelApi.class);
+        when(levels.reduceExperience(1L, 0, MemberExperienceBizTypeEnum.ORDER_GIVE_CANCEL_ITEM.getType(), "11"))
+                .thenReturn(CommonResult.success(true));
+        TradeMemberPointOrderHandler handler = new TradeMemberPointOrderHandler();
+        setField(handler, "memberPointApi", points);
+        setField(handler, "memberLevelApi", levels);
+        setField(handler, "afterSaleService", afterSale);
+        setField(update, "tradeOrderHandlers", List.of(handler));
+        doAnswer(invocation -> {
+            update.cancelOrderByAfterSale(invocation.getArgument(0), invocation.getArgument(1));
+            return null;
+        }).when(updateProxy).cancelOrderByAfterSale(any(), any());
+
+        Long id = afterSale.createAfterSale(1L, request);
+        afterSale.agreeAfterSale(2L, id);
+        afterSale.refundAfterSale(2L, "127.0.0.1", id);
+        assertThatThrownBy(() -> afterSale.refundAfterSale(2L, "127.0.0.1", id))
+                .isInstanceOf(ServiceException.class);
+        assertThat(claims.selectById(id).getStatus()).isEqualTo(50);
+        assertThat(orders.selectById(1L).getRefundPoint()).isEqualTo(100);
+        assertThat(orders.selectById(1L).getStatus()).isEqualTo(40);
+        verify(points).addPoint(1L, 100, returnPoints, "11");
+        verifyNoMoreInteractions(points);
+        verifyNoInteractions(pay);
     }
 
     private Long apply(long itemId) {
