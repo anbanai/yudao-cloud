@@ -42,17 +42,10 @@ public class YouzanCatalogService {
     }
 
     public record Options(@JsonFormat(shape = JsonFormat.Shape.STRING) long merchantId, long brandId, List<Integer> deliveryTypes, Long deliveryTemplateId,
-                          Map<String, Long> categoryOverrides, Map<String, String> categoryPictures,
-                          Map<String, Long> groupOverrides) {
+                          Map<String, Long> categoryOverrides, Map<String, String> categoryPictures) {
         public Options {
             categoryOverrides = categoryOverrides == null ? Map.of() : Map.copyOf(categoryOverrides);
             categoryPictures = categoryPictures == null ? Map.of() : Map.copyOf(categoryPictures);
-            groupOverrides = groupOverrides == null ? Map.of() : Map.copyOf(groupOverrides);
-        }
-
-        public Options(long merchantId, long brandId, List<Integer> deliveryTypes, Long deliveryTemplateId,
-                       Map<String, Long> categoryOverrides, Map<String, String> categoryPictures) {
-            this(merchantId, brandId, deliveryTypes, deliveryTemplateId, categoryOverrides, categoryPictures, Map.of());
         }
     }
 
@@ -128,21 +121,6 @@ public class YouzanCatalogService {
         return null;
     }
 
-    List<Long> resolveGroups(List<ImportPlan.Item> items, Options options, Set<String> issues) {
-        Set<String> names = new LinkedHashSet<>();
-        items.forEach(item -> names.addAll(item.groupNames()));
-        List<Long> groupIds = new ArrayList<>();
-        for (String name : names) {
-            Long groupId = options.groupOverrides().get(name);
-            if (groupId == null) {
-                issues.add("请为来源分组选择商城分组：" + name);
-            } else if (!groupIds.contains(groupId)) {
-                groupIds.add(groupId);
-            }
-        }
-        return List.copyOf(groupIds);
-    }
-
     public Prepared prepare(List<ImportPlan.Item> items, Options options, YouzanMediaService.Assets assets) {
         Set<String> issues = new LinkedHashSet<>(assets.issues());
         String name = items.stream().map(ImportPlan.Item::name).filter(s -> s != null && !s.isBlank()).findFirst().orElse("");
@@ -171,8 +149,6 @@ public class YouzanCatalogService {
         } else {
             form.setCategoryId(resolveCategory(items, options, cover, issues));
         }
-        List<Long> groupIds = resolveGroups(items, options, issues);
-        if (!groupIds.isEmpty()) form.setGroupIds(groupIds);
         Map<String, String> sourceByProperties = prepareSkus(items, form, assets.skuImages(), issues);
         return new Prepared(form, sourceByProperties, List.copyOf(issues));
     }

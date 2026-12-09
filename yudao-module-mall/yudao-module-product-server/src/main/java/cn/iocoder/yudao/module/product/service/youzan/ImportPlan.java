@@ -9,28 +9,19 @@ public final class ImportPlan {
 
     public record Key(String product, String sku) {}
     public record Item(Key key, String name, String specification, Integer cents, Integer stock, Map<String,String> hints) {
-        public List<String> groupNames() {
-            String source = hints == null ? "" : hints.getOrDefault("商品分组", "");
-            return Arrays.stream(source.split(";", -1)).map(String::strip)
-                    .filter(name -> !name.isEmpty()).distinct().toList();
+        public Item {
+            // 旧批次和绑定记录仍可能携带来源分组，重导时也按相同字段比较。
+            if (hints == null) {
+                hints = Map.of();
+            } else if (hints.containsKey("商品分组")) {
+                hints = new LinkedHashMap<>(hints);
+                hints.remove("商品分组");
+            }
         }
     }
     public record Row(int number, Item item, String error) {}
     public record Existing(Item source, Long mallSku, Integer price, Integer stock) {}
     public record Line(Row row, String action, Existing before) {}
-
-    private static boolean sameSource(Item first, Item second) {
-        if (!Objects.equals(first.key(), second.key()) || !Objects.equals(first.name(), second.name())
-                || !Objects.equals(first.specification(), second.specification())
-                || !Objects.equals(first.cents(), second.cents()) || !Objects.equals(first.stock(), second.stock())) {
-            return false;
-        }
-        Map<String, String> firstHints = new HashMap<>(first.hints() == null ? Map.of() : first.hints());
-        Map<String, String> secondHints = new HashMap<>(second.hints() == null ? Map.of() : second.hints());
-        firstHints.remove("商品分组");
-        secondHints.remove("商品分组");
-        return firstHints.equals(secondHints);
-    }
 
     public static int cents(String yuan) {
         if (!yuan.matches("[0-9]{1,10}(\\.[0-9]{1,2})?")) throw new IllegalArgumentException();
@@ -48,7 +39,7 @@ public final class ImportPlan {
         for (Row row : rows) {
             if (row.item == null) continue;
             Item prev = first.putIfAbsent(row.item.key, row.item);
-            if (prev != null && !sameSource(prev, row.item)) conflicts.add(row.item.key);
+            if (prev != null && !prev.equals(row.item)) conflicts.add(row.item.key);
         }
         Set<Key> seen = new HashSet<>();
         List<Line> lines = new ArrayList<>();
@@ -63,7 +54,7 @@ public final class ImportPlan {
                 before = lookup.apply(item.key);
                 if (before == null) action = "PENDING";
                 else if (!Objects.equals(before.price, item.cents) || !Objects.equals(before.stock, item.stock)) action = "DIFFERENCE";
-                else action = sameSource(before.source, item) ? "DUPLICATE" : "CONFLICT";
+                else action = before.source.equals(item) ? "DUPLICATE" : "CONFLICT";
             }
             lines.add(new Line(row, action, before));
         }

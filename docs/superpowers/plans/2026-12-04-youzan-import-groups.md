@@ -1,5 +1,7 @@
 # 有赞商品导入分组映射实施计划
 
+> 历史方案。二期 Bug reczz28gcllDXUVe 已明确：有赞商品导入忽略“商品分组”列。下述分组映射方案已停用。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox syntax for tracking.
 
 **Goal:** 将有赞导出表的商品分组按分号解析、映射到当前租户已有分组，并在商品建档时同时保存分类和分组关联。

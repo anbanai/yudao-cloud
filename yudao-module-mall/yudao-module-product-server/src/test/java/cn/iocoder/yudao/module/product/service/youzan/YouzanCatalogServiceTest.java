@@ -32,7 +32,7 @@ class YouzanCatalogServiceTest {
         var mapper = new ObjectMapper();
         var options = mapper.readValue("""
                 {"merchantId":"8","brandId":9,"deliveryTypes":[1,2],"deliveryTemplateId":77,
-                 "categoryOverrides":{"茶类":3},"categoryPictures":{"茶类":"/category.png"}}
+                 "groupOverrides":{"旧分组":99},"categoryOverrides":{"茶类":3},"categoryPictures":{"茶类":"/category.png"}}
                 """, YouzanMigrationService.Options.class);
 
         var productOptions = options.forProduct("legacy-product");
@@ -47,14 +47,6 @@ class YouzanCatalogServiceTest {
 
     private ImportPlan.Item item(String id, String spec, Map<String, String> hints) {
         return new ImportPlan.Item(new ImportPlan.Key("p", id), "茶", spec, 1200, 3, hints);
-    }
-
-    @Test
-    void splitsAndDeduplicatesSourceGroups() {
-        var source = item("1", "", Map.of("商品分组", " 香甜红茶 ; 私藏好茶;红茶;;香甜红茶; "));
-
-        assertEquals(List.of("香甜红茶", "私藏好茶", "红茶"), source.groupNames());
-        assertEquals(List.of(), item("2", "", Map.of("商品分组", " ; ; ")).groupNames());
     }
 
     @Test
@@ -75,7 +67,7 @@ class YouzanCatalogServiceTest {
     }
 
     @Test
-    void preservesSkuIdsAndImportsMappedGroupsAcrossSkuRows() {
+    void preservesSkuIdsAndMultiDimensionValuesWithoutImportingGroups() {
         when(categories.getCategoryList(any())).thenReturn(List.of(category(3, "茶类", 0)));
         when(properties.createProperty(argThat(p -> p != null && p.getName().equals("款式")))).thenReturn(11L);
         when(properties.createProperty(argThat(p -> p.getName().equals("尺寸")))).thenReturn(2L);
@@ -85,9 +77,7 @@ class YouzanCatalogServiceTest {
         });
         var red = item("001", "红-20cm", Map.of("一级类目", "茶类", "商品分组", "礼品/热卖+红茶", "商品规格名称", "款式-尺寸", "规格条码", "0009"));
         var blue = item("002", "蓝-20cm", Map.of("一级类目", "茶类", "商品分组", " 新品 ;礼品/热卖+红茶;", "商品规格名称", "款式-尺寸"));
-        var mapped = new YouzanCatalogService.Options(8, 9, List.of(1), 77L, Map.of(), Map.of(),
-                Map.of("礼品/热卖+红茶", 31L, "新品", 32L));
-        var result = service.prepare(List.of(red, blue), mapped, media);
+        var result = service.prepare(List.of(red, blue), options, media);
         assertEquals(List.of(), result.issues());
         var form = result.form();
         assertEquals("茶", form.getName());
@@ -98,7 +88,7 @@ class YouzanCatalogServiceTest {
         assertEquals(9L, form.getBrandId());
         assertEquals(77L, form.getDeliveryTemplateId());
         assertEquals(3L, form.getCategoryId());
-        assertEquals(List.of(31L, 32L), form.getGroupIds());
+        assertNull(form.getGroupIds());
         assertEquals(List.of("cover", "second"), form.getSliderPicUrls());
         assertEquals("<p>source</p>", form.getDescription());
         assertTrue(form.getSpecType());
@@ -113,15 +103,6 @@ class YouzanCatalogServiceTest {
         assertEquals("red", sku.getPicUrl());
         assertEquals("cover", form.getSkus().get(1).getPicUrl());
         assertEquals(Map.of("11:101,2:103", "001", "11:102,2:103", "002"), result.sourceByProperties());
-    }
-
-    @Test
-    void requiresMappingForEachDistinctSourceGroup() {
-        var prepared = service.prepare(List.of(item("1", "", Map.of("商品分组", "热卖; 新品;热卖"))), options, media);
-
-        assertNull(prepared.form().getGroupIds());
-        assertTrue(prepared.issues().containsAll(List.of(
-                "请为来源分组选择商城分组：热卖", "请为来源分组选择商城分组：新品")));
     }
 
     @Test
