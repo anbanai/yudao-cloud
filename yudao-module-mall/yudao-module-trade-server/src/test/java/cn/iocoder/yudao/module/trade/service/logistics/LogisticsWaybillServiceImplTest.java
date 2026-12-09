@@ -7,6 +7,7 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.product.api.sku.ProductSkuApi;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsWaybillCreateReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsTraceRespVO;
+import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderDeliveryReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.*;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
@@ -21,6 +22,7 @@ import cn.iocoder.yudao.module.trade.enums.logistics.WechatLogisticsWaybillStatu
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderRefundStatusEnum;
 import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfApiException;
 import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfLogisticsClient;
+import cn.iocoder.yudao.module.trade.service.order.TradeOrderUpdateService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -600,6 +602,30 @@ class LogisticsWaybillServiceImplTest {
         assertThatCode(() -> service.validateManualDelivery(10L, null, 8L, "SF-MANUAL"))
                 .doesNotThrowAnyException();
         verify(waybillMapper).selectActiveByOrderId(10L);
+    }
+
+    @Test
+    void deliverManually_rejectsInvalidTrackingNumberBeforeChangingOrder() {
+        TradeOrderDeliveryReqVO request = new TradeOrderDeliveryReqVO().setId(10L).setLogisticsId(8L)
+                .setLogisticsNo("SF/123");
+
+        assertThatThrownBy(() -> service.deliverManually(request))
+                .hasMessageContaining("物流单号");
+
+        verifyNoInteractions(orderMapper, waybillMapper);
+    }
+
+    @Test
+    void deliverManually_allowsNoShipmentWithoutTrackingNumber() {
+        TradeOrderUpdateService orderUpdateService = mock(TradeOrderUpdateService.class);
+        ReflectionTestUtils.setField(service, "orderUpdateService", orderUpdateService);
+        when(waybillMapper.selectActiveByOrderId(10L)).thenReturn(null);
+        TradeOrderDeliveryReqVO request = new TradeOrderDeliveryReqVO().setId(10L)
+                .setLogisticsId(TradeOrderDO.LOGISTICS_ID_NULL).setLogisticsNo("");
+
+        assertThatCode(() -> service.deliverManually(request)).doesNotThrowAnyException();
+
+        verify(orderUpdateService).deliveryOrder(request);
     }
 
     @Test

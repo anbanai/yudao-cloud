@@ -485,6 +485,11 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deliverManually(TradeOrderDeliveryReqVO request) {
+        if (!TradeOrderDO.LOGISTICS_ID_NULL.equals(request.getLogisticsId())
+                && (StrUtil.isBlank(request.getLogisticsNo())
+                || !request.getLogisticsNo().matches("[A-Za-z0-9-]{1,64}"))) {
+            throw exception(ORDER_DELIVERY_FAIL_LOGISTICS_NO_INVALID);
+        }
         validateManualDelivery(request.getId(), request.getSubOrderId(), request.getLogisticsId(), request.getLogisticsNo());
         orderUpdateService.deliveryOrder(request);
     }

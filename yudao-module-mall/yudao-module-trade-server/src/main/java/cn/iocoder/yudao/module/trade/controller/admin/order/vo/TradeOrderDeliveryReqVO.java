@@ -4,6 +4,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 
 @Schema(description = "管理后台 - 订单发货 Request VO")
 @Data
@@ -21,6 +23,8 @@ public class TradeOrderDeliveryReqVO {
     private Long logisticsId;
 
     @Schema(description = "发货物流单号", example = "SF123456789")
+    @Size(max = 64, message = "发货物流单号不能超过 64 个字符")
+    @Pattern(regexp = "^(?:[A-Za-z0-9-]{1,64})?$", message = "发货物流单号只能包含英文字母、数字和连字符")
     private String logisticsNo;
 
 }

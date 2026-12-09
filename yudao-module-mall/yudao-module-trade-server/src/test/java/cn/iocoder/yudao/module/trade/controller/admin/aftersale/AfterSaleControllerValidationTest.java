@@ -20,4 +20,5 @@ class AfterSaleControllerValidationTest {
         assertThat(Arrays.stream(disagree.getParameterAnnotations()[0]).anyMatch(annotation -> annotation.annotationType() == Valid.class)).isTrue();
         assertThat(Arrays.stream(refuse.getParameterAnnotations()[0]).anyMatch(annotation -> annotation.annotationType() == Valid.class)).isTrue();
     }
+
 }
