@@ -41,6 +41,16 @@ class TradeMerchantLogisticsConfigServiceImplTest {
     }
 
     @Test
+    void manualReturnRequiresAnAddressButNoCarrierBillingAccount() {
+        var config = new TradeMerchantLogisticsConfigDO().setSenderName("仓库").setSenderPhone("12345678")
+                .setSenderProvince("四川省").setSenderCity("成都市").setSenderAddress("1号");
+        when(configMapper.selectByMerchantId(12L)).thenReturn(config);
+        assertThat(service.getReturnAddressConfig(12L)).isSameAs(config);
+        config.setReturnSameAsSender(false);
+        assertThat(service.getReturnAddressConfig(12L)).isNull();
+    }
+
+    @Test
     void loadsMerchantMonthlyCardWhenAnotherConfigMapperExists() {
         try (var context = new AnnotationConfigApplicationContext()) {
             context.registerBean("configMapper", Object.class);

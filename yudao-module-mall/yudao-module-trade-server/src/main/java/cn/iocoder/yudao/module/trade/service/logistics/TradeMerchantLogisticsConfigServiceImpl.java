@@ -126,6 +126,12 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
     }
 
     @Override
+    public TradeMerchantLogisticsConfigDO getReturnAddressConfig(Long merchantId) {
+        TradeMerchantLogisticsConfigDO config = configMapper.selectByMerchantId(merchantId);
+        return config != null && hasReturnAddress(config) ? config : null;
+    }
+
+    @Override
     public TradeMerchantLogisticsConfigDO getRequiredReturnConfig(Long merchantId) {
         TradeMerchantLogisticsConfigDO config = requireBilledConfig(merchantId);
         requireProduct(config);

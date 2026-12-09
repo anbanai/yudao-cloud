@@ -53,7 +53,9 @@ public class AppAfterSaleController {
     @Parameter(name = "id", description = "售后编号", required = true, example = "1")
     public CommonResult<AppAfterSaleRespVO> getAfterSale(@RequestParam("id") Long id) {
         AfterSaleDO afterSale = afterSaleService.getAfterSale(getLoginUserId(), id);
-        return success(BeanUtils.toBean(afterSale, AppAfterSaleRespVO.class));
+        AppAfterSaleRespVO response = BeanUtils.toBean(afterSale, AppAfterSaleRespVO.class);
+        if (response != null) response.setReturnRecipient(returnShipmentService.getReturnRecipient(afterSale));
+        return success(response);
     }
 
     @PostMapping(value = "/create")

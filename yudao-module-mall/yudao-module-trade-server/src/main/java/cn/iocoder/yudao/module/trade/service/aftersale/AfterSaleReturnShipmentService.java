@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.trade.service.aftersale;
 
+import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppAfterSaleRespVO.ReturnRecipient;
 import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppReturnShipmentCreateReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnShipmentDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnTraceDO;
@@ -10,6 +11,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 public interface AfterSaleReturnShipmentService {
+
+    ReturnRecipient getReturnRecipient(AfterSaleDO afterSale);
 
     AfterSaleReturnShipmentDO preview(Long userId, Long afterSaleId);
 

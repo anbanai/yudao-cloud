@@ -7,6 +7,11 @@ import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleReturnShipment
 import cn.iocoder.yudao.module.trade.enums.aftersale.AfterSaleStatusEnum;
 import cn.iocoder.yudao.module.trade.enums.aftersale.AfterSaleWayEnum;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeMerchantLogisticsConfigDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
+import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderItemMapper;
+import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderSubMapper;
+import cn.iocoder.yudao.module.trade.service.logistics.TradeMerchantLogisticsConfigService;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -15,6 +20,34 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class AfterSaleReturnShipmentSettingsTest {
+
+    @Test
+    void manualReturnUsesTheOrderMerchantsAddressBeforeBooking() {
+        var service = new AfterSaleReturnShipmentServiceImpl();
+        var shipments = mock(AfterSaleReturnShipmentMapper.class);
+        var items = mock(TradeOrderItemMapper.class);
+        var subs = mock(TradeOrderSubMapper.class);
+        var configs = mock(TradeMerchantLogisticsConfigService.class);
+        ReflectionTestUtils.setField(service, "shipmentMapper", shipments);
+        ReflectionTestUtils.setField(service, "orderItemMapper", items);
+        ReflectionTestUtils.setField(service, "orderSubMapper", subs);
+        ReflectionTestUtils.setField(service, "merchantLogisticsConfigService", configs);
+        var claim = new AfterSaleDO().setId(10L).setOrderId(1L).setOrderItemId(11L)
+                .setStatus(AfterSaleStatusEnum.SELLER_AGREE.getStatus()).setWay(AfterSaleWayEnum.RETURN_AND_REFUND.getWay());
+        when(items.selectById(11L)).thenReturn(new TradeOrderItemDO().setOrderId(1L).setSubOrderId(12L));
+        when(subs.selectById(12L)).thenReturn(new TradeOrderSubDO().setOrderId(1L).setMerchantId(30L));
+        when(configs.getReturnAddressConfig(30L)).thenReturn(new TradeMerchantLogisticsConfigDO()
+                .setReturnSameAsSender(false).setReturnName("仓库").setReturnPhone("12345678")
+                .setReturnProvince("浙江省").setReturnCity("杭州市").setReturnDistrict("余杭区").setReturnAddress("1号"));
+
+        assertThat(service.getReturnRecipient(claim)).extracting("name", "phone", "address")
+                .containsExactly("仓库", "12345678", "浙江省 杭州市 余杭区 1号");
+        when(shipments.selectByAfterSaleId(10L)).thenReturn(new AfterSaleReturnShipmentDO()
+                .setWarehouseName("原收件人").setWarehouseAddress("原仓库"));
+        assertThat(service.getReturnRecipient(claim).address()).isEqualTo("原仓库");
+        claim.setWay(AfterSaleWayEnum.REFUND.getWay());
+        assertThat(service.getReturnRecipient(claim)).isNull();
+    }
 
     @Test
     void existingBookingPreviewUsesItsSavedWarehouse() {

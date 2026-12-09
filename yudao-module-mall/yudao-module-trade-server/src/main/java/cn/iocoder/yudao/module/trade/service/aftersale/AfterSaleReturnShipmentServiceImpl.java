@@ -11,6 +11,7 @@ import cn.iocoder.yudao.framework.ip.core.enums.AreaTypeEnum;
 import cn.iocoder.yudao.framework.ip.core.utils.AreaUtils;
 import cn.iocoder.yudao.module.member.api.address.MemberAddressApi;
 import cn.iocoder.yudao.module.member.api.address.dto.MemberAddressRespDTO;
+import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppAfterSaleRespVO.ReturnRecipient;
 import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppReturnShipmentCreateReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnShipmentDO;
@@ -46,6 +47,8 @@ import cn.iocoder.yudao.module.trade.service.order.TradeOrderQueryService;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.*;
@@ -70,6 +73,28 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
     @Resource private ReturnShipmentProvider returnShipmentProvider;
     @Resource private ReturnShipmentFeePolicy returnShipmentFeePolicy;
     @Resource private PlatformTransactionManager transactionManager;
+
+    @Override
+    public ReturnRecipient getReturnRecipient(AfterSaleDO afterSale) {
+        if (!AfterSaleStatusEnum.SELLER_AGREE.getStatus().equals(afterSale.getStatus())
+                || !AfterSaleWayEnum.RETURN_AND_REFUND.getWay().equals(afterSale.getWay())) {
+            return null;
+        }
+        AfterSaleReturnShipmentDO shipment = shipmentMapper.selectByAfterSaleId(afterSale.getId());
+        if (shipment == null) {
+            TradeOrderItemDO item = orderItemMapper.selectById(afterSale.getOrderItemId());
+            if (item == null || !afterSale.getOrderId().equals(item.getOrderId())) return null;
+            Long merchantId = item.getSubOrderId() == null ? item.getMerchantId() : findSubOrderMerchantId(item);
+            if (merchantId == null) return null;
+            TradeMerchantLogisticsConfigDO config = merchantLogisticsConfigService.getReturnAddressConfig(merchantId);
+            if (config == null) return null;
+            shipment = applyReturnSettings(new AfterSaleReturnShipmentDO(), config);
+        }
+        String address = Stream.of(shipment.getWarehouseProvince(), shipment.getWarehouseCity(),
+                        shipment.getWarehouseDistrict(), shipment.getWarehouseAddress())
+                .filter(StrUtil::isNotBlank).collect(Collectors.joining(" "));
+        return new ReturnRecipient(shipment.getWarehouseName(), shipment.getWarehousePhone(), address);
+    }
 
     @Override
     public AfterSaleReturnShipmentDO preview(Long userId, Long afterSaleId) {
@@ -546,12 +571,14 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
 
     private Long resolveMerchantId(AfterSaleDO afterSale) {
         TradeOrderItemDO item = afterSale.getOrderItemId() == null ? null : orderItemMapper.selectById(afterSale.getOrderItemId());
-        var subOrder = item == null || item.getSubOrderId() == null ? null : orderSubMapper.selectById(item.getSubOrderId());
-        if (subOrder == null || !afterSale.getOrderId().equals(subOrder.getOrderId())
-                || subOrder.getMerchantId() == null) {
-            throw exception(TRADE_MERCHANT_LOGISTICS_CONFIG_NOT_EXISTS, afterSale.getId());
-        }
-        return subOrder.getMerchantId();
+        Long merchantId = item != null && afterSale.getOrderId().equals(item.getOrderId()) ? findSubOrderMerchantId(item) : null;
+        if (merchantId == null) throw exception(TRADE_MERCHANT_LOGISTICS_CONFIG_NOT_EXISTS, afterSale.getId());
+        return merchantId;
+    }
+
+    private Long findSubOrderMerchantId(TradeOrderItemDO item) {
+        var subOrder = item.getSubOrderId() == null ? null : orderSubMapper.selectById(item.getSubOrderId());
+        return subOrder != null && item.getOrderId().equals(subOrder.getOrderId()) ? subOrder.getMerchantId() : null;
     }
 
     static AfterSaleReturnShipmentDO applyReturnSettings(AfterSaleReturnShipmentDO shipment,

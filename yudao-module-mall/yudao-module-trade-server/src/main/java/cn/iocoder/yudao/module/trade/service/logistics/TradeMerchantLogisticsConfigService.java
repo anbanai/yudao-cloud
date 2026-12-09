@@ -24,5 +24,7 @@ public interface TradeMerchantLogisticsConfigService {
 
     TradeMerchantLogisticsConfigDO getRequiredShippingConfig(Long merchantId);
 
+    TradeMerchantLogisticsConfigDO getReturnAddressConfig(Long merchantId);
+
     TradeMerchantLogisticsConfigDO getRequiredReturnConfig(Long merchantId);
 }
