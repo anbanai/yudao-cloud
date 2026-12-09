@@ -9,6 +9,8 @@ public class PayWechatShippingOrderRespDTO {
     private String appId;
     private String payerOpenId;
     private boolean combined;
+    /** 多条易宝明细共用一笔普通微信支付时的明细总数。 */
+    private int sharedPaymentDetailCount;
     private String transactionId;
     private String merchantId;
     private String merchantTradeNo;

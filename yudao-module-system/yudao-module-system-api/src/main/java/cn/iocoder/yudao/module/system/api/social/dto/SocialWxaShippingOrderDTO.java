@@ -30,7 +30,11 @@ public final class SocialWxaShippingOrderDTO {
     public record Upload(@NotBlank String appId, @NotBlank String openId, @NotNull @Valid OrderKey orderKey,
                          @Valid OrderKey childOrderKey, @NotNull Integer logisticsType, String expressCompany,
                          String trackingNo, @NotBlank String itemDesc, String receiverContact,
-                         @NotBlank String uploadTime) {
+                         @NotBlank String uploadTime, List<@Valid ShippingParcel> splitParcels, Boolean allDelivered) {
+    }
+
+    public record ShippingParcel(@NotBlank String expressCompany, @NotBlank String trackingNo,
+                                 @NotBlank String itemDesc, String receiverContact) {
     }
 
     public record Parcel(String expressCompany, String trackingNo) {
@@ -38,10 +42,10 @@ public final class SocialWxaShippingOrderDTO {
 
     public record Result(String errorCode, String transactionId, String merchantId, String subMerchantId,
                          String merchantTradeNo, String openId, Integer orderState, Integer logisticsType,
-                         boolean finishShipping, List<Parcel> parcels) {
+                         boolean finishShipping, List<Parcel> parcels, Integer deliveryMode) {
 
         public static Result withError(String code) {
-            return new Result(code, null, null, null, null, null, null, null, false, List.of());
+            return new Result(code, null, null, null, null, null, null, null, false, List.of(), null);
         }
 
         public static Result uploaded() {

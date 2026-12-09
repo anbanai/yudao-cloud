@@ -462,7 +462,8 @@ public class SocialClientServiceImpl implements SocialClientService {
             return new SocialWxaShippingOrderDTO.Result(null, order.getTransactionId(), order.getMerchantId(),
                     order.getSubMerchantId(), order.getMerchantTradeNo(), order.getOpenId(), order.getOrderState(),
                     shipping == null ? null : shipping.getLogisticsType(),
-                    shipping != null && Boolean.TRUE.equals(shipping.getFinishShipping()), parcels);
+                    shipping != null && Boolean.TRUE.equals(shipping.getFinishShipping()), parcels,
+                    shipping == null ? null : shipping.getDeliveryMode());
         } catch (WxErrorException ex) {
             return SocialWxaShippingOrderDTO.Result.withError(String.valueOf(ex.getError().getErrorCode()));
         }
@@ -479,22 +480,28 @@ public class SocialClientServiceImpl implements SocialClientService {
                 || childKey.hasTransactionId() != request.orderKey().hasTransactionId())) {
             return SocialWxaShippingOrderDTO.Result.withError("INVALID_ORDER_KEY");
         }
-        ShippingListBean.ShippingListBeanBuilder item = ShippingListBean.builder().itemDesc(request.itemDesc());
-        if (Objects.equals(request.logisticsType(), SocialWxaOrderUploadShippingInfoReqDTO.LOGISTICS_TYPE_EXPRESS)) {
-            item.trackingNo(request.trackingNo()).expressCompany(request.expressCompany());
-            if (request.receiverContact() != null) {
-                item.contact(ContactBean.builder().receiverContact(request.receiverContact()).build());
+        boolean split = request.splitParcels() != null;
+        List<ShippingListBean> parcels;
+        if (split) {
+            if (childKey != null || !Objects.equals(request.logisticsType(), SocialWxaOrderUploadShippingInfoReqDTO.LOGISTICS_TYPE_EXPRESS)
+                    || request.allDelivered() == null || request.splitParcels().isEmpty() || request.splitParcels().size() > 15) {
+                return SocialWxaShippingOrderDTO.Result.withError("INVALID_SPLIT_SHIPPING");
             }
+            parcels = request.splitParcels().stream().map(parcel -> shippingItem(parcel.itemDesc(),
+                    parcel.trackingNo(), parcel.expressCompany(), parcel.receiverContact())).toList();
+        } else {
+            boolean express = Objects.equals(request.logisticsType(), SocialWxaOrderUploadShippingInfoReqDTO.LOGISTICS_TYPE_EXPRESS);
+            parcels = singletonList(shippingItem(request.itemDesc(), express ? request.trackingNo() : null,
+                    express ? request.expressCompany() : null, express ? request.receiverContact() : null));
         }
-        List<ShippingListBean> parcels = singletonList(item.build());
         OrderKeyBean parent = toWxOrderKey(request.orderKey());
         PayerBean payer = PayerBean.builder().openid(request.openId()).build();
         try {
             WxMaOrderShippingInfoBaseResponse response;
             if (childKey == null) {
                 response = service.getWxMaOrderShippingService().upload(WxMaOrderShippingInfoUploadRequest.builder()
-                        .orderKey(parent).payer(payer).logisticsType(request.logisticsType()).deliveryMode(1)
-                        .uploadTime(request.uploadTime()).shippingList(parcels).build());
+                        .orderKey(parent).payer(payer).logisticsType(request.logisticsType()).deliveryMode(split ? 2 : 1)
+                        .isAllDelivered(split ? request.allDelivered() : null).uploadTime(request.uploadTime()).shippingList(parcels).build());
             } else {
                 WxMaOrderCombinedShippingInfoUploadRequest.SubOrderBean child =
                         WxMaOrderCombinedShippingInfoUploadRequest.SubOrderBean.builder().orderKey(toWxOrderKey(childKey))
@@ -507,6 +514,14 @@ public class SocialClientServiceImpl implements SocialClientService {
         } catch (WxErrorException ex) {
             return SocialWxaShippingOrderDTO.Result.withError(String.valueOf(ex.getError().getErrorCode()));
         }
+    }
+
+    private static ShippingListBean shippingItem(String description, String trackingNo, String company, String contact) {
+        var item = ShippingListBean.builder().itemDesc(description).trackingNo(trackingNo).expressCompany(company);
+        if (contact != null) {
+            item.contact(ContactBean.builder().receiverContact(contact).build());
+        }
+        return item.build();
     }
 
     private static SocialWxaShippingOrderDTO.Result shippingResponseError(Integer errorCode) {

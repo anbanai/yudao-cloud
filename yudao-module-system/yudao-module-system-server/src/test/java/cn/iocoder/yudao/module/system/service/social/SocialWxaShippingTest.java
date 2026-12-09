@@ -4,6 +4,7 @@ import cn.binarywang.wx.miniapp.api.WxMaOrderShippingService;
 import cn.binarywang.wx.miniapp.api.WxMaService;
 import cn.binarywang.wx.miniapp.bean.shop.request.shipping.WxMaOrderCombinedShippingInfoUploadRequest;
 import cn.binarywang.wx.miniapp.bean.shop.request.shipping.WxMaOrderShippingInfoGetRequest;
+import cn.binarywang.wx.miniapp.bean.shop.request.shipping.WxMaOrderShippingInfoUploadRequest;
 import cn.binarywang.wx.miniapp.bean.shop.response.WxMaOrderShippingInfoBaseResponse;
 import cn.binarywang.wx.miniapp.bean.shop.response.WxMaOrderShippingInfoGetResponse;
 import cn.binarywang.wx.miniapp.config.impl.WxMaDefaultConfigImpl;
@@ -12,6 +13,8 @@ import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaShippingOrderDTO;
 import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaShippingOrderDTO.OrderKey;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -41,7 +44,7 @@ class SocialWxaShippingTest {
         when(shipping.upload(any(WxMaOrderCombinedShippingInfoUploadRequest.class))).thenReturn(uploaded);
         var request = new SocialWxaShippingOrderDTO.Upload("app", "payer",
                 new OrderKey("parent", null, null), new OrderKey("child", null, null),
-                1, "SF", "tracking", "茶叶", "189****1234", "2026-12-07T15:30:00.000+08:00");
+                1, "SF", "tracking", "茶叶", "189****1234", "2026-12-07T15:30:00.000+08:00", null, null);
 
         assertThat(service.uploadWxaShippingOrder(request).errorCode()).isNull();
 
@@ -53,6 +56,25 @@ class SocialWxaShippingTest {
             assertThat(sub.getShippingList()).singleElement()
                     .satisfies(item -> assertThat(item.getTrackingNo()).isEqualTo("tracking"));
         });
+    }
+
+    @Test
+    void splitUpload_sendsBothWaybillsOnOneOrdinaryPayment() throws Exception {
+        configureApp("app");
+        var uploaded = new WxMaOrderShippingInfoBaseResponse();
+        uploaded.setErrCode(0);
+        when(shipping.upload(any(WxMaOrderShippingInfoUploadRequest.class))).thenReturn(uploaded);
+        var parcels = List.of(new SocialWxaShippingOrderDTO.ShippingParcel("SF", "first", "茶叶", "189****1234"),
+                new SocialWxaShippingOrderDTO.ShippingParcel("SF", "second", "茶具", "189****1234"));
+        var request = new SocialWxaShippingOrderDTO.Upload("app", "payer", new OrderKey("wx-single", null, null),
+                null, 1, "SF", "second", "茶具", "189****1234", "2026-12-09T17:00:00.000+08:00", parcels, true);
+        assertThat(service.uploadWxaShippingOrder(request).errorCode()).isNull();
+        var sent = ArgumentCaptor.forClass(WxMaOrderShippingInfoUploadRequest.class);
+        verify(shipping).upload(sent.capture());
+        assertThat(sent.getValue().getDeliveryMode()).isEqualTo(2);
+        assertThat(sent.getValue().getIsAllDelivered()).isTrue();
+        assertThat(sent.getValue().getOrderKey().getTransactionId()).isEqualTo("wx-single");
+        assertThat(sent.getValue().getShippingList()).extracting("trackingNo").containsExactly("first", "second");
     }
 
     @Test

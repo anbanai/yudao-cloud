@@ -57,6 +57,33 @@ class YeepayWechatShippingOrderTest {
         assertEquals("wx-sub-1", resolved.getChildTransactionId());
     }
 
+    @ParameterizedTest
+    @CsvSource({"wx-shared,true", "wx-different,false"})
+    void resolvesSharedPaymentOnlyWhenValidatedChildrenHaveOneTransaction(String secondId, boolean shared) {
+        order.setPayOrderNo("main").setParentMerchantNo("platform").setAmount(2000)
+                .setCombineSubOrderDetail("""
+                        [{"orderId":"sub-1","merchantNo":"m1","orderAmount":"10"},
+                         {"orderId":"sub-2","merchantNo":"m2","orderAmount":"10"}]
+                        """);
+        var first = Map.of("orderId", "sub-1", "merchantNo", "m1", "orderAmount", "10", "status", "SUCCESS",
+                "channel", "WECHAT", "payWay", "MINI_PROGRAM", "channelOrderId", "wx-shared");
+        var second = Map.of("orderId", "sub-2", "merchantNo", "m2", "orderAmount", "10", "status", "SUCCESS",
+                "channel", "WECHAT", "payWay", "MINI_PROGRAM", "channelOrderId", secondId);
+        var response = paid(Map.of("orderId", "main", "parentMerchantNo", "platform", "code", "OPR00000",
+                "subOrderInfoList", List.of(second, first)));
+        for (String childNo : List.of("sub-1", "sub-2")) {
+            var identity = YeepayWechatShippingOrder.resolve(order, 2, child.setNo(childNo), "buyer", response, null);
+            if (shared) {
+                assertNotNull(identity);
+                assertEquals("wx-shared", identity.getTransactionId());
+                assertEquals(2, identity.getSharedPaymentDetailCount());
+                assertFalse(identity.isCombined());
+            } else {
+                assertNull(identity);
+            }
+        }
+    }
+
     @Test
     void resolvesSingleMerchantCombineQueryIdentity() {
         var response = singleMerchantQuery();

@@ -35,10 +35,12 @@ final class YeepayWechatShippingOrder {
         Map<?, ?> main = raw;
         Map<?, ?> sub = Map.of();
         boolean combined = Boolean.TRUE.equals(shape);
+        boolean sharedPayment = false;
         if (combined || merchantCount > 1) {
-            // 易宝合单与微信合单分别识别。形态未知时先等待联调后的适配。
+            // 易宝商家子单与微信支付单不是一一对应。
             if (StrUtil.isBlank(fundOrder.getCombineSubOrderDetail())
-                    || !combined && !Boolean.FALSE.equals(shape)) {
+                    || shape == null && (!"OPR00000".equals(raw.get("code")) || raw.get("subOrderInfoList") == null)
+                    || shape != null && !(shape instanceof Boolean)) {
                 return null;
             }
             List<Map<String, Object>> children = YeepayCombinedOrderValidator.validate((Map<String, Object>) raw,
@@ -49,11 +51,20 @@ final class YeepayWechatShippingOrder {
             if (sub.isEmpty()) {
                 return null;
             }
+            if (shape == null) {
+                String channelOrderId = text(sub, "channelOrderId");
+                if (channelOrderId == null || children.size() != merchantCount || children.stream().anyMatch(row ->
+                        !"WECHAT".equals(row.get("channel")) || !"MINI_PROGRAM".equals(row.get("payWay"))
+                                || !"SUCCESS".equals(row.get("status")) || !channelOrderId.equals(text(row, "channelOrderId")))) {
+                    return null;
+                }
+                sharedPayment = true;
+            }
             if (!combined) {
                 main = sub;
             }
         }
-        String transactionId = transactionId(main, confirmedField);
+        String transactionId = sharedPayment ? text(main, "channelOrderId") : transactionId(main, confirmedField);
         String merchantId = text(main, "wxMchId");
         String merchantTradeNo = text(main, "wxOutTradeNo");
         if (transactionId == null && (merchantId == null || merchantTradeNo == null)
@@ -75,6 +86,7 @@ final class YeepayWechatShippingOrder {
         result.setAppId(fundOrder.getWxAppId());
         result.setPayerOpenId(payer);
         result.setCombined(combined);
+        result.setSharedPaymentDetailCount(sharedPayment ? merchantCount : 0);
         result.setTransactionId(transactionId);
         result.setMerchantId(merchantId);
         result.setMerchantTradeNo(merchantTradeNo);

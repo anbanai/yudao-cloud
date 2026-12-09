@@ -8,7 +8,9 @@ import cn.iocoder.yudao.module.pay.api.order.dto.PayWechatShippingOrderRespDTO;
 import cn.iocoder.yudao.module.pay.enums.PayChannelEnum;
 import cn.iocoder.yudao.module.system.api.social.SocialClientApi;
 import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaShippingOrderDTO.OrderKey;
+import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaShippingOrderDTO.Parcel;
 import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaShippingOrderDTO.Query;
+import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaShippingOrderDTO.ShippingParcel;
 import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaShippingOrderDTO.Result;
 import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaShippingOrderDTO.Upload;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
@@ -32,6 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -180,10 +183,10 @@ public class TradeWechatShippingService {
                     task.getOrderId(), task.getPayOrderId(), subOrderId);
             return "PAYMENT_IDENTITY_PENDING";
         }
-        return sync(task, payment.payer(), payment.parent(), payment.child(), now);
+        return sync(task, payment.payer(), payment.parent(), payment.child(), payment.sharedPaymentDetailCount(), now);
     }
 
-    String sync(TradeWechatShippingTaskDO task, String payer, OrderKey parent, OrderKey child, LocalDateTime now) {
+    String sync(TradeWechatShippingTaskDO task, String payer, OrderKey parent, OrderKey child, int sharedPaymentDetailCount, LocalDateTime now) {
         Result result = query(task.getAppId(), child == null ? parent : child);
         if (result.errorCode() != null) {
             return result.errorCode();
@@ -201,31 +204,17 @@ public class TradeWechatShippingService {
                 return "PAYMENT_IDENTITY_MISMATCH";
             }
         }
-        if (result.finishShipping() || !result.parcels().isEmpty() || !Objects.equals(result.orderState(), 1)) {
+        String uploadError;
+        if (sharedPaymentDetailCount > 1) {
+            uploadError = syncSplit(task, payer, parent, result, sharedPaymentDetailCount, now);
+        } else if (result.finishShipping() || !result.parcels().isEmpty() || !Objects.equals(result.orderState(), 1)) {
             // 微信已存在发货信息时，重复上传可能消耗唯一的更正机会。
-            if (!matchesShipping(task, result)) {
-                return "SHIPPING_MISMATCH";
-            }
+            uploadError = matchesShipping(task, result) ? null : "SHIPPING_MISMATCH";
         } else {
-            log.info("[sync][调用微信发货上传接口] orderId={}, payOrderId={}, subOrderId={}, logisticsType={}",
-                    task.getOrderId(), task.getPayOrderId(), task.getSubOrderId(), task.getLogisticsType());
-            Result upload;
-            try {
-                upload = socialClientApi.uploadWxaShippingOrder(new Upload(task.getAppId(), payer, parent, child,
-                        task.getLogisticsType(), task.getExpressCompany(), task.getTrackingNo(), task.getItemDesc(),
-                        task.getReceiverContact(), now.atZone(ZoneId.systemDefault())
-                                .format(UTC_MS_WITH_XXX_OFFSET_FORMATTER)))
-                        .getCheckedData();
-            } catch (RuntimeException ex) {
-                log.warn("[sync][微信发货上传接口调用异常] orderId={}, payOrderId={}, subOrderId={}, exception={}",
-                        task.getOrderId(), task.getPayOrderId(), task.getSubOrderId(), ex.getClass().getSimpleName());
-                throw ex;
-            }
-            log.info("[sync][微信发货上传接口返回] orderId={}, payOrderId={}, subOrderId={}, errorCode={}",
-                    task.getOrderId(), task.getPayOrderId(), task.getSubOrderId(), upload.errorCode());
-            if (upload.errorCode() != null) {
-                return upload.errorCode();
-            }
+            uploadError = upload(task, payer, parent, child, now, null, null);
+        }
+        if (uploadError != null) {
+            return uploadError;
         }
         OrderKey receiptKey = child == null ? parent : child;
         task.setTransactionId(parentResult.transactionId()).setMerchantId(parent.merchantId())
@@ -233,6 +222,58 @@ public class TradeWechatShippingService {
                 .setReceiptTransactionId(result.transactionId()).setReceiptMerchantId(receiptKey.merchantId())
                 .setReceiptMerchantTradeNo(receiptKey.merchantTradeNo());
         return null;
+    }
+
+    private String syncSplit(TradeWechatShippingTaskDO current, String payer, OrderKey key, Result remote,
+                             int detailCount, LocalDateTime now) {
+        List<TradeOrderSubDO> subs = subMapper.selectListByOrderId(current.getOrderId());
+        Set<Long> activeIds = subs.stream().filter(sub -> !TradeOrderStatusEnum.isCanceled(sub.getStatus()))
+                .map(TradeOrderSubDO::getId).collect(Collectors.toSet());
+        if (subs.size() != detailCount || !activeIds.contains(current.getSubOrderId())) {
+            return "SHIPPING_MISMATCH";
+        }
+        List<TradeWechatShippingTaskDO> tasks = getTasks(current.getOrderId()).stream()
+                .filter(task -> activeIds.contains(task.getSubOrderId()))
+                .sorted(Comparator.comparing(TradeWechatShippingTaskDO::getSubOrderId)).toList();
+        if (tasks.isEmpty() || tasks.stream().anyMatch(task -> !Objects.equals(current.getPayOrderId(), task.getPayOrderId())
+                || !Objects.equals(current.getAppId(), task.getAppId()) || !Objects.equals(EXPRESS, task.getLogisticsType())
+                || !StrUtil.isAllNotBlank(task.getExpressCompany(), task.getTrackingNo(), task.getItemDesc())
+                || "SF".equalsIgnoreCase(task.getExpressCompany()) && StrUtil.isBlank(task.getReceiverContact()))) {
+            return "SHIPPING_INFO_MISSING";
+        }
+        List<ShippingParcel> parcels = tasks.stream().map(task -> new ShippingParcel(task.getExpressCompany(),
+                task.getTrackingNo(), task.getItemDesc(), task.getReceiverContact())).toList();
+        Set<Parcel> expected = parcels.stream().map(item -> new Parcel(item.expressCompany(), item.trackingNo()))
+                .collect(Collectors.toSet());
+        boolean complete = tasks.size() == activeIds.size();
+        if (activeIds.size() > 15 || expected.size() != parcels.size()) {
+            return "INVALID_SPLIT_SHIPPING";
+        }
+        if (!expected.containsAll(remote.parcels()) || !remote.parcels().isEmpty()
+                && (!Objects.equals(remote.deliveryMode(), 2) || !Objects.equals(remote.logisticsType(), EXPRESS))) {
+            return "SHIPPING_MISMATCH";
+        }
+        boolean sameParcels = expected.equals(Set.copyOf(remote.parcels()));
+        if (sameParcels && remote.finishShipping() == complete) {
+            return null;
+        }
+        if (remote.finishShipping() || !(Objects.equals(remote.orderState(), 1) || Objects.equals(remote.orderState(), 2))) {
+            return "SHIPPING_MISMATCH";
+        }
+        return upload(current, payer, key, null, now, parcels, complete);
+    }
+
+    private String upload(TradeWechatShippingTaskDO task, String payer, OrderKey parent, OrderKey child,
+                          LocalDateTime now, List<ShippingParcel> parcels, Boolean allDelivered) {
+        log.info("[sync][调用微信发货上传接口] orderId={}, payOrderId={}, subOrderId={}, logisticsType={}",
+                task.getOrderId(), task.getPayOrderId(), task.getSubOrderId(), task.getLogisticsType());
+        Result upload = socialClientApi.uploadWxaShippingOrder(new Upload(task.getAppId(), payer, parent, child,
+                task.getLogisticsType(), task.getExpressCompany(), task.getTrackingNo(), task.getItemDesc(),
+                task.getReceiverContact(), now.atZone(ZoneId.systemDefault()).format(UTC_MS_WITH_XXX_OFFSET_FORMATTER),
+                parcels, allDelivered)).getCheckedData();
+        log.info("[sync][微信发货上传接口返回] orderId={}, payOrderId={}, subOrderId={}, errorCode={}",
+                task.getOrderId(), task.getPayOrderId(), task.getSubOrderId(), upload.errorCode());
+        return upload.errorCode();
     }
 
     private static boolean matchesShipping(TradeWechatShippingTaskDO task, Result result) {
@@ -315,14 +356,14 @@ public class TradeWechatShippingService {
         if (!parent.valid() || child != null && (!child.valid() || sameOrder(parent, child))) {
             return null;
         }
-        return new PaymentOrder(payment.getPayerOpenId(), parent, child);
+        return new PaymentOrder(payment.getPayerOpenId(), parent, child, payment.getSharedPaymentDetailCount());
     }
 
     private static boolean sameOrder(OrderKey first, OrderKey second) {
         return first.hasTransactionId() ? Objects.equals(first.transactionId(), second.transactionId()) : first.equals(second);
     }
 
-    private record PaymentOrder(String payer, OrderKey parent, OrderKey child) {
+    private record PaymentOrder(String payer, OrderKey parent, OrderKey child, int sharedPaymentDetailCount) {
     }
 
     public Map<Long, Receipt> getReceipts(Collection<TradeOrderDO> orders) {
