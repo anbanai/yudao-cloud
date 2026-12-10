@@ -127,8 +127,9 @@ public class SfPrintBridgeLogisticsController {
 
     @GetMapping("/waybills")
     @PreAuthorize("@ss.hasPermission('trade:logistics:sf-waybill:query')")
-    public CommonResult<List<LogisticsWaybillRespVO>> getWaybills() {
-        return success(waybillService.getWaybills());
+    public CommonResult<List<LogisticsWaybillRespVO>> getWaybills(
+            @RequestParam(value = "orderId", required = false) Long orderId) {
+        return success(waybillService.getWaybills(orderId));
     }
 
     @GetMapping("/waybills/{id}")

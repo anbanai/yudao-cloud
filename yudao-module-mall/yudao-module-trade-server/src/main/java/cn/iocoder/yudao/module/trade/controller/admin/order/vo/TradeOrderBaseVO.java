@@ -108,6 +108,9 @@ public class TradeOrderBaseVO {
     @Schema(description = "发货物流单号", example = "1024")
     private String logisticsNo;
 
+    @Schema(description = "是否存在可补打的顺丰面单")
+    private Boolean sfWaybillAvailable;
+
     @Schema(description = "发货时间")
     private LocalDateTime deliveryTime;
 

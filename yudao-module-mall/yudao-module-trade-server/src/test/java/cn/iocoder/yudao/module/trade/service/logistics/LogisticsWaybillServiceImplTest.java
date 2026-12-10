@@ -35,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -116,6 +117,16 @@ class LogisticsWaybillServiceImplTest {
         assertThat(service.getWaybill(40L).getMerchantMonthlyCardMasked()).isNull();
         assertThat(service.getWaybill(41L).getMerchantMonthlyCardMasked()).isEqualTo("****1948");
         verifyNoInteractions(merchantLogisticsConfigService);
+    }
+
+    @Test
+    void getOrderIdsWithSfWaybills_onlyReturnsCreatedWaybillsWithStoredLabels() {
+        when(waybillMapper.selectListWithLabelByOrderIdsAndStatuses(anyCollection(), eq(List.of("CREATED"))))
+                .thenReturn(List.of(new TradeLogisticsWaybillDO().setActiveOrderId(10L),
+                        new TradeLogisticsWaybillDO().setActiveOrderId(null)));
+
+        assertThat(service.getOrderIdsWithSfWaybills(List.of(10L, 20L))).containsExactly(10L);
+        assertThat(service.getOrderIdsWithSfWaybills(List.of())).isEqualTo(Set.of());
     }
 
     @Test
@@ -364,6 +375,21 @@ class LogisticsWaybillServiceImplTest {
         assertThatThrownBy(() -> service.reprint(3L, 7L))
                 .isInstanceOf(cn.iocoder.yudao.framework.common.exception.ServiceException.class);
         verify(taskMapper, times(1)).insert(any(TradeLogisticsPrintTaskDO.class));
+    }
+
+    @Test
+    void waybillViewOffersReprintOnlyForAnAvailableLabelWithoutAnActiveTask() {
+        var waybill = pendingWaybill("CREATED").setLabelFileId(99L);
+        var task = new TradeLogisticsPrintTaskDO().setStatus("SUCCESS");
+        when(waybillMapper.selectById(3L)).thenReturn(waybill);
+        when(taskMapper.selectLatestByWaybillId(3L)).thenReturn(task);
+        assertThat(service.getWaybill(3L).isReprintable()).isTrue();
+
+        task.setStatus("PENDING");
+        assertThat(service.getWaybill(3L).isReprintable()).isFalse();
+        task.setStatus("SUCCESS");
+        waybill.setLabelFileId(null);
+        assertThat(service.getWaybill(3L).isReprintable()).isFalse();
     }
 
     @Test

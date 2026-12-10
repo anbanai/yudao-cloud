@@ -88,6 +88,9 @@ public class TradeOrderController {
         }
         // 最终组合
         PageResult<TradeOrderPageItemRespVO> result = TradeOrderConvert.INSTANCE.convertPage(pageResult, orderItems, userMap);
+        Set<Long> sfWaybillOrderIds = logisticsWaybillService.getOrderIdsWithSfWaybills(
+                convertSet(pageResult.getList(), TradeOrderDO::getId));
+        result.getList().forEach(row -> row.setSfWaybillAvailable(sfWaybillOrderIds.contains(row.getId())));
         Map<Long, Integer> combinationStatuses = tradeOrderQueryService.getCombinationStatuses(pageResult.getList());
         result.getList().forEach(row -> row.setCombinationStatus(combinationStatuses.get(row.getId())));
         return success(result);
@@ -150,6 +153,7 @@ public class TradeOrderController {
                 memberUserApi.getUser(order.getBrokerageUserId()).getCheckedData() : null;
         List<TradeOrderLogDO> orderLogs = tradeOrderLogService.getOrderLogListByOrderId(id);
         TradeOrderDetailRespVO result = TradeOrderConvert.INSTANCE.convert(order, orderItems, orderLogs, user, brokerageUser);
+        result.setSfWaybillAvailable(logisticsWaybillService.getOrderIdsWithSfWaybills(Set.of(id)).contains(id));
         result.setCombinationStatus(tradeOrderQueryService.getCombinationStatuses(List.of(order)).get(id));
         result.setSubOrders(BeanUtils.toBean(subOrders, TradeOrderSubRespVO.class));
         List<TradeWechatShippingTaskDO> shippingTasks = tradeWechatShippingService.getTasks(id);

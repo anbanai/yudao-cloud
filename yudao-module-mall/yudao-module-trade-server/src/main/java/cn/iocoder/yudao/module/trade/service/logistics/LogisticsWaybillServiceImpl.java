@@ -43,9 +43,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.function.Supplier;
 
@@ -348,8 +351,8 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
     }
 
     @Override
-    public List<LogisticsWaybillRespVO> getWaybills() {
-        List<TradeLogisticsWaybillDO> waybills = waybillMapper.selectListAll();
+    public List<LogisticsWaybillRespVO> getWaybills(Long orderId) {
+        List<TradeLogisticsWaybillDO> waybills = waybillMapper.selectListByOrderId(orderId);
         if (waybills.isEmpty()) return List.of();
         var tasksByWaybill = taskMapper.selectListByWaybillIds(waybills.stream().map(TradeLogisticsWaybillDO::getId).toList())
                 .stream().collect(Collectors.groupingBy(TradeLogisticsPrintTaskDO::getWaybillId));
@@ -365,6 +368,18 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
     }
 
     @Override
+    public Set<Long> getOrderIdsWithSfWaybills(Collection<Long> orderIds) {
+        if (orderIds == null || orderIds.isEmpty()) {
+            return Collections.emptySet();
+        }
+        return waybillMapper.selectListWithLabelByOrderIdsAndStatuses(orderIds,
+                        List.of(LogisticsWaybillStatusEnum.CREATED.name())).stream()
+                .map(TradeLogisticsWaybillDO::getActiveOrderId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+    }
+
+    @Override
     public List<LogisticsPrintTaskRespVO> getPrintTasks() {
         return taskMapper.selectListAll().stream().map(this::toTaskResp).toList();
     }
@@ -377,9 +392,7 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
             throw exception(LOGISTICS_WAYBILL_NOT_EXISTS);
         }
         TradeLogisticsPrintTaskDO previous = taskMapper.selectLatestByWaybillIdForUpdate(id);
-        if (waybill.getLabelFileId() == null || previous != null && !List.of(
-                LogisticsPrintTaskStatusEnum.SUCCESS.name(), LogisticsPrintTaskStatusEnum.FAILED.name(),
-                LogisticsPrintTaskStatusEnum.UNKNOWN.name()).contains(previous.getStatus())) {
+        if (!canReprint(waybill, previous)) {
             throw exception(LOGISTICS_PRINT_TASK_INVALID_STATE);
         }
         TradeLogisticsPrintTaskDO task = newTask(waybill, getRetryDevice(waybill,
@@ -595,6 +608,14 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
                 && !StrUtil.startWith(device.getDeviceCode(), "pending-");
     }
 
+    private static boolean canReprint(TradeLogisticsWaybillDO waybill, TradeLogisticsPrintTaskDO latest) {
+        return LogisticsWaybillStatusEnum.CREATED.name().equals(waybill.getStatus())
+                && waybill.getLabelFileId() != null
+                && (latest == null || List.of(LogisticsPrintTaskStatusEnum.SUCCESS.name(),
+                        LogisticsPrintTaskStatusEnum.FAILED.name(), LogisticsPrintTaskStatusEnum.UNKNOWN.name())
+                        .contains(latest.getStatus()));
+    }
+
     private LogisticsWaybillRespVO toResp(TradeLogisticsWaybillDO waybill, TradeLogisticsPrintTaskDO task) {
         TradeOrderSubDO subOrder = waybill.getSubOrderId() == null ? null : orderSubMapper.selectById(waybill.getSubOrderId());
         String monthlyCardMasked = null;
@@ -610,6 +631,7 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
                 .setSfDelegateMerchantId(waybill.getSfDelegateMerchantId()).setMerchantMonthlyCardMasked(monthlyCardMasked)
                 .setOrderNo(waybill.getOrderNo()).setProviderOrderNo(waybill.getProviderOrderNo())
                 .setWaybillNo(waybill.getWaybillNo()).setStatus(waybill.getStatus())
+                .setReprintable(canReprint(waybill, task))
                 .setDeliveryStatus(waybill.getDeliveryStatus()).setPrintStatus(task == null ? null : task.getStatus())
                 .setJobId(task == null ? null : task.getJobId()).setDeviceId(task == null ? null : task.getDeviceId())
                 .setErrorCode(waybill.getErrorCode()).setErrorMessage(waybill.getErrorMessage())

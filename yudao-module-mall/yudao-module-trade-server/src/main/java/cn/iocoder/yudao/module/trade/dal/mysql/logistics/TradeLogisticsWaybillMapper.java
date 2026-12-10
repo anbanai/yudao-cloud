@@ -79,8 +79,10 @@ public interface TradeLogisticsWaybillMapper extends BaseMapperX<TradeLogisticsW
                 .last("LIMIT 2"));
     }
 
-    default List<TradeLogisticsWaybillDO> selectListAll() {
-        return selectList(new LambdaQueryWrapperX<TradeLogisticsWaybillDO>().orderByDesc(TradeLogisticsWaybillDO::getId));
+    default List<TradeLogisticsWaybillDO> selectListByOrderId(Long orderId) {
+        return selectList(new LambdaQueryWrapperX<TradeLogisticsWaybillDO>()
+                .eqIfPresent(TradeLogisticsWaybillDO::getOrderId, orderId)
+                .orderByDesc(TradeLogisticsWaybillDO::getId));
     }
 
     default List<TradeLogisticsWaybillDO> selectListByStatus(String status) {

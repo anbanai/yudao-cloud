@@ -29,6 +29,22 @@ class TradeLogisticsWaybillMapperTest {
 
     @Test
     @SuppressWarnings({"rawtypes", "unchecked"})
+    void waybillListScopesByOrderOnlyWhenRequested() {
+        TradeLogisticsWaybillMapper mapper = mock(TradeLogisticsWaybillMapper.class, CALLS_REAL_METHODS);
+        doReturn(List.of()).when(mapper).selectList(any(Wrapper.class));
+        mapper.selectListByOrderId(42L);
+        mapper.selectListByOrderId(null);
+
+        ArgumentCaptor<Wrapper> wrapper = ArgumentCaptor.forClass(Wrapper.class);
+        verify(mapper, org.mockito.Mockito.times(2)).selectList(wrapper.capture());
+        var scoped = (AbstractWrapper<?, ?, ?>) wrapper.getAllValues().get(0);
+        assertThat(scoped.getSqlSegment()).contains("order_id =");
+        assertThat(scoped.getParamNameValuePairs().values()).containsExactly(42L);
+        assertThat(wrapper.getAllValues().get(1).getSqlSegment()).doesNotContain("order_id");
+    }
+
+    @Test
+    @SuppressWarnings({"rawtypes", "unchecked"})
     void selectByOrderIdForUpdate_includesCancelledRecordForStableIdempotencyKey() {
         TradeLogisticsWaybillMapper mapper = mock(TradeLogisticsWaybillMapper.class, CALLS_REAL_METHODS);
         TradeLogisticsWaybillDO cancelled = new TradeLogisticsWaybillDO().setId(1L).setOrderId(10L)
