@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.trade.service.price;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.map.MapUtil;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.member.api.level.dto.MemberLevelRespDTO;
 import cn.iocoder.yudao.module.product.api.sku.ProductSkuApi;
@@ -162,8 +163,9 @@ public class TradePriceServiceImpl implements TradePriceService {
                 // 计算限时折扣的优惠价格
                 DiscountProductRespDTO discountProduct = skuIdAndDiscountMap.get(sku.getId());
                 Integer discountPrice = discountActivityPriceCalculator.calculateActivityPrice(discountProduct, orderItem);
-                // 计算 VIP 优惠金额
-                Integer vipPrice = discountActivityPriceCalculator.calculateVipPrice(level, orderItem);
+                // 商品展示只使用规格单独设置的会员价，通用等级折扣在订单结算时计算。
+                int vipPrice = MapUtil.isEmpty(sku.getMemberPrices()) ? 0
+                        : discountActivityPriceCalculator.calculateVipPrice(level, orderItem);
                 if (discountPrice > 0) {
                     skuVO.setActivityPrice(sku.getPrice() - discountPrice);
                 }
