@@ -81,4 +81,25 @@ class AppCouponControllerTest {
             RequestContextHolder.resetRequestAttributes();
         }
     }
+
+    @Test
+    void couponDetailIncludesTemplateUseUrl() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        SecurityFrameworkUtils.setLoginUser(new LoginUser().setId(9L), request);
+        try {
+            CouponDO coupon = new CouponDO().setId(12L).setTemplateId(34L).setName("社群福利券");
+            CouponTemplateDO template = new CouponTemplateDO().setId(34L)
+                    .setUseUrl("/pages/goods/list");
+            when(couponService.getCoupon(9L, 12L)).thenReturn(coupon);
+            when(couponTemplateService.getCouponTemplate(34L)).thenReturn(template);
+
+            var result = controller.getCoupon(12L);
+
+            assertEquals("/pages/goods/list", result.getCheckedData().getUseUrl());
+        } finally {
+            SecurityContextHolder.clearContext();
+            RequestContextHolder.resetRequestAttributes();
+        }
+    }
 }

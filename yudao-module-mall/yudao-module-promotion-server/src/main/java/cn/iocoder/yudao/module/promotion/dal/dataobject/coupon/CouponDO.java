@@ -45,6 +45,12 @@ public class CouponDO extends BaseDO {
      * 冗余 {@link CouponTemplateDO#getName()}
      */
     private String name;
+    /**
+     * 优惠券使用跳转地址
+     *
+     * 冗余 {@link CouponTemplateDO#getUseUrl()}
+     */
+    private String useUrl;
     private Integer couponType;
     private Boolean stackWithPromotion;
     private Long promotionId;

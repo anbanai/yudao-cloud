@@ -15,6 +15,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
@@ -35,6 +36,10 @@ public class CouponTemplateBaseVO {
 
     @Schema(description = "优惠券说明", example = "优惠券使用说明")
     private String description;
+
+    @Schema(description = "优惠券使用跳转地址", example = "/pages/index/category")
+    @Size(max = 512, message = "优惠券使用跳转地址长度不能超过 512 个字符")
+    private String useUrl;
 
     @Schema(description = "是否为新人专享券")
     private Boolean newcomerOnly;

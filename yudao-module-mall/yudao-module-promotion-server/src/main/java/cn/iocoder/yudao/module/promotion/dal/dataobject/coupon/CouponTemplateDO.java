@@ -53,6 +53,10 @@ public class CouponTemplateDO extends BaseDO {
      * 优惠券说明
      */
     private String description;
+    /**
+     * 优惠券使用跳转地址
+     */
+    private String useUrl;
     /** 券类型：1 折扣券，2 兑换券 */
     private Boolean newcomerOnly;
 

@@ -25,6 +25,9 @@ public class AppCouponRespVO {
     @Schema(description = "优惠券使用说明", example = "全部商品可用，满30元可用，减免10元优惠券。")
     private String description;
 
+    @Schema(description = "优惠券使用跳转地址", example = "/pages/index/category")
+    private String useUrl;
+
     @Schema(description = "优惠劵状态", requiredMode = Schema.RequiredMode.REQUIRED, example = "1") // 参见 CouponStatusEnum 枚举
     private Integer status;
 

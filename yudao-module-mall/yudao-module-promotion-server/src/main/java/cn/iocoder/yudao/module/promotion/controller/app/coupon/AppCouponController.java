@@ -82,7 +82,7 @@ public class AppCouponController {
         for (int index = 0; index < pageResult.getList().size(); index++) {
             CouponTemplateDO template = templates.get(pageResult.getList().get(index).getTemplateId());
             if (template != null) {
-                response.getList().get(index).setDescription(template.getDescription());
+                response.getList().get(index).setDescription(template.getDescription()).setUseUrl(template.getUseUrl());
             }
         }
         return success(response);
@@ -93,7 +93,15 @@ public class AppCouponController {
     @Parameter(name = "id", description = "优惠劵编号", required = true, example = "1024")
     public CommonResult<AppCouponRespVO> getCoupon(@RequestParam("id") Long id) {
         CouponDO coupon = couponService.getCoupon(getLoginUserId(), id);
-        return success(BeanUtils.toBean(coupon, AppCouponRespVO.class));
+        if (coupon == null) {
+            return success(null);
+        }
+        AppCouponRespVO response = BeanUtils.toBean(coupon, AppCouponRespVO.class);
+        CouponTemplateDO template = couponTemplateService.getCouponTemplate(coupon.getTemplateId());
+        if (template != null) {
+            response.setDescription(template.getDescription()).setUseUrl(template.getUseUrl());
+        }
+        return success(response);
     }
 
     @GetMapping(value = "/get-unused-count")

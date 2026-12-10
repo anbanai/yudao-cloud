@@ -33,6 +33,7 @@ public interface CouponConvert {
         CouponDO coupon = new CouponDO()
                 .setTemplateId(template.getId())
                 .setName(template.getName())
+                .setUseUrl(template.getUseUrl())
                 .setCouponType(template.getCouponType())
                 .setExchangeSpuId(template.getExchangeSpuId())
                 .setExchangeSkuId(template.getExchangeSkuId())

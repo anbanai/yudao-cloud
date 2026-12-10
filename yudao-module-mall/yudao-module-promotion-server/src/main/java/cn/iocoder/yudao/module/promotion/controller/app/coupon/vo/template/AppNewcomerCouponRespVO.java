@@ -16,6 +16,8 @@ public class AppNewcomerCouponRespVO {
     private String name;
     @Schema(description = "优惠券说明")
     private String description;
+    @Schema(description = "优惠券使用跳转地址")
+    private String useUrl;
     @Schema(description = "满减门槛，单位分")
     private Integer usePrice;
     @Schema(description = "优惠类型")
