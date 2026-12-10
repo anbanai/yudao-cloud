@@ -6,7 +6,7 @@ import cn.iocoder.yudao.module.member.api.level.dto.MemberLevelRespDTO;
 import cn.iocoder.yudao.module.trade.api.order.TradeOrderApi;
 import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponTemplateDO;
 import cn.iocoder.yudao.module.promotion.controller.app.coupon.vo.template.AppNewcomerCouponRespVO;
-import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTakeTypeEnum;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.context.annotation.Lazy;
@@ -25,45 +25,34 @@ public class CouponNewcomerService {
 
     public AppNewcomerCouponRespVO qualification(Long id, Long userId) {
         CouponTemplateDO template = couponTemplateService.getCouponTemplate(id);
-        if (template == null || !Objects.equals(template.getStatus(), 0) || !Boolean.TRUE.equals(template.getNewcomerOnly())) {
+        if (template == null || !CommonStatusEnum.isEnable(template.getStatus()) || !Boolean.TRUE.equals(template.getNewcomerOnly())) {
             return null;
         }
-        AppNewcomerCouponRespVO result = BeanUtils.toBean(template, AppNewcomerCouponRespVO.class)
-                .setTemplateId(template.getId()).setShowEntry(false);
-        if (userId == null) {
-            return result.setCanTake(false).setReasonCode("LOGIN_REQUIRED").setReason("登录后可领取");
-        }
+        CouponClaimStatus status = couponService.getClaimStatuses(userId, singletonList(template)).get(id);
+        return toResponse(template, status).setShowEntry(userId != null && status.showNewcomerEntry());
+    }
+
+    public static AppNewcomerCouponRespVO toResponse(CouponTemplateDO template, CouponClaimStatus status) {
+        return BeanUtils.toBean(template, AppNewcomerCouponRespVO.class)
+                .setTemplateId(template.getId()).setShowEntry(status.showNewcomerEntry())
+                .setCanTake(status == CouponClaimStatus.AVAILABLE).setReasonCode(status.reasonCode()).setReason(status.getReason());
+    }
+
+    CouponClaimStatus getMemberStatus(Long userId) {
         if (!hasNoOrders(userId)) {
-            return result.setCanTake(false).setReasonCode("ORDER_HISTORY_EXISTS").setReason("已有历史订单");
+            return CouponClaimStatus.ORDER_HISTORY_EXISTS;
         }
         MemberUserRespDTO user = memberUserApi.getUser(userId).getCheckedData();
         if (user == null) {
-            return result.setCanTake(false).setReasonCode("USER_NOT_FOUND").setReason("会员信息不存在");
+            return CouponClaimStatus.USER_NOT_FOUND;
         }
-        result.setShowEntry(true);
-        if (!Objects.equals(template.getTakeType(), CouponTakeTypeEnum.USER.getType())) {
-            return result.setCanTake(false).setReasonCode("REGISTER_AUTO_ISSUE")
-                    .setReason("该模板用于注册自动发放，请使用已发放的优惠券");
+        if (user.getLevelId() != null && user.getLevelId() != 0) {
+            MemberLevelRespDTO level = memberLevelApi.getMemberLevel(user.getLevelId()).getCheckedData();
+            if (level == null || !Integer.valueOf(0).equals(level.getLevel())) {
+                return CouponClaimStatus.LEVEL_UPGRADED;
+            }
         }
-        Integer takeCount = couponService.getTakeCount(id, userId);
-        if (takeCount > 0) {
-            return result.setCanTake(false).setReasonCode("ALREADY_TAKEN").setReason("已领取过新人券");
-        }
-        MemberLevelRespDTO level = user.getLevelId() == null || user.getLevelId() == 0
-                ? null : memberLevelApi.getMemberLevel(user.getLevelId()).getCheckedData();
-        if (user.getLevelId() != null && user.getLevelId() != 0 && (level == null || !Integer.valueOf(0).equals(level.getLevel()))) {
-            return result.setCanTake(false).setReasonCode("LEVEL_UPGRADED")
-                    .setReason("会员等级已升级");
-        }
-        Map<Long, Boolean> canTakeMap = couponService.getUserCanCanTakeMap(userId, singletonList(template));
-        if (!Boolean.TRUE.equals(canTakeMap.get(id))) {
-            return result.setCanTake(false).setReasonCode("TAKE_LIMIT_REACHED").setReason("已达到领取次数上限");
-        }
-        if ((template.getTotalCount() != -1 && template.getTakeCount() >= template.getTotalCount())
-                || (Integer.valueOf(1).equals(template.getValidityType()) && template.getValidEndTime().isBefore(java.time.LocalDateTime.now()))) {
-            return result.setCanTake(false).setReasonCode("TEMPLATE_EXHAUSTED").setReason("模板已领完或过期");
-        }
-        return result.setCanTake(true).setReasonCode(null).setReason(null);
+        return CouponClaimStatus.AVAILABLE;
     }
 
     public boolean canShowVisitorEntry(Long userId) {

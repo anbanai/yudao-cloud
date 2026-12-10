@@ -43,6 +43,57 @@ class CouponServiceImplTest extends BaseDbUnitTest {
     private ProductCategoryApi productCategoryApi;
     @MockitoBean
     private ProductSpuApi productSpuApi;
+    @MockitoBean
+    private cn.iocoder.yudao.module.product.api.sku.ProductSkuApi skuApi;
+    @MockitoBean
+    private CouponNewcomerService newcomerService;
+
+    @Test
+    void registrationCouponCannotBeClaimedFromAUserFacingPage() {
+        CouponTemplateDO template = insertTermTemplate("registration", 0, 7);
+        assertEquals(CouponClaimStatus.REGISTER_AUTO_ISSUE, couponService.getClaimStatuses(null, List.of(template)).get(template.getId()));
+        assertEquals(CouponClaimStatus.REGISTER_AUTO_ISSUE, couponService.claimUserCoupon(template.getId(), 7L, false).status());
+        assertEquals(0L, couponMapper.selectCount());
+    }
+
+    @Test
+    void simultaneousClaimsForLastCouponIssueOnlyOne() throws Exception {
+        CouponTemplateDO template = insertTermTemplate("last", 0, 7)
+                .setTakeType(CouponTakeTypeEnum.USER.getType()).setTotalCount(1);
+        couponTemplateMapper.updateById(template);
+        var start = new java.util.concurrent.CyclicBarrier(2);
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Callable<CouponClaimResult> claim = () -> {
+                start.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                return couponService.claimUserCoupon(template.getId(), 7L, false);
+            };
+            var first = executor.submit(claim);
+            var second = executor.submit(claim);
+            var results = List.of(first.get(15, java.util.concurrent.TimeUnit.SECONDS),
+                    second.get(15, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals(Set.of(CouponClaimStatus.AVAILABLE, CouponClaimStatus.TEMPLATE_EXHAUSTED),
+                    results.stream().map(CouponClaimResult::status).collect(Collectors.toSet()));
+            assertEquals(false, results.stream().anyMatch(CouponClaimResult::canTakeAgain));
+            assertEquals(1L, couponMapper.selectCount());
+            assertEquals(1, couponTemplateMapper.selectById(template.getId()).getTakeCount());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void mixedLimitsKeepUnlimitedCouponAvailableAfterClaim() {
+        CouponTemplateDO unlimited = insertTermTemplate("unlimited", 0, 7).setTakeType(CouponTakeTypeEnum.USER.getType());
+        CouponTemplateDO limited = insertTermTemplate("once", 0, 7).setTakeType(CouponTakeTypeEnum.USER.getType()).setTakeLimitCount(1);
+        couponTemplateMapper.updateById(unlimited);
+        couponTemplateMapper.updateById(limited);
+        assertEquals(true, couponService.claimUserCoupon(unlimited.getId(), 7L, false).canTakeAgain());
+        assertEquals(false, couponService.claimUserCoupon(limited.getId(), 7L, false).canTakeAgain());
+        var statuses = couponService.getClaimStatuses(7L, List.of(unlimited, limited));
+        assertEquals(CouponClaimStatus.AVAILABLE, statuses.get(unlimited.getId()));
+        assertEquals(CouponClaimStatus.TAKE_LIMIT_REACHED, statuses.get(limited.getId()));
+    }
 
     @Test
     void testTakeCouponByRegister_rollsBackOnlyFailedTemplate() {

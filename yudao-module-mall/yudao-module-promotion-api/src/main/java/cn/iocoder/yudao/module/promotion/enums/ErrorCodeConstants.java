@@ -20,6 +20,9 @@ public interface ErrorCodeConstants {
     ErrorCode BANNER_NOT_EXISTS = new ErrorCode(1_013_002_000, "Banner 不存在");
 
     // ========== Coupon 相关 1-013-003-000 ============
+    ErrorCode COUPON_PROMOTION_NOT_EXISTS = new ErrorCode(1_013_003_000, "优惠券推广不存在");
+    ErrorCode COUPON_PROMOTION_IDEMPOTENCY_CONFLICT = new ErrorCode(1_013_003_001, "优惠券推广幂等键已被其它请求使用");
+    ErrorCode COUPON_PROMOTION_TEMPLATE_CANNOT_TAKE = new ErrorCode(1_013_003_002, "优惠券模板不可推广领取");
 
     // ========== 优惠劵模板 1-013-004-000 ==========
     ErrorCode COUPON_TEMPLATE_NOT_EXISTS = new ErrorCode(1_013_004_000, "优惠劵模板不存在");

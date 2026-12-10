@@ -1,6 +1,5 @@
 package cn.iocoder.yudao.module.promotion.service.coupon;
 
-import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.map.MapUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.promotion.controller.admin.coupon.vo.coupon.CouponPageReqVO;
@@ -89,9 +88,7 @@ public interface CouponService {
      * @param templateId 优惠券模板编号
      * @param userId     用户编号
      */
-    default void takeCouponByUser(Long templateId, Long userId) {
-        takeCoupon(templateId, CollUtil.newHashSet(userId), CouponTakeTypeEnum.USER);
-    }
+    CouponClaimResult claimUserCoupon(Long templateId, Long userId, boolean requireNewcomerTemplate);
 
     /**
      * 【系统】给用户发送新人券
@@ -162,7 +159,7 @@ public interface CouponService {
      * @param templates 优惠券列表
      * @return 是否可以领取
      */
-    Map<Long, Boolean> getUserCanCanTakeMap(Long userId, List<CouponTemplateDO> templates);
+    Map<Long, CouponClaimStatus> getClaimStatuses(Long userId, List<CouponTemplateDO> templates);
 
     /**
      * 【会员】获得优惠劵

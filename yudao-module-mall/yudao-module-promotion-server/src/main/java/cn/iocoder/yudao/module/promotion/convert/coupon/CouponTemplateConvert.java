@@ -1,6 +1,6 @@
 package cn.iocoder.yudao.module.promotion.convert.coupon;
 
-import cn.hutool.core.map.MapUtil;
+import cn.iocoder.yudao.module.promotion.service.coupon.CouponClaimStatus;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.promotion.controller.admin.coupon.vo.template.CouponTemplateCreateReqVO;
 import cn.iocoder.yudao.module.promotion.controller.admin.coupon.vo.template.CouponTemplatePageReqVO;
@@ -39,22 +39,23 @@ public interface CouponTemplateConvert {
 
     List<AppCouponTemplateRespVO> convertAppList(List<CouponTemplateDO> list);
 
-    default PageResult<AppCouponTemplateRespVO> convertAppPage(PageResult<CouponTemplateDO> pageResult, Map<Long, Boolean> userCanTakeMap) {
+    default PageResult<AppCouponTemplateRespVO> convertAppPage(PageResult<CouponTemplateDO> pageResult, Map<Long, CouponClaimStatus> statuses) {
         PageResult<AppCouponTemplateRespVO> result = convertAppPage(pageResult);
-        copyTo(result.getList(), userCanTakeMap);
+        copyTo(result.getList(), statuses);
         return result;
     }
 
-    default List<AppCouponTemplateRespVO> convertAppList(List<CouponTemplateDO> list, Map<Long, Boolean> userCanTakeMap) {
+    default List<AppCouponTemplateRespVO> convertAppList(List<CouponTemplateDO> list, Map<Long, CouponClaimStatus> statuses) {
         List<AppCouponTemplateRespVO> result = convertAppList(list);
-        copyTo(result, userCanTakeMap);
+        copyTo(result, statuses);
         return result;
     }
 
-    default void copyTo(List<AppCouponTemplateRespVO> list, Map<Long, Boolean> userCanTakeMap) {
+    default void copyTo(List<AppCouponTemplateRespVO> list, Map<Long, CouponClaimStatus> statuses) {
         for (AppCouponTemplateRespVO template : list) {
-            // 检查已领取数量是否超过限领数量
-            template.setCanTake(MapUtil.getBool(userCanTakeMap, template.getId(), false));
+            CouponClaimStatus status = statuses.getOrDefault(template.getId(), CouponClaimStatus.TEMPLATE_NOT_CLAIMABLE);
+            template.setCanTake(status == CouponClaimStatus.AVAILABLE)
+                    .setReasonCode(status.reasonCode()).setReason(status.getReason());
         }
     }
 

@@ -65,7 +65,7 @@ class AppCouponTemplateMerchantVisibilityTest {
 
     private void givenNoCoupons() {
         when(couponTemplateService.getCouponTemplateList(anyList(), any(), any(), eq(10))).thenReturn(List.of());
-        when(couponService.getUserCanCanTakeMap(any(), anyList())).thenReturn(Map.of());
+        when(couponService.getClaimStatuses(any(), anyList())).thenReturn(Map.of());
     }
 
 }

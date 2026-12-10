@@ -8,11 +8,12 @@ import cn.iocoder.yudao.module.promotion.controller.app.coupon.vo.coupon.AppCoup
 import cn.iocoder.yudao.module.promotion.controller.app.coupon.vo.coupon.AppCouponRespVO;
 import cn.iocoder.yudao.module.promotion.controller.app.coupon.vo.coupon.AppCouponTakeReqVO;
 import cn.iocoder.yudao.module.promotion.controller.app.coupon.vo.template.AppNewcomerCouponRespVO;
-import cn.iocoder.yudao.module.promotion.controller.app.coupon.AppCouponTemplateController;
+import cn.iocoder.yudao.module.promotion.service.coupon.CouponClaimResult;
+import cn.iocoder.yudao.module.promotion.service.coupon.CouponClaimStatus;
+import cn.iocoder.yudao.module.promotion.service.coupon.CouponNewcomerService;
 import cn.iocoder.yudao.module.promotion.convert.coupon.CouponConvert;
 import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponDO;
 import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponTemplateDO;
-import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTakeTypeEnum;
 import cn.iocoder.yudao.module.promotion.service.coupon.CouponService;
 import cn.iocoder.yudao.module.promotion.service.coupon.CouponTemplateService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -41,45 +42,28 @@ public class AppCouponController {
     private CouponService couponService;
     @Resource
     private CouponTemplateService couponTemplateService;
-    @Resource
-    private cn.iocoder.yudao.module.promotion.service.coupon.CouponNewcomerService newcomerService;
 
     @PostMapping("/take")
     @Operation(summary = "领取优惠劵")
     @Parameter(name = "templateId", description = "优惠券模板编号", required = true, example = "1024")
     public CommonResult<Boolean> takeCoupon(@Valid @RequestBody AppCouponTakeReqVO reqVO) {
-        // 1. 领取优惠劵
-        Long userId = getLoginUserId();
-        couponService.takeCoupon(reqVO.getTemplateId(), CollUtil.newHashSet(userId), CouponTakeTypeEnum.USER);
-
-        // 2. 检查是否可以继续领取
-        CouponTemplateDO couponTemplate = couponTemplateService.getCouponTemplate(reqVO.getTemplateId());
-        boolean canTakeAgain = true;
-        if (couponTemplate.getTakeLimitCount() != null && couponTemplate.getTakeLimitCount() > 0) {
-            Integer takeCount = couponService.getTakeCount(reqVO.getTemplateId(), userId);
-            canTakeAgain = takeCount < couponTemplate.getTakeLimitCount();
-        }
-        return success(canTakeAgain);
+        CouponClaimResult claim = couponService.claimUserCoupon(reqVO.getTemplateId(), getLoginUserId(), false);
+        claim.status().requireAvailable();
+        return success(claim.canTakeAgain());
     }
 
     @PostMapping("/take-newcomer")
     @Operation(summary = "领取首页新人券")
     public CommonResult<AppNewcomerCouponRespVO> takeNewcomerCoupon(@Valid @RequestBody AppCouponTakeReqVO reqVO) {
-        Long userId = getLoginUserId();
-        CouponTemplateDO template = couponTemplateService.getCouponTemplate(reqVO.getTemplateId());
-        if (template == null || !Boolean.TRUE.equals(template.getNewcomerOnly()) || !Integer.valueOf(0).equals(template.getStatus())
-                || !Integer.valueOf(CouponTakeTypeEnum.USER.getType()).equals(template.getTakeType())) {
+        CouponClaimResult claim = couponService.claimUserCoupon(reqVO.getTemplateId(), getLoginUserId(), true);
+        if (claim.template() == null) {
             return success(new AppNewcomerCouponRespVO().setTemplateId(reqVO.getTemplateId())
-                    .setCanTake(false).setReasonCode("TEMPLATE_NOT_CLAIMABLE").setReason("新人券配置不可领取"));
+                    .setCanTake(false).setReasonCode(claim.status().reasonCode()).setReason(claim.status().getReason()));
         }
-        // Shared public qualification endpoint is authoritative; repeat checks before the atomic coupon insert.
-        AppNewcomerCouponRespVO qualification = newcomerService.qualification(reqVO.getTemplateId(), userId);
-        if (qualification == null || !Boolean.TRUE.equals(qualification.getCanTake())) {
-            return success(qualification);
+        AppNewcomerCouponRespVO response = CouponNewcomerService.toResponse(claim.template(), claim.status());
+        if (claim.status() == CouponClaimStatus.AVAILABLE) {
+            response.setCanTake(false).setReasonCode("CLAIMED").setReason("领取成功");
         }
-        couponService.takeCouponByUser(reqVO.getTemplateId(), userId);
-        AppNewcomerCouponRespVO response = qualification;
-        response.setCanTake(false).setReasonCode("CLAIMED").setReason("领取成功");
         return success(response);
     }
 

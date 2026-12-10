@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import jakarta.validation.Valid;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
-import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.module.promotion.service.coupon.CouponClaimStatus;
 import cn.iocoder.yudao.framework.common.util.object.ObjectUtils;
 import cn.iocoder.yudao.module.product.api.spu.ProductSpuApi;
 import cn.iocoder.yudao.module.product.api.spu.dto.ProductSpuRespDTO;
@@ -67,10 +67,9 @@ public class AppCouponTemplateController {
         if (template == null) {
             return success(null);
         }
-        // 处理是否可领取
-        Map<Long, Boolean> canCanTakeMap = couponService.getUserCanCanTakeMap(getLoginUserId(), singletonList(template));
-        return success(BeanUtils.toBean(template, AppCouponTemplateRespVO.class)
-                .setCanTake(canCanTakeMap.get(template.getId())));
+        List<CouponTemplateDO> templates = singletonList(template);
+        return success(CouponTemplateConvert.INSTANCE.convertAppList(templates,
+                couponService.getClaimStatuses(getLoginUserId(), templates)).get(0));
     }
 
     public record WeixinVisitorReqVO(@NotBlank @Size(max = 512) String code) {}
@@ -120,9 +119,9 @@ public class AppCouponTemplateController {
                 productScopeValue, count);
 
         // 3.1 领取数量
-        Map<Long, Boolean> canCanTakeMap = couponService.getUserCanCanTakeMap(getLoginUserId(), list);
+        Map<Long, CouponClaimStatus> statuses = couponService.getClaimStatuses(getLoginUserId(), list);
         // 3.2 拼接返回
-        return success(CouponTemplateConvert.INSTANCE.convertAppList(list, canCanTakeMap));
+        return success(CouponTemplateConvert.INSTANCE.convertAppList(list, statuses));
     }
 
     @GetMapping("/list-by-ids")
@@ -137,9 +136,9 @@ public class AppCouponTemplateController {
                 : couponTemplateService.getCouponTemplateList(ids);
 
         // 2.1 领取数量
-        Map<Long, Boolean> canCanTakeMap = couponService.getUserCanCanTakeMap(getLoginUserId(), list);
+        Map<Long, CouponClaimStatus> statuses = couponService.getClaimStatuses(getLoginUserId(), list);
         // 2.2 拼接返回
-        return success(CouponTemplateConvert.INSTANCE.convertAppList(list, canCanTakeMap));
+        return success(CouponTemplateConvert.INSTANCE.convertAppList(list, statuses));
     }
 
     @GetMapping("/page")
@@ -156,9 +155,9 @@ public class AppCouponTemplateController {
                 CouponTemplateConvert.INSTANCE.convert(pageReqVO, canTakeTypes, pageReqVO.getProductScope(), productScopeValue));
 
         // 3.1 领取数量
-        Map<Long, Boolean> canCanTakeMap = couponService.getUserCanCanTakeMap(getLoginUserId(), pageResult.getList());
+        Map<Long, CouponClaimStatus> statuses = couponService.getClaimStatuses(getLoginUserId(), pageResult.getList());
         // 3.2 拼接返回
-        return success(CouponTemplateConvert.INSTANCE.convertAppPage(pageResult, canCanTakeMap));
+        return success(CouponTemplateConvert.INSTANCE.convertAppPage(pageResult, statuses));
     }
 
     /**

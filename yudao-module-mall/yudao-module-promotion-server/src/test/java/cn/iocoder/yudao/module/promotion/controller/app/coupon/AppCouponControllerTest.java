@@ -2,11 +2,13 @@ package cn.iocoder.yudao.module.promotion.controller.app.coupon;
 
 import cn.iocoder.yudao.framework.web.core.util.WebFrameworkUtils;
 import cn.iocoder.yudao.module.promotion.controller.app.coupon.vo.coupon.AppCouponTakeReqVO;
-import cn.iocoder.yudao.module.promotion.controller.app.coupon.vo.template.AppNewcomerCouponRespVO;
+import cn.iocoder.yudao.framework.security.core.LoginUser;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import org.springframework.security.core.context.SecurityContextHolder;
 import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponDO;
 import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponTemplateDO;
-import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTakeTypeEnum;
-import cn.iocoder.yudao.module.promotion.service.coupon.CouponNewcomerService;
+import cn.iocoder.yudao.module.promotion.service.coupon.CouponClaimResult;
+import cn.iocoder.yudao.module.promotion.service.coupon.CouponClaimStatus;
 import cn.iocoder.yudao.module.promotion.service.coupon.CouponService;
 import cn.iocoder.yudao.module.promotion.service.coupon.CouponTemplateService;
 import org.junit.jupiter.api.Test;
@@ -33,8 +35,6 @@ class AppCouponControllerTest {
     private CouponService couponService;
     @Mock
     private CouponTemplateService couponTemplateService;
-    @Mock
-    private CouponNewcomerService newcomerService;
     @InjectMocks
     private AppCouponController controller;
 
@@ -64,24 +64,20 @@ class AppCouponControllerTest {
     void successfulNewcomerClaimReturnsClaimedState() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
-        WebFrameworkUtils.setLoginUserId(request, 9L);
+        SecurityFrameworkUtils.setLoginUser(new LoginUser().setId(9L), request);
         try {
-            when(couponTemplateService.getCouponTemplate(34L)).thenReturn(new CouponTemplateDO()
-                    .setId(34L).setNewcomerOnly(true).setStatus(0)
-                    .setTakeType(CouponTakeTypeEnum.USER.getType()));
-            AppNewcomerCouponRespVO qualification = new AppNewcomerCouponRespVO();
-            qualification.setTemplateId(34L);
-            qualification.setCanTake(true);
-            when(newcomerService.qualification(34L, 9L)).thenReturn(qualification);
-
+            CouponTemplateDO template = new CouponTemplateDO().setId(34L).setNewcomerOnly(true);
+            when(couponService.claimUserCoupon(34L, 9L, true))
+                    .thenReturn(new CouponClaimResult(template, CouponClaimStatus.AVAILABLE, 123L, false));
             AppCouponTakeReqVO reqVO = new AppCouponTakeReqVO();
             reqVO.setTemplateId(34L);
             var result = controller.takeNewcomerCoupon(reqVO);
 
             assertEquals("CLAIMED", result.getCheckedData().getReasonCode());
             assertEquals("领取成功", result.getCheckedData().getReason());
-            verify(couponService).takeCouponByUser(34L, 9L);
+            verify(couponService).claimUserCoupon(34L, 9L, true);
         } finally {
+            SecurityContextHolder.clearContext();
             RequestContextHolder.resetRequestAttributes();
         }
     }

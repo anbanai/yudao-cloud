@@ -8,6 +8,7 @@ import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.extra.spring.SpringUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.common.util.date.LocalDateTimeUtils;
 import cn.iocoder.yudao.module.member.api.user.MemberUserApi;
 import cn.iocoder.yudao.module.member.api.user.dto.MemberUserRespDTO;
@@ -19,7 +20,6 @@ import cn.iocoder.yudao.module.promotion.dal.mysql.coupon.CouponMapper;
 import cn.iocoder.yudao.module.promotion.dal.mysql.coupon.CouponTemplateMapper;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponStatusEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTakeTypeEnum;
-import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTemplateValidityTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTypeEnum;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -174,26 +174,73 @@ public class CouponServiceImpl implements CouponService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Map<Long, List<Long>> takeCoupon(Long templateId, Set<Long> userIds, CouponTakeTypeEnum takeType) {
-        CouponTemplateDO template = couponTemplateMapper.selectOne(new cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX<CouponTemplateDO>()
-                .eq(CouponTemplateDO::getId, templateId).last("FOR UPDATE"));
+        CouponTemplateDO template = lockTemplate(templateId);
+        if (template == null) {
+            throw exception(COUPON_TEMPLATE_NOT_EXISTS);
+        }
         userIds = new HashSet<>(userIds);
-        return takeCoupon(template, userIds, takeType);
+        if (takeType == CouponTakeTypeEnum.USER) {
+            // Legacy batch callers skip members at their ordinary per-user limit.
+            Map<Long, List<Long>> issued = new HashMap<>();
+            for (Long userId : userIds) {
+                CouponClaimResult claim = claimLockedTemplate(template, userId);
+                if (claim.status() != CouponClaimStatus.TAKE_LIMIT_REACHED) {
+                    claim.status().requireAvailable();
+                    issued.put(userId, List.of(claim.couponId()));
+                }
+            }
+            if (issued.isEmpty()) {
+                throw exception(COUPON_TEMPLATE_USER_ALREADY_TAKE);
+            }
+            return issued;
+        }
+        CouponClaimStatus.issuance(template, takeType).requireAvailable();
+        removeTakeLimitUser(userIds, template);
+        if (userIds.isEmpty()) {
+            throw exception(COUPON_TEMPLATE_USER_ALREADY_TAKE);
+        }
+        CouponClaimStatus.availability(template, userIds.size()).requireAvailable();
+        return issueCoupons(template, userIds);
     }
 
-    private Map<Long, List<Long>> takeCoupon(CouponTemplateDO template, Set<Long> userIds, CouponTakeTypeEnum takeType) {
-        // Validate before filtering so a missing template cannot produce an NPE.
-        validateCouponTemplateCanTake(template, userIds, takeType);
-        if (takeType == CouponTakeTypeEnum.USER && Boolean.TRUE.equals(template.getNewcomerOnly())) {
-            for (Long userId : userIds) {
-                cn.iocoder.yudao.module.promotion.controller.app.coupon.vo.template.AppNewcomerCouponRespVO q = newcomerService.qualification(template.getId(), userId);
-                if (q == null || !Boolean.TRUE.equals(q.getCanTake())) { throw exception(COUPON_TEMPLATE_CANNOT_TAKE); }
-            }
-        }
-        // 1. 过滤掉达到领取限制的用户
-        removeTakeLimitUser(userIds, template);
-        // 2. 校验优惠劵是否可以领取
-        validateCouponTemplateCanTake(template, userIds, takeType);
+    private CouponTemplateDO lockTemplate(Long templateId) {
+        return couponTemplateMapper.selectOne(new LambdaQueryWrapperX<CouponTemplateDO>()
+                .eq(CouponTemplateDO::getId, templateId).last("FOR UPDATE"));
+    }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public CouponClaimResult claimUserCoupon(Long templateId, Long userId, boolean requireNewcomerTemplate) {
+        CouponTemplateDO template = lockTemplate(templateId);
+        if (requireNewcomerTemplate && (template == null || !Boolean.TRUE.equals(template.getNewcomerOnly()))) {
+            return new CouponClaimResult(template, CouponClaimStatus.TEMPLATE_NOT_CLAIMABLE, null, false);
+        }
+        if (template == null) {
+            throw exception(COUPON_TEMPLATE_NOT_EXISTS);
+        }
+        return claimLockedTemplate(template, userId);
+    }
+
+    private CouponClaimResult claimLockedTemplate(CouponTemplateDO template, Long userId) {
+        CouponClaimStatus member = memberStatus(template, userId);
+        int taken = 0;
+        if (userId != null && needsTakeCount(template)) {
+            // Use a current read even if an outer promotion transaction already established a snapshot.
+            taken = couponMapper.selectList(new LambdaQueryWrapperX<CouponDO>().select(CouponDO::getId)
+                    .eq(CouponDO::getTemplateId, template.getId()).eq(CouponDO::getUserId, userId)
+                    .last("FOR UPDATE")).size();
+        }
+        CouponClaimStatus status = CouponClaimStatus.forUser(template, userId, taken, member);
+        if (status != CouponClaimStatus.AVAILABLE) {
+            return new CouponClaimResult(template, status, null, false);
+        }
+        Long couponId = issueCoupons(template, Set.of(userId)).get(userId).get(0);
+        template.setTakeCount(template.getTakeCount() + 1);
+        boolean canTakeAgain = CouponClaimStatus.forUser(template, userId, taken + 1, member) == CouponClaimStatus.AVAILABLE;
+        return new CouponClaimResult(template, status, couponId, canTakeAgain);
+    }
+
+    private Map<Long, List<Long>> issueCoupons(CouponTemplateDO template, Set<Long> userIds) {
         couponTemplateService.updateCouponTemplateTakeCount(template.getId(), userIds.size());
 
         // 3. 批量保存优惠劵
@@ -325,8 +372,7 @@ public class CouponServiceImpl implements CouponService {
 
     @Transactional(rollbackFor = Exception.class, propagation = Propagation.REQUIRES_NEW)
     public void takeCouponByRegisterTemplate(Long templateId, Long userId) {
-        CouponTemplateDO template = couponTemplateService.getCouponTemplate(templateId);
-        takeCoupon(template, CollUtil.newHashSet(userId), CouponTakeTypeEnum.REGISTER);
+        takeCoupon(templateId, Set.of(userId), CouponTakeTypeEnum.REGISTER);
     }
 
     @Override
@@ -369,43 +415,6 @@ public class CouponServiceImpl implements CouponService {
         }
         log.info("[expireCoupon][coupon({}) 更新为已过期成功]", coupon.getId());
         return true;
-    }
-
-    /**
-     * 校验优惠券是否可以领取
-     *
-     * @param couponTemplate 优惠券模板
-     * @param userIds        领取人列表
-     * @param takeType       领取方式
-     */
-    private void validateCouponTemplateCanTake(CouponTemplateDO couponTemplate, Set<Long> userIds, CouponTakeTypeEnum takeType) {
-        // 如果所有用户都领取过，则抛出异常
-        if (CollUtil.isEmpty(userIds)) {
-            throw exception(COUPON_TEMPLATE_USER_ALREADY_TAKE);
-        }
-        // 校验模板
-        if (couponTemplate == null) {
-            throw exception(COUPON_TEMPLATE_NOT_EXISTS);
-        }
-        if (!Integer.valueOf(0).equals(couponTemplate.getStatus())) {
-            throw exception(COUPON_TEMPLATE_CANNOT_TAKE);
-        }
-        // 校验领取方式
-        if (ObjUtil.notEqual(couponTemplate.getTakeType(), takeType.getType())) {
-            throw exception(COUPON_TEMPLATE_CANNOT_TAKE);
-        }
-        // 校验剩余发放数量是否充足（仅在 CouponTakeTypeEnum.USER 用户领取时）
-        // 关联案例：https://t.zsxq.com/mElGQ、https://t.zsxq.com/6pLzr
-        if (!couponTemplateService.isTotalCountUnlimited(couponTemplate.getTotalCount()) // 校验不限制总发放数量
-                && (long) couponTemplate.getTakeCount() + userIds.size() > couponTemplate.getTotalCount()) { // 已领取数量已达到总发放数量
-            throw exception(COUPON_TEMPLATE_NOT_ENOUGH);
-        }
-        // 校验"固定日期"的有效期类型是否过期
-        if (CouponTemplateValidityTypeEnum.DATE.getType().equals(couponTemplate.getValidityType())) {
-            if (LocalDateTimeUtils.beforeNow(couponTemplate.getValidEndTime())) {
-                throw exception(COUPON_TEMPLATE_EXPIRED);
-            }
-        }
     }
 
     /**
@@ -488,25 +497,34 @@ public class CouponServiceImpl implements CouponService {
     }
 
     @Override
-    public Map<Long, Boolean> getUserCanCanTakeMap(Long userId, List<CouponTemplateDO> templates) {
-        // 1. 未登录时，都显示可以领取
-        Map<Long, Boolean> userCanTakeMap = convertMap(templates, CouponTemplateDO::getId, templateId -> true);
-        if (userId == null) {
-            return userCanTakeMap;
+    public Map<Long, CouponClaimStatus> getClaimStatuses(Long userId, List<CouponTemplateDO> templates) {
+        Set<Long> limited = convertSet(templates, CouponTemplateDO::getId, this::needsTakeCount);
+        Map<Long, Integer> counts = userId == null ? Map.of() : getTakeCountMapByTemplateIds(limited, userId);
+        CouponClaimStatus member = CouponClaimStatus.AVAILABLE;
+        if (userId != null && templates.stream().anyMatch(this::requiresNewcomerCheck)) {
+            member = newcomerService.getMemberStatus(userId);
         }
+        Map<Long, CouponClaimStatus> statuses = new HashMap<>();
+        for (CouponTemplateDO template : templates) {
+            statuses.put(template.getId(), CouponClaimStatus.forUser(template, userId,
+                    counts.getOrDefault(template.getId(), 0), member));
+        }
+        return statuses;
+    }
 
-        // 2.1 过滤领取数量无限制的
-        Set<Long> templateIds = convertSet(templates, CouponTemplateDO::getId,
-                template -> !couponTemplateService.isTakeLimitCountUnlimited(template.getTakeLimitCount()));
-        // 2.2 检查用户领取的数量是否超过限制
-        if (CollUtil.isNotEmpty(templateIds)) {
-            Map<Long, Integer> couponTakeCountMap = this.getTakeCountMapByTemplateIds(templateIds, userId);
-            for (CouponTemplateDO template : templates) {
-                Integer takeCount = couponTakeCountMap.get(template.getId());
-                userCanTakeMap.put(template.getId(), takeCount == null || takeCount < template.getTakeLimitCount());
-            }
-        }
-        return userCanTakeMap;
+    private boolean needsTakeCount(CouponTemplateDO template) {
+        return Boolean.TRUE.equals(template.getNewcomerOnly())
+                || !CouponTemplateDO.TAKE_LIMIT_COUNT_MAX.equals(template.getTakeLimitCount());
+    }
+
+    private boolean requiresNewcomerCheck(CouponTemplateDO template) {
+        return Boolean.TRUE.equals(template.getNewcomerOnly())
+                && CouponClaimStatus.issuance(template, CouponTakeTypeEnum.USER) == CouponClaimStatus.AVAILABLE;
+    }
+
+    private CouponClaimStatus memberStatus(CouponTemplateDO template, Long userId) {
+        return userId != null && requiresNewcomerCheck(template)
+                ? newcomerService.getMemberStatus(userId) : CouponClaimStatus.AVAILABLE;
     }
 
     @Override
