@@ -120,7 +120,7 @@ class LogisticsWaybillServiceImplTest {
 
     @Test
     void createWaybill_doesNotCreateWaybillWhenNoOnlineDeviceExists() {
-        TradeOrderDO order = new TradeOrderDO().setId(10L).setNo("T10").setStatus(10).setDeliveryType(1)
+        TradeOrderDO order = undeliveredOrder().setNo("T10")
                 .setRefundStatus(TradeOrderRefundStatusEnum.NONE.getStatus());
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(order);
         when(accountMapper.selectDefaultEnabled()).thenReturn(account());
@@ -137,7 +137,7 @@ class LogisticsWaybillServiceImplTest {
 
     @Test
     void createWaybill_timeoutPersistsUnknownAndDoesNotCreatePrintTask() {
-        TradeOrderDO order = new TradeOrderDO().setId(10L).setNo("T10").setStatus(10).setDeliveryType(1)
+        TradeOrderDO order = undeliveredOrder().setNo("T10")
                 .setRefundStatus(TradeOrderRefundStatusEnum.NONE.getStatus());
         TradeLogisticsAccountDO account = account();
         TradeLogisticsPrintDeviceDO device = readyDevice();
@@ -223,7 +223,7 @@ class LogisticsWaybillServiceImplTest {
 
     @Test
     void siblingSubOrdersUseTheirOwnMerchantSettingsAndDevices() {
-        TradeOrderDO order = new TradeOrderDO().setId(10L).setNo("T10").setStatus(10).setDeliveryType(1)
+        TradeOrderDO order = undeliveredOrder().setNo("T10")
                 .setRefundStatus(TradeOrderRefundStatusEnum.NONE.getStatus());
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(order);
         when(orderSubMapper.selectById(21L)).thenReturn(TradeOrderSubDO.builder().id(21L).orderId(10L)
@@ -350,6 +350,7 @@ class LogisticsWaybillServiceImplTest {
 
     private TradeOrderDO undeliveredOrder() {
         return new TradeOrderDO().setId(10L).setStatus(10).setDeliveryType(1)
+                .setReceiverName("测试").setReceiverMobile("13800000000").setReceiverAreaId(110105).setReceiverDetailAddress("测试路1号")
                 .setRefundStatus(TradeOrderRefundStatusEnum.NONE.getStatus());
     }
 
@@ -403,7 +404,7 @@ class LogisticsWaybillServiceImplTest {
 
     @Test
     void createWaybill_refundingOrderIsRejectedBeforeCallingSf() {
-        TradeOrderDO order = new TradeOrderDO().setId(10L).setNo("T10").setStatus(10).setDeliveryType(1)
+        TradeOrderDO order = undeliveredOrder().setNo("T10")
                 .setRefundStatus(TradeOrderRefundStatusEnum.PART.getStatus());
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(order);
 
@@ -417,7 +418,7 @@ class LogisticsWaybillServiceImplTest {
 
     @Test
     void createWaybill_existingTaskReturnsSameJobWithoutCallingSfAgain() {
-        TradeOrderDO order = new TradeOrderDO().setId(10L).setNo("T10").setStatus(10).setDeliveryType(1)
+        TradeOrderDO order = undeliveredOrder().setNo("T10")
                 .setRefundStatus(TradeOrderRefundStatusEnum.NONE.getStatus());
         TradeLogisticsWaybillDO waybill = new TradeLogisticsWaybillDO().setId(3L).setOrderId(10L)
                 .setOrderNo("T10").setStatus(LogisticsWaybillStatusEnum.CREATED.name());
@@ -436,7 +437,7 @@ class LogisticsWaybillServiceImplTest {
 
     @Test
     void createWaybill_failedTaskCreatesFreshPrintTaskWithoutCallingSfAgain() {
-        TradeOrderDO order = new TradeOrderDO().setId(10L).setNo("T10").setStatus(10).setDeliveryType(1)
+        TradeOrderDO order = undeliveredOrder().setNo("T10")
                 .setRefundStatus(TradeOrderRefundStatusEnum.NONE.getStatus());
         TradeLogisticsWaybillDO waybill = new TradeLogisticsWaybillDO().setId(3L).setOrderId(10L)
                 .setOrderNo("T10").setWaybillNo("SF1164867434966")
@@ -466,7 +467,7 @@ class LogisticsWaybillServiceImplTest {
 
     @Test
     void createWaybill_createdWithoutTaskUsesPrivateStorageWithoutCreatingSfOrderAgain() {
-        TradeOrderDO order = new TradeOrderDO().setId(10L).setNo("T10").setStatus(10).setDeliveryType(1)
+        TradeOrderDO order = undeliveredOrder().setNo("T10")
                 .setRefundStatus(TradeOrderRefundStatusEnum.NONE.getStatus());
         TradeLogisticsAccountDO account = account();
         TradeLogisticsWaybillDO waybill = new TradeLogisticsWaybillDO().setId(3L).setOrderId(10L)
@@ -506,7 +507,7 @@ class LogisticsWaybillServiceImplTest {
 
     @Test
     void createWaybill_delegatedTaskKeepsDelegateMerchantForMerchantScopedDevice() {
-        TradeOrderDO order = new TradeOrderDO().setId(10L).setNo("T10").setStatus(10).setDeliveryType(1)
+        TradeOrderDO order = undeliveredOrder().setNo("T10")
                 .setRefundStatus(TradeOrderRefundStatusEnum.NONE.getStatus());
         TradeLogisticsAccountDO account = account();
         TradeLogisticsWaybillDO waybill = new TradeLogisticsWaybillDO().setId(3L).setOrderId(10L)
@@ -542,7 +543,7 @@ class LogisticsWaybillServiceImplTest {
 
     @Test
     void createWaybill_activeWechatWaybillIsRejected() {
-        TradeOrderDO order = new TradeOrderDO().setId(10L).setNo("T10").setStatus(10).setDeliveryType(1)
+        TradeOrderDO order = undeliveredOrder().setNo("T10")
                 .setRefundStatus(TradeOrderRefundStatusEnum.NONE.getStatus());
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(order);
         when(wechatWaybillMapper.selectByOrderIdForUpdate(10L)).thenReturn(new TradeWechatLogisticsWaybillDO()
@@ -560,7 +561,7 @@ class LogisticsWaybillServiceImplTest {
 
     @Test
     void createWaybill_cancelledWaybillCreatesNewAttemptWithUniqueProviderOrderNo() {
-        TradeOrderDO order = new TradeOrderDO().setId(10L).setNo("T10").setStatus(10).setDeliveryType(1)
+        TradeOrderDO order = undeliveredOrder().setNo("T10")
                 .setRefundStatus(TradeOrderRefundStatusEnum.NONE.getStatus());
         TradeLogisticsWaybillDO cancelled = new TradeLogisticsWaybillDO().setId(3L).setOrderId(10L)
                 .setProviderOrderNo("YD-null-10").setStatus(LogisticsWaybillStatusEnum.CANCELLED.name());
@@ -588,7 +589,7 @@ class LogisticsWaybillServiceImplTest {
 
     @Test
     void createWaybill_deviceWithoutSavedPrinterUsesWorkstationDefault() {
-        TradeOrderDO order = new TradeOrderDO().setId(10L).setNo("T10").setStatus(10).setDeliveryType(1)
+        TradeOrderDO order = undeliveredOrder().setNo("T10")
                 .setRefundStatus(TradeOrderRefundStatusEnum.NONE.getStatus());
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(order);
         when(accountMapper.selectDefaultEnabled()).thenReturn(account());

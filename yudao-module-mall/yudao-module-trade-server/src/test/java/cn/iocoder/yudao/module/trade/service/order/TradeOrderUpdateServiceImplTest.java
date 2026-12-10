@@ -8,6 +8,10 @@ import cn.iocoder.yudao.module.pay.api.refund.PayRefundApi;
 import cn.iocoder.yudao.module.pay.api.refund.dto.PayRefundRespDTO;
 import cn.iocoder.yudao.module.pay.enums.refund.PayRefundStatusEnum;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderRefundReqVO;
+import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderUpdateAddressReqVO;
+import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsWaybillMapper;
+import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeWechatLogisticsWaybillMapper;
+import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsWaybillDO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderUpdatePriceReqVO;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderCreateReqVO;
 import cn.iocoder.yudao.module.trade.convert.order.TradeOrderConvert;
@@ -38,6 +42,40 @@ import static org.mockito.Mockito.*;
 class TradeOrderUpdateServiceImplTest {
 
     private final TradeOrderUpdateServiceImpl service = new TradeOrderUpdateServiceImpl();
+
+    @Test
+    void updateOrderAddress_rejectsActiveLabelAndPartlyShippedOrders() {
+        TradeOrderMapper orders = mock(TradeOrderMapper.class);
+        TradeOrderSubMapper subs = mock(TradeOrderSubMapper.class);
+        TradeLogisticsWaybillMapper waybills = mock(TradeLogisticsWaybillMapper.class);
+        ReflectionTestUtils.setField(service, "tradeOrderMapper", orders);
+        ReflectionTestUtils.setField(service, "tradeOrderSubMapper", subs);
+        ReflectionTestUtils.setField(service, "wechatWaybillMapper", mock(TradeWechatLogisticsWaybillMapper.class));
+        ReflectionTestUtils.setField(service, "waybillMapper", waybills);
+        when(orders.selectByIdForUpdate(1L)).thenReturn(new TradeOrderDO().setId(1L).setStatus(10));
+        var request = new TradeOrderUpdateAddressReqVO().setId(1L).setReceiverName("测试");
+        when(waybills.selectActiveByOrderId(1L)).thenReturn(new TradeLogisticsWaybillDO()).thenReturn(null);
+        assertThrows(ServiceException.class, () -> service.updateOrderAddress(request));
+        when(subs.selectListByOrderId(1L)).thenReturn(List.of(new TradeOrderSubDO().setStatus(20)));
+        assertThrows(ServiceException.class, () -> service.updateOrderAddress(request));
+        verify(orders, never()).updateById(any(TradeOrderDO.class));
+        when(subs.selectListByOrderId(1L)).thenReturn(List.of(new TradeOrderSubDO().setStatus(10)));
+        service.updateOrderAddress(request);
+        verify(orders).updateById(any(TradeOrderDO.class));
+    }
+
+    @Test
+    void updateOrderPrice_rejectsCancelledUnpaidOrderAndSecondDiscount() {
+        TradeOrderMapper orders = mock(TradeOrderMapper.class);
+        ReflectionTestUtils.setField(service, "tradeOrderMapper", orders);
+        var order = new TradeOrderDO().setId(1L).setStatus(40).setPayStatus(false).setAdjustPrice(0);
+        when(orders.selectByIdForUpdate(1L)).thenReturn(order);
+        var request = new TradeOrderUpdatePriceReqVO().setId(1L).setAdjustPrice(10);
+        assertThrows(ServiceException.class, () -> service.updateOrderPrice(request));
+        order.setStatus(0).setAdjustPrice(-50);
+        assertThrows(ServiceException.class, () -> service.updateOrderPrice(request));
+        verify(orders, never()).updateById(any(TradeOrderDO.class));
+    }
 
     @Test
     void receiveOrder_doesNotCompleteManagedOrderBeforeWeChatConfirms() {
@@ -153,7 +191,7 @@ class TradeOrderUpdateServiceImplTest {
         ReflectionTestUtils.setField(service, "payOrderApi", payOrderApi);
         TradeOrderDO order = new TradeOrderDO().setId(1L).setPayOrderId(20L).setPayStatus(false)
                 .setAdjustPrice(0).setPayPrice(100).setStatus(TradeOrderStatusEnum.UNPAID.getStatus());
-        when(orderMapper.selectById(1L)).thenReturn(order);
+        when(orderMapper.selectByIdForUpdate(1L)).thenReturn(order);
         when(itemMapper.selectListByOrderId(1L)).thenReturn(List.of(
                 new TradeOrderItemDO().setId(101L).setOrderId(1L).setSubOrderId(10L).setMerchantId(2L)
                         .setSpuName("西湖龙井").setPrice(60).setCount(1).setAdjustPrice(0).setPayPrice(60),

@@ -13,6 +13,9 @@ import jakarta.annotation.Resource;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Collection;
+import java.util.Map;
+
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 
 /**
@@ -26,6 +29,11 @@ public class CombinationRecordApiImpl implements CombinationRecordApi {
 
     @Resource
     private CombinationRecordService combinationRecordService;
+
+    @Override
+    public CommonResult<Map<Long, Integer>> getStatusesByOrderIds(Collection<Long> orderIds) {
+        return success(combinationRecordService.getStatusesByOrderIds(orderIds));
+    }
 
     @Override
     public CommonResult<Boolean> validateCombinationRecord(Long userId, Long activityId, Long headId, Long skuId, Integer count) {

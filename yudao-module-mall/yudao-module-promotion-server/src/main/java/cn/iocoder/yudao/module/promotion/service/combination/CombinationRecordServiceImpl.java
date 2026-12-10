@@ -281,6 +281,12 @@ public class CombinationRecordServiceImpl implements CombinationRecordService {
     }
 
     @Override
+    public Map<Long, Integer> getStatusesByOrderIds(Collection<Long> orderIds) {
+        return convertMap(combinationRecordMapper.selectList(CombinationRecordDO::getOrderId, orderIds),
+                CombinationRecordDO::getOrderId, CombinationRecordDO::getStatus);
+    }
+
+    @Override
     public CombinationRecordDO getCombinationRecordById(Long id) {
         return combinationRecordMapper.selectById(id);
     }

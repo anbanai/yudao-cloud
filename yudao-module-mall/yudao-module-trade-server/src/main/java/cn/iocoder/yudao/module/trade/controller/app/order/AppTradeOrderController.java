@@ -123,6 +123,7 @@ public class AppTradeOrderController {
                 deliveryExpressService.getDeliveryExpress(order.getLogisticsId()) : null;
         // 2.3 最终组合
         AppTradeOrderDetailRespVO result = TradeOrderConvert.INSTANCE.convert02(order, orderItems, tradeOrderProperties, express);
+        result.setCombinationStatus(tradeOrderQueryService.getCombinationStatuses(List.of(order)).get(id));
         result.setSubOrders(BeanUtils.toBean(subOrders, AppTradeOrderSubRespVO.class));
         result.setWechatReceipt(tradeWechatShippingService.getReceipts(List.of(order)).get(order.getId()));
         return success(result);
@@ -156,6 +157,8 @@ public class AppTradeOrderController {
         }
         // 最终组合
         PageResult<AppTradeOrderPageItemRespVO> result = TradeOrderConvert.INSTANCE.convertPage02(pageResult, orderItems);
+        Map<Long, Integer> combinationStatuses = tradeOrderQueryService.getCombinationStatuses(pageResult.getList());
+        result.getList().forEach(row -> row.setCombinationStatus(combinationStatuses.get(row.getId())));
         Map<Long, TradeWechatShippingService.Receipt> receipts = tradeWechatShippingService.getReceipts(pageResult.getList());
         result.getList().forEach(order -> order.setWechatReceipt(receipts.get(order.getId())));
         return success(result);

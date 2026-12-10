@@ -20,6 +20,9 @@ public class AfterSaleDetailRespVO extends AfterSaleBaseVO {
     @Schema(description = "支付退款状态：0 待处理，10 成功，20 失败")
     private Integer payRefundStatus;
 
+    @Schema(description = "退货物流公司名称")
+    private String logisticsName;
+
     /**
      * 订单基本信息
      */

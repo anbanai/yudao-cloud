@@ -16,6 +16,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -70,6 +71,17 @@ class MerchantTradeOrderControllerTest {
         var receiver = controller.getDetail(22L).getCheckedData().getReceiver();
         org.assertj.core.api.Assertions.assertThat(receiver).extracting("name", "mobile", "areaId", "detailAddress")
                 .containsExactly("收件人", "13800000000", 330110, "仓前路一号");
+    }
+
+    @Test
+    void getDetail_prefersOwnRemarkAndPreservesHistoricalWholeOrderRemark() {
+        when(merchantSecurityService.requireOperatingMerchantId()).thenReturn(11L);
+        TradeOrderSubDO own = new TradeOrderSubDO().setId(22L).setOrderId(33L).setMerchantId(11L);
+        when(orderSubMapper.selectByIdAndMerchantId(22L, 11L)).thenReturn(own);
+        when(orderQueryService.getOrder(33L)).thenReturn(new TradeOrderDO().setUserRemark("旧版整单备注"));
+        assertThat(controller.getDetail(22L).getCheckedData().getBuyerRemark()).isEqualTo("旧版整单备注");
+        own.setBuyerRemark("本商家专属");
+        assertThat(controller.getDetail(22L).getCheckedData().getBuyerRemark()).isEqualTo("本商家专属");
     }
 
     @Test

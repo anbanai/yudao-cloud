@@ -25,6 +25,8 @@ import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.
 import static cn.iocoder.yudao.module.trade.convert.delivery.DeliveryExpressTemplateConvert.INSTANCE;
 import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.EXPRESS_TEMPLATE_NAME_DUPLICATE;
 import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.EXPRESS_TEMPLATE_NOT_EXISTS;
+import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.EXPRESS_TEMPLATE_RULES_MISSING;
+import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.EXPRESS_TEMPLATE_AREA_DUPLICATE;
 
 /**
  * 快递运费模板 Service 实现类
@@ -47,6 +49,7 @@ public class DeliveryExpressTemplateServiceImpl implements DeliveryExpressTempla
     public Long createDeliveryExpressTemplate(DeliveryExpressTemplateCreateReqVO createReqVO) {
         // 校验模板名是否唯一
         validateTemplateNameUnique(createReqVO.getName(), null);
+        validateRules(createReqVO.getCharges(), createReqVO.getFrees());
 
         // 插入
         DeliveryExpressTemplateDO template = INSTANCE.convert(createReqVO);
@@ -73,6 +76,7 @@ public class DeliveryExpressTemplateServiceImpl implements DeliveryExpressTempla
         validateDeliveryExpressTemplateExists(updateReqVO.getId());
         // 校验模板名是否唯一
         validateTemplateNameUnique(updateReqVO.getName(), updateReqVO.getId());
+        validateRules(updateReqVO.getCharges(), updateReqVO.getFrees());
 
         // 更新运费从表
         updateExpressTemplateCharge(updateReqVO.getId(), updateReqVO.getChargeMode(), updateReqVO.getCharges());
@@ -81,6 +85,29 @@ public class DeliveryExpressTemplateServiceImpl implements DeliveryExpressTempla
         // 更新模板主表
         DeliveryExpressTemplateDO updateObj = INSTANCE.convert(updateReqVO);
         expressTemplateMapper.updateById(updateObj);
+    }
+
+    static void validateRules(List<DeliveryExpressTemplateChargeBaseVO> charges, List<DeliveryExpressTemplateFreeBaseVO> frees) {
+        if (CollUtil.isEmpty(charges) && CollUtil.isEmpty(frees)) {
+            throw exception(EXPRESS_TEMPLATE_RULES_MISSING);
+        }
+        if (CollUtil.isNotEmpty(charges)) {
+            validateDistinctAreas(charges.stream().map(DeliveryExpressTemplateChargeBaseVO::getAreaIds).toList());
+        }
+        if (CollUtil.isNotEmpty(frees)) {
+            validateDistinctAreas(frees.stream().map(DeliveryExpressTemplateFreeBaseVO::getAreaIds).toList());
+        }
+    }
+
+    private static void validateDistinctAreas(List<List<Integer>> areaGroups) {
+        Set<Integer> seen = new HashSet<>();
+        for (List<Integer> areas : areaGroups) {
+            for (Integer area : areas) {
+                if (!seen.add(area)) {
+                    throw exception(EXPRESS_TEMPLATE_AREA_DUPLICATE);
+                }
+            }
+        }
     }
 
     private void updateExpressTemplateFree(Long templateId, List<DeliveryExpressTemplateFreeBaseVO> frees) {

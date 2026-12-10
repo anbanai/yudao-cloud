@@ -13,6 +13,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TradeOrderSubOrderAssemblerTest {
 
     @Test
+    void merchantRemarksStayWithTheirOwnFulfilmentOrder() {
+        var order = new TradeOrderDO().setId(1L);
+        var items = List.of(item(1L, "茶商", 100, 1, 0, 0, 0, 0, 0, 0, 100),
+                item(2L, "茶商", 100, 1, 0, 0, 0, 0, 0, 0, 100));
+        var groups = TradeOrderSubOrderAssembler.assemble(order, items, java.util.Map.of(1L, "先寄", 99L, "无关"));
+        assertThat(groups.get(0).subOrder().getBuyerRemark()).isEqualTo("先寄");
+        assertThat(groups.get(1).subOrder().getBuyerRemark()).isNull();
+    }
+
+    @Test
     void assemble_groupsItemsAndPreservesOrderPriceBreakdown() {
         TradeOrderDO order = new TradeOrderDO().setId(50L).setUserId(2L).setStatus(0)
                 .setDeliveryType(1).setPayPrice(280);

@@ -50,6 +50,7 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
     default PageResult<TradeOrderDO> selectPage(TradeOrderPageReqVO reqVO, Set<Long> userIds) {
         return selectPage(reqVO, new LambdaQueryWrapperX<TradeOrderDO>()
                 .likeIfPresent(TradeOrderDO::getNo, reqVO.getNo())
+                .eqIfPresent(TradeOrderDO::getReceiverMobile, reqVO.getReceiverMobile())
                 .eq(reqVO.getUserId() != null, TradeOrderDO::getUserId, reqVO.getUserId())
                 .eqIfPresent(TradeOrderDO::getDeliveryType, reqVO.getDeliveryType())
                 .inIfPresent(TradeOrderDO::getUserId, userIds)
@@ -61,6 +62,9 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
                 .inIfPresent(TradeOrderDO::getPickUpStoreId, reqVO.getPickUpStoreIds())
                 .likeIfPresent(TradeOrderDO::getPickUpVerifyCode, reqVO.getPickUpVerifyCode())
                 .betweenIfPresent(TradeOrderDO::getCreateTime, reqVO.getCreateTime())
+                .apply(cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getMerchantName()),
+                        "EXISTS (SELECT 1 FROM trade_order_sub sub WHERE sub.order_id = trade_order.id " +
+                                "AND sub.deleted = FALSE AND sub.merchant_name LIKE {0})", "%" + reqVO.getMerchantName() + "%")
                 .apply(cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getProductName()),
                         "EXISTS (SELECT 1 FROM trade_order_item toi WHERE toi.order_id = trade_order.id " +
                                 "AND toi.spu_name LIKE {0})", "%" + reqVO.getProductName() + "%")
@@ -79,6 +83,7 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
                 .selectSum(TradeOrderDO::getPayPrice, "price")  // 售后状态对应的支付金额
                 .selectSum(TradeOrderDO::getProductCount, "productCount") // 售后状态对应的商品数量
                 .likeIfPresent(TradeOrderDO::getNo, reqVO.getNo())
+                .eqIfPresent(TradeOrderDO::getReceiverMobile, reqVO.getReceiverMobile())
                 .eq(reqVO.getUserId() != null, TradeOrderDO::getUserId, reqVO.getUserId())
                 .eqIfPresent(TradeOrderDO::getDeliveryType, reqVO.getDeliveryType())
                 .inIfPresent(TradeOrderDO::getUserId, userIds)
@@ -90,13 +95,16 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
                 .inIfPresent(TradeOrderDO::getPickUpStoreId, reqVO.getPickUpStoreIds())
                 .likeIfPresent(TradeOrderDO::getPickUpVerifyCode, reqVO.getPickUpVerifyCode())
                 .betweenIfPresent(TradeOrderDO::getCreateTime, reqVO.getCreateTime())
+                .apply(cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getMerchantName()),
+                        "EXISTS (SELECT 1 FROM trade_order_sub sub WHERE sub.order_id = t.id " +
+                                "AND sub.deleted = FALSE AND sub.merchant_name LIKE {0})", "%" + reqVO.getMerchantName() + "%")
                 .apply(cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getProductName()),
-                        "EXISTS (SELECT 1 FROM trade_order_item toi WHERE toi.order_id = trade_order.id " +
+                        "EXISTS (SELECT 1 FROM trade_order_item toi WHERE toi.order_id = t.id " +
                                 "AND toi.spu_name LIKE {0})", "%" + reqVO.getProductName() + "%")
                 .inSql(TradeOrderStatusEnum.isUndelivered(reqVO.getStatus()), TradeOrderDO::getId, PENDING_SHIPMENT_ORDER_IDS)
                 .groupBy(TradeOrderDO::getRefundStatus) // 按售后状态分组
                 .apply(cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getSubNo()),
-                        "EXISTS (SELECT 1 FROM trade_order_sub tos WHERE tos.order_id = trade_order.id " +
+                        "EXISTS (SELECT 1 FROM trade_order_sub tos WHERE tos.order_id = t.id " +
                                 "AND tos.no LIKE {0})", "%" + reqVO.getSubNo() + "%"));
     }
 

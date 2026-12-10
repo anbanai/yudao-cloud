@@ -87,7 +87,10 @@ public class TradeOrderController {
             orderItems = orderItems.stream().filter(TradeOrderItemDO::isPendingShipmentItem).toList();
         }
         // 最终组合
-        return success(TradeOrderConvert.INSTANCE.convertPage(pageResult, orderItems, userMap));
+        PageResult<TradeOrderPageItemRespVO> result = TradeOrderConvert.INSTANCE.convertPage(pageResult, orderItems, userMap);
+        Map<Long, Integer> combinationStatuses = tradeOrderQueryService.getCombinationStatuses(pageResult.getList());
+        result.getList().forEach(row -> row.setCombinationStatus(combinationStatuses.get(row.getId())));
+        return success(result);
     }
 
     @GetMapping("/summary")
@@ -147,6 +150,7 @@ public class TradeOrderController {
                 memberUserApi.getUser(order.getBrokerageUserId()).getCheckedData() : null;
         List<TradeOrderLogDO> orderLogs = tradeOrderLogService.getOrderLogListByOrderId(id);
         TradeOrderDetailRespVO result = TradeOrderConvert.INSTANCE.convert(order, orderItems, orderLogs, user, brokerageUser);
+        result.setCombinationStatus(tradeOrderQueryService.getCombinationStatuses(List.of(order)).get(id));
         result.setSubOrders(BeanUtils.toBean(subOrders, TradeOrderSubRespVO.class));
         List<TradeWechatShippingTaskDO> shippingTasks = tradeWechatShippingService.getTasks(id);
         result.setWechatShipping(TradeOrderWechatShippingRespVO.summarize(shippingTasks));
@@ -192,7 +196,7 @@ public class TradeOrderController {
     @PutMapping("/update-price")
     @Operation(summary = "订单调价")
     @PreAuthorize("@ss.hasPermission('trade:order:update')")
-    public CommonResult<Boolean> updateOrderPrice(@RequestBody TradeOrderUpdatePriceReqVO reqVO) {
+    public CommonResult<Boolean> updateOrderPrice(@Valid @RequestBody TradeOrderUpdatePriceReqVO reqVO) {
         tradeOrderUpdateService.updateOrderPrice(reqVO);
         return success(true);
     }
@@ -200,7 +204,7 @@ public class TradeOrderController {
     @PutMapping("/update-address")
     @Operation(summary = "修改订单收货地址")
     @PreAuthorize("@ss.hasPermission('trade:order:update')")
-    public CommonResult<Boolean> updateOrderAddress(@RequestBody TradeOrderUpdateAddressReqVO reqVO) {
+    public CommonResult<Boolean> updateOrderAddress(@Valid @RequestBody TradeOrderUpdateAddressReqVO reqVO) {
         tradeOrderUpdateService.updateOrderAddress(reqVO);
         return success(true);
     }

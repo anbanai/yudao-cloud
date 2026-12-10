@@ -180,8 +180,15 @@ class SfLogisticsClientTest {
                 .setSenderDistrict("高新区").setSenderAddress("天府大道 1 号");
     }
 
+    @Test
+    void incompleteReceiverIsRejectedLocallyWithoutIncludingPrivateValues() {
+        var order = order().setReceiverMobile(" ");
+        assertThatThrownBy(() -> SfLogisticsClient.buildCreateRequest(config(), "test", order, List.of(), Map.of()))
+                .hasMessageContaining("收件资料不完整").hasMessageNotContaining(order.getReceiverDetailAddress());
+    }
+
     private static TradeOrderDO order() {
         return new TradeOrderDO().setReceiverName("收件人").setReceiverMobile("13900139000")
-                .setReceiverDetailAddress("世纪城 1 号");
+                .setReceiverAreaId(510107).setReceiverDetailAddress("世纪城 1 号");
     }
 }

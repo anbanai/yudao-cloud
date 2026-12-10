@@ -50,6 +50,8 @@ import cn.iocoder.yudao.module.trade.dal.dataobject.delivery.DeliveryPickUpStore
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
+import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsWaybillMapper;
+import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeWechatLogisticsWaybillMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderItemMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderSubMapper;
@@ -109,6 +111,10 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
 
     @Resource
     private TradeOrderSubMapper tradeOrderSubMapper;
+    @Resource
+    private TradeLogisticsWaybillMapper waybillMapper;
+    @Resource
+    private TradeWechatLogisticsWaybillMapper wechatWaybillMapper;
     @Resource
     private MemberConfigApi memberConfigApi;
     @Resource
@@ -219,7 +225,7 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
         // 3. 保存订单
         tradeOrderMapper.insert(order);
         orderItems.forEach(orderItem -> orderItem.setOrderId(order.getId()));
-        createSubOrders(order, orderItems);
+        createSubOrders(order, orderItems, createReqVO.getMerchantRemarks());
         tradeOrderItemMapper.insertBatch(orderItems);
 
         // 4. 订单创建后的逻辑
@@ -228,13 +234,13 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
     }
 
     /** 按商家创建履约订单，支付仍由主订单统一承载。 */
-    private void createSubOrders(TradeOrderDO order, List<TradeOrderItemDO> orderItems) {
+    private void createSubOrders(TradeOrderDO order, List<TradeOrderItemDO> orderItems, Map<Long, String> merchantRemarks) {
         orderItems.forEach(item -> {
             if (item.getMerchantId() == null || StrUtil.isBlank(item.getMerchantName())) {
                 throw exception(ORDER_CREATE_MERCHANT_REQUIRED);
             }
         });
-        for (TradeOrderSubOrderAssembler.Group group : TradeOrderSubOrderAssembler.assemble(order, orderItems)) {
+        for (TradeOrderSubOrderAssembler.Group group : TradeOrderSubOrderAssembler.assemble(order, orderItems, merchantRemarks)) {
             TradeOrderSubDO subOrder = group.subOrder()
                     .setNo(tradeNoRedisDAO.generate(TradeNoRedisDAO.TRADE_ORDER_NO_PREFIX));
             tradeOrderSubMapper.insert(subOrder);
@@ -918,13 +924,11 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
     }
 
     @Override
+    @TradeOrderLog(operateType = TradeOrderOperateTypeEnum.ADMIN_UPDATE_REMARK)
     public void updateOrderRemark(TradeOrderRemarkReqVO reqVO) {
-        // 校验并获得交易订单
-        validateOrderExists(reqVO.getId());
-
-        // 更新
-        TradeOrderDO order = TradeOrderConvert.INSTANCE.convert(reqVO);
-        tradeOrderMapper.updateById(order);
+        TradeOrderDO existing = validateOrderExists(reqVO.getId());
+        tradeOrderMapper.updateById(TradeOrderConvert.INSTANCE.convert(reqVO));
+        TradeOrderLogUtils.setOrderInfo(existing.getId(), existing.getStatus(), existing.getStatus());
     }
 
     @Override
@@ -932,12 +936,18 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
     @TradeOrderLog(operateType = TradeOrderOperateTypeEnum.ADMIN_UPDATE_PRICE)
     public void updateOrderPrice(TradeOrderUpdatePriceReqVO reqVO) {
         // 1.1 校验交易订单
-        TradeOrderDO order = validateOrderExists(reqVO.getId());
+        TradeOrderDO order = tradeOrderMapper.selectByIdForUpdate(reqVO.getId());
+        if (order == null) {
+            throw exception(ORDER_NOT_FOUND);
+        }
         if (order.getPayStatus()) {
             throw exception(ORDER_UPDATE_PRICE_FAIL_PAID);
         }
         // 1.2 校验调价金额是否变化
-        if (order.getAdjustPrice() > 0) {
+        if (!TradeOrderStatusEnum.isUnpaid(order.getStatus())) {
+            throw exception(ORDER_UPDATE_PRICE_FAIL_STATUS);
+        }
+        if (order.getAdjustPrice() != 0) {
             throw exception(ORDER_UPDATE_PRICE_FAIL_ALREADY);
         }
         // 1.3 支付价格不能为 0
@@ -1007,13 +1017,24 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     @TradeOrderLog(operateType = TradeOrderOperateTypeEnum.ADMIN_UPDATE_ADDRESS)
     public void updateOrderAddress(TradeOrderUpdateAddressReqVO reqVO) {
-        // 校验交易订单
-        TradeOrderDO order = validateOrderExists(reqVO.getId());
-        // 只有待发货状态，才可以修改订单收货地址；
+        TradeOrderDO order = tradeOrderMapper.selectByIdForUpdate(reqVO.getId());
+        if (order == null) {
+            throw exception(ORDER_NOT_FOUND);
+        }
         if (!TradeOrderStatusEnum.isUndelivered(order.getStatus())) {
             throw exception(ORDER_UPDATE_ADDRESS_FAIL_STATUS_NOT_DELIVERED);
+        }
+        // 拆单订单可能已有部分包裹发货，此时主单仍是待发货。
+        boolean partiallyDelivered = tradeOrderSubMapper.selectListByOrderId(order.getId()).stream()
+                .anyMatch(sub -> sub.getDeliveryTime() != null || TradeOrderStatusEnum.isDelivered(sub.getStatus())
+                        || TradeOrderStatusEnum.isCompleted(sub.getStatus()));
+        var wechatWaybill = wechatWaybillMapper.selectByOrderId(order.getId());
+        if (partiallyDelivered || waybillMapper.selectActiveByOrderId(order.getId()) != null
+                || (wechatWaybill != null && List.of("CREATING", "CREATED", "UNKNOWN").contains(wechatWaybill.getStatus()))) {
+            throw exception(ORDER_UPDATE_ADDRESS_FAIL_SHIPMENT_STARTED);
         }
 
         // 更新

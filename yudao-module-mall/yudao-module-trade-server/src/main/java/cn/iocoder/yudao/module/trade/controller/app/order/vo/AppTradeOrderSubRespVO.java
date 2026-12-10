@@ -10,6 +10,7 @@ public class AppTradeOrderSubRespVO {
     private String no;
     private Long merchantId;
     private String merchantName;
+    private String buyerRemark;
     private Integer status;
     private Integer productCount;
     private Integer totalPrice;

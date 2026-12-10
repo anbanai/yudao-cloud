@@ -22,6 +22,8 @@ import java.util.Map;
  */
 public interface CombinationRecordService {
 
+    Map<Long, Integer> getStatusesByOrderIds(Collection<Long> orderIds);
+
     /**
      * 【下单前】校验是否满足拼团活动条件
      *

@@ -58,6 +58,11 @@ public class AppTradeOrderSettlementRespVO {
     @Data
     public static class Item {
 
+        @Schema(description = "商家编号")
+        private Long merchantId;
+        @Schema(description = "商家名称")
+        private String merchantName;
+
         // ========== SPU 信息 ==========
 
         @Schema(description = "品类编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "2048")

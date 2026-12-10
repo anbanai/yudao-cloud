@@ -20,6 +20,7 @@ import cn.iocoder.yudao.module.trade.service.aftersale.AfterSaleReturnShipmentSe
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
 import cn.iocoder.yudao.module.trade.service.aftersale.AfterSaleLogService;
+import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressService;
 import cn.iocoder.yudao.module.trade.service.aftersale.AfterSaleService;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderQueryService;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderUpdateService;
@@ -64,6 +65,9 @@ public class AfterSaleController {
     @Resource
     private AfterSaleReturnShipmentService returnShipmentService;
 
+    @Resource
+    private DeliveryExpressService deliveryExpressService;
+
     @GetMapping("/page")
     @Operation(summary = "获得售后订单分页")
     @PreAuthorize("@ss.hasPermission('trade:after-sale:query')")
@@ -92,13 +96,17 @@ public class AfterSaleController {
         }
 
         // 查询订单
-        TradeOrderDO order = tradeOrderQueryService.getOrder(afterSale.getOrderId());
+        TradeOrderDO order = tradeOrderQueryService.getAdminOrderIncludingDeleted(afterSale.getOrderId());
         // 查询订单项
         TradeOrderItemDO orderItem = tradeOrderQueryService.getOrderItem(afterSale.getOrderItemId());
         // 拼接数据
         MemberUserRespDTO user = memberUserApi.getUser(afterSale.getUserId()).getCheckedData();
         List<AfterSaleLogDO> logs = afterSaleLogService.getAfterSaleLogList(afterSale.getId());
         AfterSaleDetailRespVO detail = AfterSaleConvert.INSTANCE.convert(afterSale, order, orderItem, user, logs);
+        if (afterSale.getLogisticsId() != null) {
+            var express = deliveryExpressService.getDeliveryExpress(afterSale.getLogisticsId());
+            if (express != null) detail.setLogisticsName(express.getName());
+        }
         if (AfterSaleStatusEnum.WAIT_REFUND.getStatus().equals(afterSale.getStatus()) && afterSale.getPayRefundId() != null) {
             PayRefundRespDTO refund = payRefundApi.getRefund(afterSale.getPayRefundId()).getCheckedData();
             detail.setPayRefundStatus(refund == null ? null : refund.getStatus());

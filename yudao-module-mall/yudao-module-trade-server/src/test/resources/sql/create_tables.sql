@@ -122,6 +122,7 @@ CREATE TABLE IF NOT EXISTS "trade_order_sub"
     "user_id"           bigint   NOT NULL,
     "merchant_id"       bigint   NOT NULL,
     "merchant_name"     varchar,
+    "buyer_remark"      varchar(200),
     "status"            int      NOT NULL,
     "product_count"     int      NOT NULL,
     "total_price"       int      NOT NULL DEFAULT 0,

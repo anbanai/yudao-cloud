@@ -35,6 +35,8 @@ public interface ErrorCodeConstants {
     ErrorCode ORDER_DELETE_FAIL_STATUS_NOT_CANCEL = new ErrorCode(1_011_000_029, "交易订单删除失败，订单不是【已取消】状态");
     ErrorCode ORDER_RECEIVE_FAIL_DELIVERY_TYPE_NOT_PICK_UP = new ErrorCode(1_011_000_030, "交易订单自提失败，收货方式不是【用户自提】");
     ErrorCode ORDER_UPDATE_ADDRESS_FAIL_STATUS_NOT_DELIVERED = new ErrorCode(1_011_000_031, "交易订单修改收货地址失败，原因：订单不是【待发货】状态");
+    ErrorCode ORDER_UPDATE_ADDRESS_FAIL_SHIPMENT_STARTED = new ErrorCode(1_011_000_050, "已有运单或包裹已发货，不能修改收货地址");
+    ErrorCode ORDER_UPDATE_PRICE_FAIL_STATUS = new ErrorCode(1_011_000_051, "仅待支付订单可以调价");
     ErrorCode ORDER_CREATE_FAIL_EXIST_UNPAID = new ErrorCode(1_011_000_032, "交易订单创建失败，原因：存在未付款订单");
     ErrorCode ORDER_CANCEL_PAID_FAIL = new ErrorCode(1_011_000_033, "交易订单取消支付失败，原因：订单不是【{}】状态");
     ErrorCode ORDER_UPDATE_PAID_ORDER_REFUNDED_FAIL_REFUND_NOT_FOUND = new ErrorCode(1_011_000_034, "交易订单更新支付订单退款状态失败，原因：退款单不存在");
@@ -123,6 +125,7 @@ public interface ErrorCodeConstants {
     ErrorCode LOGISTICS_DEVICE_AUTH_FAILED = new ErrorCode(1_011_004_303, "PrintBridge 设备认证失败");
     ErrorCode LOGISTICS_PRINT_TASK_NOT_EXISTS = new ErrorCode(1_011_004_304, "打印任务不存在");
     ErrorCode LOGISTICS_PRINT_TASK_INVALID_STATE = new ErrorCode(1_011_004_305, "打印任务状态不允许当前操作");
+    ErrorCode LOGISTICS_RECEIVER_INCOMPLETE = new ErrorCode(1_011_004_350, "收件资料不完整，请补全收件人、电话、地区和详细地址");
     ErrorCode LOGISTICS_WAYBILL_NOT_EXISTS = new ErrorCode(1_011_004_306, "顺丰运单不存在");
     ErrorCode LOGISTICS_WAYBILL_ALREADY_EXISTS = new ErrorCode(1_011_004_307, "订单已经存在有效顺丰运单");
     ErrorCode LOGISTICS_SF_API_FAILED = new ErrorCode(1_011_004_308, "调用顺丰开放平台失败：{}");
@@ -141,6 +144,8 @@ public interface ErrorCodeConstants {
 
     // ========== 物流 Template 模块 1-011-005-000 ==========
     ErrorCode EXPRESS_TEMPLATE_NAME_DUPLICATE = new ErrorCode(1_011_005_000, "已经存在该运费模板名");
+    ErrorCode EXPRESS_TEMPLATE_RULES_MISSING = new ErrorCode(1_011_005_002, "请至少设置一条计费或包邮规则");
+    ErrorCode EXPRESS_TEMPLATE_AREA_DUPLICATE = new ErrorCode(1_011_005_003, "同一地区不能重复设置同类运费规则");
     ErrorCode EXPRESS_TEMPLATE_NOT_EXISTS = new ErrorCode(1_011_005_001, "运费模板不存在");
 
     // ==========  物流 PICK_UP 模块 1-011-006-000 ==========

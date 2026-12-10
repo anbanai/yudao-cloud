@@ -37,6 +37,12 @@ public class TradeOrderPageReqVO extends PageParam {
     @Mobile
     private String userMobile;
 
+    @Schema(description = "收件人手机号")
+    private String receiverMobile;
+
+    @Schema(description = "履约商家名称")
+    private String merchantName;
+
     @Schema(description = "配送方式", example = "1")
     private Integer deliveryType;
 

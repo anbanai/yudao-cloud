@@ -28,6 +28,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.LOGISTICS_RECEIVER_INCOMPLETE;
+
 @Component
 public class SfLogisticsClient {
 
@@ -48,6 +51,10 @@ public class SfLogisticsClient {
     public static ObjectNode buildCreateRequest(TradeMerchantLogisticsConfigDO config, String providerOrderNo,
                                                 TradeOrderDO order, List<TradeOrderItemDO> items,
                                                 Map<Long, ProductSkuRespDTO> skuMap) {
+        if (StrUtil.hasBlank(order.getReceiverName(), order.getReceiverMobile(), order.getReceiverDetailAddress())
+                || order.getReceiverAreaId() == null || AreaUtils.getArea(order.getReceiverAreaId()) == null) {
+            throw exception(LOGISTICS_RECEIVER_INCOMPLETE);
+        }
         ObjectNode request = JsonNodeFactory.instance.objectNode();
         request.put("language", "zh-CN").put("orderId", providerOrderNo)
                 .put("monthlyCard", config.getMonthlyCard())

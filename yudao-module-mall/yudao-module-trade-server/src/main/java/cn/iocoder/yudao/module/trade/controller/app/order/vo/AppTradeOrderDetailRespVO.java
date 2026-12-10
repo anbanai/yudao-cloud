@@ -26,6 +26,9 @@ public class AppTradeOrderDetailRespVO {
     @Schema(description = "订单类型", requiredMode = Schema.RequiredMode.REQUIRED, example = "0")
     private Integer type;
 
+    @Schema(description = "拼团状态（0 进行中、1 成功、2 失败）")
+    private Integer combinationStatus;
+
     @Schema(description = "下单时间", requiredMode = Schema.RequiredMode.REQUIRED)
     private LocalDateTime createTime;
 

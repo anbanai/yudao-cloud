@@ -20,6 +20,10 @@ final class TradeOrderSubOrderAssembler {
     }
 
     static List<Group> assemble(TradeOrderDO order, List<TradeOrderItemDO> items) {
+        return assemble(order, items, null);
+    }
+
+    static List<Group> assemble(TradeOrderDO order, List<TradeOrderItemDO> items, Map<Long, String> merchantRemarks) {
         Map<Long, List<TradeOrderItemDO>> grouped = new LinkedHashMap<>();
         for (TradeOrderItemDO item : items) {
             grouped.computeIfAbsent(item.getMerchantId(), ignored -> new ArrayList<>()).add(item);
@@ -32,6 +36,7 @@ final class TradeOrderSubOrderAssembler {
                     .setUserId(order.getUserId())
                     .setMerchantId(first.getMerchantId())
                     .setMerchantName(first.getMerchantName())
+                    .setBuyerRemark(merchantRemarks == null ? null : merchantRemarks.get(first.getMerchantId()))
                     .setStatus(order.getStatus())
                     .setProductCount(sum(merchantItems, TradeOrderItemDO::getCount))
                     .setTotalPrice(sumProductPrices(merchantItems))

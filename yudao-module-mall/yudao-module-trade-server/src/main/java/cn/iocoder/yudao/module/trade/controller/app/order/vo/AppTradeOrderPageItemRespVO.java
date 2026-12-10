@@ -24,6 +24,9 @@ public class AppTradeOrderPageItemRespVO {
     @Schema(description = "订单类型", requiredMode = Schema.RequiredMode.REQUIRED, example = "0")
     private Integer type;
 
+    @Schema(description = "拼团状态（0 进行中、1 成功、2 失败）")
+    private Integer combinationStatus;
+
     @Schema(description = "订单状态", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     private Integer status;
 

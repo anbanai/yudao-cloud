@@ -17,12 +17,18 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import jakarta.validation.Valid;
+import java.util.Collection;
+import java.util.Map;
 
 @FeignClient(name = ApiConstants.NAME) // TODO 芋艿：fallbackFactory =
 @Tag(name = "RPC 服务 - 拼团记录")
 public interface CombinationRecordApi {
 
     String PREFIX = ApiConstants.PREFIX + "/combination-record";
+
+    @GetMapping(PREFIX + "/status-by-orders")
+    @Operation(summary = "批量查询订单的拼团状态")
+    CommonResult<Map<Long, Integer>> getStatusesByOrderIds(@RequestParam("orderIds") Collection<Long> orderIds);
 
     @GetMapping(PREFIX + "/validate")
     @Operation(summary = "校验是否满足拼团条件")

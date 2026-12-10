@@ -76,7 +76,7 @@ public class MerchantTradeOrderController {
         result.setOrderNo(order.getNo());
         result.setOrderCreateTime(order.getCreateTime());
         result.setTerminal(order.getTerminal());
-        result.setBuyerRemark(order.getUserRemark());
+        result.setBuyerRemark(subOrder.getBuyerRemark() != null ? subOrder.getBuyerRemark() : order.getUserRemark());
         MerchantOrderDetailRespVO.Receiver receiver = new MerchantOrderDetailRespVO.Receiver();
         receiver.setName(order.getReceiverName());
         receiver.setMobile(order.getReceiverMobile());

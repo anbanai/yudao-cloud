@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.trade.framework.delivery.core.client.dto.ExpressT
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 import static java.util.Collections.singleton;
 
@@ -21,6 +22,8 @@ import static java.util.Collections.singleton;
  * @author 芋道源码
  */
 public interface TradeOrderQueryService {
+
+    Map<Long, Integer> getCombinationStatuses(Collection<TradeOrderDO> orders);
 
     // =================== Order ===================
 

@@ -45,6 +45,18 @@ class TradeOrderQueryServiceImplTest {
     }
 
     @Test
+    void queryCombinationStatusesOnlyForVisibleCombinationOrders() {
+        var api = mock(cn.iocoder.yudao.module.promotion.api.combination.CombinationRecordApi.class);
+        ReflectionTestUtils.setField(service, "combinationRecordApi", api);
+        var ordinary = new TradeOrderDO().setId(1L).setType(0);
+        var group = new TradeOrderDO().setId(2L).setType(3);
+        when(api.getStatusesByOrderIds(List.of(2L))).thenReturn(
+                cn.iocoder.yudao.framework.common.pojo.CommonResult.success(Map.of(2L, 0)));
+        assertThat(service.getCombinationStatuses(List.of(ordinary))).isEmpty();
+        assertThat(service.getCombinationStatuses(List.of(ordinary, group))).isEqualTo(Map.of(2L, 0));
+    }
+
+    @Test
     void getExpressTrackList_usesSfForOrderLinkedToCreatedSfWaybill() {
         String trackingNo = "SF123456789";
         LocalDateTime eventTime = LocalDateTime.of(2026, 12, 8, 14, 0);

@@ -7,6 +7,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.hutool.extra.spring.SpringUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.member.api.user.MemberUserApi;
+import cn.iocoder.yudao.module.promotion.api.combination.CombinationRecordApi;
 import cn.iocoder.yudao.module.member.api.user.dto.MemberUserRespDTO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsTraceRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderPageReqVO;
@@ -70,6 +71,19 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
 
     @Resource
     private MemberUserApi memberUserApi;
+
+    @Resource
+    private CombinationRecordApi combinationRecordApi;
+
+    @Override
+    public Map<Long, Integer> getCombinationStatuses(Collection<TradeOrderDO> orders) {
+        List<Long> ids = orders.stream().filter(order -> TradeOrderTypeEnum.isCombination(order.getType()))
+                .map(TradeOrderDO::getId).distinct().toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        return combinationRecordApi.getStatusesByOrderIds(ids).getCheckedData();
+    }
 
     // =================== Order ===================
 

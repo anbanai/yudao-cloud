@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.member.api.level.MemberLevelApi;
+import cn.iocoder.yudao.module.member.api.user.MemberUserApi;
 import cn.iocoder.yudao.module.member.api.point.MemberPointApi;
 import cn.iocoder.yudao.module.member.enums.MemberExperienceBizTypeEnum;
 import cn.iocoder.yudao.module.member.enums.point.MemberPointBizTypeEnum;
@@ -227,6 +228,27 @@ class AfterSaleOrderStatusTest extends BaseDbUnitTest {
         verify(points).addPoint(1L, 100, returnPoints, "11");
         verifyNoMoreInteractions(points);
         verifyNoInteractions(pay);
+    }
+
+    @Test
+    void adminAfterSaleDetailKeepsOrderSnapshotAfterBuyerDeletion() {
+        Long id = apply(11);
+        jdbc.update("UPDATE trade_order SET status = 40 WHERE id = 1");
+        update.deleteOrder(1L, 1L);
+        assertThat(query.getOrder(1L, 1L)).isNull();
+
+        var users = mock(MemberUserApi.class);
+        when(users.getUser(1L)).thenReturn(CommonResult.success(null));
+        var controller = new AfterSaleController();
+        setField(controller, "afterSaleService", afterSale);
+        setField(controller, "tradeOrderQueryService", query);
+        setField(controller, "memberUserApi", users);
+        setField(controller, "afterSaleLogService", mock(AfterSaleLogService.class));
+
+        var detail = controller.getOrderDetail(id).getCheckedData();
+        assertThat(detail.getOrder()).isNotNull();
+        assertThat(detail.getOrder().getNo()).isEqualTo("T1");
+        assertThat(detail.getOrderItem().getId()).isEqualTo(11L);
     }
 
     private Long apply(long itemId) {
