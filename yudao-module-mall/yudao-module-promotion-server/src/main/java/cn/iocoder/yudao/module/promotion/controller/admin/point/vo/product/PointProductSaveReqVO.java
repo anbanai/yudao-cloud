@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.promotion.controller.admin.point.vo.product;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
@@ -11,12 +12,10 @@ public class PointProductSaveReqVO {
     @Schema(description = "积分商城商品编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "31718")
     private Long id;
 
-    @Schema(description = "积分商城活动 id", requiredMode = Schema.RequiredMode.REQUIRED, example = "29388")
-    @NotNull(message = "积分商城活动 id不能为空")
+    @Schema(description = "积分商城活动 id", example = "29388")
     private Long activityId;
 
-    @Schema(description = "商品 SPU 编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "8112")
-    @NotNull(message = "商品 SPU 编号不能为空")
+    @Schema(description = "商品 SPU 编号", example = "8112")
     private Long spuId;
 
     @Schema(description = "商品 SKU 编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "2736")
@@ -29,6 +28,7 @@ public class PointProductSaveReqVO {
 
     @Schema(description = "兑换积分", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotNull(message = "兑换积分不能为空")
+    @Min(value = 1, message = "兑换积分必须大于等于 1")
     private Integer point;
 
     @Schema(description = "兑换金额，单位：分", requiredMode = Schema.RequiredMode.REQUIRED, example = "15860")
@@ -39,8 +39,7 @@ public class PointProductSaveReqVO {
     @NotNull(message = "积分商城商品不能为空")
     private Integer stock;
 
-    @Schema(description = "积分商城商品状态", requiredMode = Schema.RequiredMode.REQUIRED, example = "2")
-    @NotNull(message = "积分商城商品状态不能为空")
+    @Schema(description = "积分商城商品状态", example = "2")
     private Integer activityStatus;
 
 }

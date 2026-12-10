@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.promotion.controller.admin.point.vo.activity;
 
 import cn.iocoder.yudao.module.promotion.controller.admin.point.vo.product.PointProductSaveReqVO;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
@@ -28,6 +29,7 @@ public class PointActivitySaveReqVO {
 
     @Schema(description = "积分商城商品", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotEmpty(message = "请选择积分商城商品规格")
+    @Valid
     private List<PointProductSaveReqVO> products;
 
 }

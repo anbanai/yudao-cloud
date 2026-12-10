@@ -61,7 +61,7 @@ public class TradePointActivityPriceCalculator implements TradePriceCalculator {
                 orderItem.getSkuId(), orderItem.getCount());
 
         // 3.0 积分兑换前置校验
-        Assert.isTrue(activity.getPoint() >= 1, "积分商城商品兑换积分必须大于 1");
+        Assert.isTrue(activity.getPoint() >= 1, "积分商城商品兑换积分必须大于等于 1");
         // 3.1 记录优惠明细
         int usePoint = activity.getPoint() * orderItem.getCount();
         result.setUsePoint(usePoint);

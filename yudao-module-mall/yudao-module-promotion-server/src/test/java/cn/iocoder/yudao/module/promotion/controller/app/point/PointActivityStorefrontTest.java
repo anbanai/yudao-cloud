@@ -12,7 +12,9 @@ import cn.iocoder.yudao.module.promotion.controller.admin.point.vo.product.Point
 import cn.iocoder.yudao.module.promotion.controller.app.point.vo.AppPointActivityPageReqVO;
 import cn.iocoder.yudao.module.promotion.service.point.PointActivityServiceImpl;
 import cn.iocoder.yudao.module.promotion.dal.dataobject.point.PointActivityDO;
+import cn.iocoder.yudao.module.promotion.dal.dataobject.point.PointProductDO;
 import cn.iocoder.yudao.module.promotion.dal.mysql.point.PointActivityMapper;
+import cn.iocoder.yudao.module.promotion.dal.mysql.point.PointProductMapper;
 import jakarta.annotation.Resource;
 import jakarta.validation.Validation;
 import org.junit.jupiter.api.Test;
@@ -34,6 +36,8 @@ class PointActivityStorefrontTest extends BaseDbUnitTest {
     private AppPointActivityController app;
     @Resource
     private PointActivityMapper mapper;
+    @Resource
+    private PointProductMapper productMapper;
     @MockBean
     private ProductSkuApi skuApi;
     @MockBean
@@ -52,6 +56,33 @@ class PointActivityStorefrontTest extends BaseDbUnitTest {
         assertThat(app.getPointActivity(orphan.getId()).getCheckedData()).isNull();
         assertThat(app.getPointActivityPage(new AppPointActivityPageReqVO()).getCheckedData().getList()).isEmpty();
         assertThat(app.getCombinationActivityListByIds(List.of(orphan.getId())).getCheckedData()).isEmpty();
+    }
+
+    @Test
+    void testPointProduct_zeroPoint_isRejectedByValidation() {
+        var request = new PointActivitySaveReqVO().setSpuId(103L).setSort(0).setProducts(List.of(
+                new PointProductSaveReqVO().setSkuId(208L).setStock(1).setCount(1).setPoint(0).setPrice(0)
+        ));
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            var violations = factory.getValidator().validate(request);
+            assertThat(violations)
+                    .anyMatch(violation -> violation.getPropertyPath().toString().equals("products[0].point"));
+            assertThat(violations)
+                    .noneMatch(violation -> violation.getPropertyPath().toString().matches(
+                            "products\\[0\\]\\.(activityId|spuId|activityStatus)"));
+        }
+    }
+
+    @Test
+    void testZeroPointProduct_isHiddenFromStorefront() {
+        var activity = new PointActivityDO().setSpuId(103L).setStatus(0).setSort(0).setStock(1).setTotalStock(1);
+        mapper.insert(activity);
+        productMapper.insert(new PointProductDO().setActivityId(activity.getId()).setSpuId(103L).setSkuId(208L)
+                .setCount(1).setPoint(0).setPrice(0).setStock(1).setActivityStatus(0));
+        when(spuApi.getAvailableSpuList(any())).thenReturn(CommonResult.success(List.of(new ProductSpuRespDTO().setId(103L))));
+
+        assertThat(app.getPointActivity(activity.getId()).getCheckedData()).isNull();
+        assertThat(app.getCombinationActivityListByIds(List.of(activity.getId())).getCheckedData()).isEmpty();
     }
 
     @Test

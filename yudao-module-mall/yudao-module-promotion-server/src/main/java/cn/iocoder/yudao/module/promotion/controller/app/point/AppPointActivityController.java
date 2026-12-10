@@ -79,6 +79,7 @@ public class AppPointActivityController {
 
         // 2. 拼接数据
         List<PointProductDO> products = pointActivityService.getPointProductListByActivityIds(Collections.singletonList(id));
+        products.removeIf(product -> product.getPoint() == null || product.getPoint() < 1);
         PointProductDO minProduct = getMinObject(products, PointProductDO::getPoint);
         if (minProduct == null) {
             return success(null);
@@ -108,6 +109,7 @@ public class AppPointActivityController {
     private List<AppPointActivityRespVO> buildAppPointActivityRespVOList(List<PointActivityDO> activityList) {
         List<PointProductDO> products = pointActivityService.getPointProductListByActivityIds(
                 convertSet(activityList, PointActivityDO::getId));
+        products.removeIf(product -> product.getPoint() == null || product.getPoint() < 1);
         Map<Long, List<PointProductDO>> productsMap = convertMultiMap(products, PointProductDO::getActivityId);
         Map<Long, ProductSpuRespDTO> spuMap = convertMap(productSpuApi.getAvailableSpuList(
                 convertSet(activityList, PointActivityDO::getSpuId)).getCheckedData(), ProductSpuRespDTO::getId);
