@@ -6,6 +6,8 @@ import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnShi
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnTraceDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleDO;
 
+import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleReturnShipmentManualReqVO;
+
 import java.time.LocalDateTime;
 
 import java.util.List;
@@ -26,6 +28,8 @@ public interface AfterSaleReturnShipmentService {
 
     List<AfterSaleReturnTraceDO> getAdminTraces(Long afterSaleId);
 
+    List<AfterSaleReturnTraceDO> refreshAdminTraces(Long afterSaleId);
+
     void cancel(Long userId, Long afterSaleId);
 
     void cancelAdmin(Long afterSaleId);
@@ -35,7 +39,7 @@ public interface AfterSaleReturnShipmentService {
     /** Query a provider order whose create response was unknown. */
     void recoverUnknown(Long returnShipmentId);
 
-    void manualDelivery(Long afterSaleId, Long logisticsId, String logisticsNo);
+    void manualDelivery(Long operatorId, Long afterSaleId, AfterSaleReturnShipmentManualReqVO request);
 
     /** Apply buyer-deducted return freight exactly once before refund creation. */
     void applyRefundDeduction(AfterSaleDO afterSale);

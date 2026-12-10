@@ -188,7 +188,7 @@ public class AfterSaleController {
     @Operation(summary = "获得售后逆向物流轨迹")
     @PreAuthorize("@ss.hasPermission('trade:after-sale:return-shipment:query')")
     public CommonResult<List<AppReturnShipmentRespVO.Trace>> getReturnShipmentTraces(@PathVariable("id") Long id) {
-        return success(returnShipmentService.getAdminTraces(id).stream().map(trace -> {
+        return success(returnShipmentService.refreshAdminTraces(id).stream().map(trace -> {
             AppReturnShipmentRespVO.Trace item = new AppReturnShipmentRespVO.Trace();
             item.setStatus(trace.getStatus()).setDescription(trace.getDescription()).setLocation(trace.getLocation())
                     .setOccurredTime(trace.getOccurredTime());
@@ -217,7 +217,7 @@ public class AfterSaleController {
     @PreAuthorize("@ss.hasPermission('trade:after-sale:return-shipment:manual')")
     public CommonResult<Boolean> manualReturnShipment(@PathVariable("id") Long id,
                                                        @Valid @RequestBody AfterSaleReturnShipmentManualReqVO request) {
-        returnShipmentService.manualDelivery(id, request.getLogisticsId(), request.getLogisticsNo());
+        returnShipmentService.manualDelivery(getLoginUserId(), id, request);
         return success(true);
     }
 

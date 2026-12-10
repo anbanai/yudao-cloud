@@ -120,6 +120,8 @@ public interface TradeOrderQueryService {
      */
     List<ExpressTrackRespDTO> getExpressTrackList(Long id);
 
+    List<ExpressTrackRespDTO> getExpressTrackList(String code, String logisticsNo, String contactMobile);
+
     /**
      * 【会员】在指定活动下，用户购买的商品数量
      *

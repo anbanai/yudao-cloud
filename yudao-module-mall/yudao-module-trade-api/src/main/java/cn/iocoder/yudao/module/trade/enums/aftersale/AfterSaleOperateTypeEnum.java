@@ -17,6 +17,8 @@ public enum AfterSaleOperateTypeEnum {
     ADMIN_AGREE_APPLY(11, "商家同意退款"),
     ADMIN_DISAGREE_APPLY(12, "商家拒绝退款"),
     MEMBER_DELIVERY(20, "会员填写退货物流信息，快递公司：{deliveryName}，快递单号：{logisticsNo}"),
+    ADMIN_MANUAL_DELIVERY(23, "平台补录退货运单"),
+    ADMIN_CORRECT_DELIVERY(24, "平台更正退货运单"),
     ADMIN_AGREE_RECEIVE(21, "商家收货"),
     ADMIN_DISAGREE_RECEIVE(22, "商家拒绝收货，原因：{reason}"),
     ADMIN_REFUND(30, "商家发起退款"),

@@ -37,6 +37,8 @@ import jakarta.validation.Validation;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -203,10 +205,11 @@ class AfterSaleOrderStatusTest extends BaseDbUnitTest {
         assertPending(1, 12L);
     }
 
-    @Test
-    void paidItemRejectsZeroRefundBeforeCreatingClaim() {
+    @ParameterizedTest
+    @ValueSource(ints = {-1, 0, 1, 99, 101})
+    void paidItemRejectsAmountDifferentFromItsFullPrice(int amount) {
         AppAfterSaleCreateReqVO request = new AppAfterSaleCreateReqVO()
-                .setOrderItemId(11L).setWay(10).setRefundPrice(0).setApplyReason("退款");
+                .setOrderItemId(11L).setWay(10).setRefundPrice(amount).setApplyReason("退款");
         assertThatThrownBy(() -> afterSale.createAfterSale(1L, request))
                 .isInstanceOf(ServiceException.class).hasMessage("申请退款金额错误");
         assertThat(items.selectById(11L).getAfterSaleId()).isNull();

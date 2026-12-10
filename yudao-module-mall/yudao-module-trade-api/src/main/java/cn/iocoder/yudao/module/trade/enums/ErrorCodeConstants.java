@@ -75,6 +75,8 @@ public interface ErrorCodeConstants {
     ErrorCode RETURN_SHIPMENT_PROVIDER_UNAVAILABLE = new ErrorCode(1_011_000_117, "当前暂不支持上门取件，请填写其他物流单号");
     ErrorCode RETURN_SHIPMENT_ALREADY_EXISTS = new ErrorCode(1_011_000_118, "该售后单已存在退货物流单");
     ErrorCode RETURN_SHIPMENT_ADDRESS_INVALID = new ErrorCode(1_011_000_119, "取件地址无效或不属于当前用户");
+    ErrorCode RETURN_SHIPMENT_CORRECTION_INVALID = new ErrorCode(1_011_000_125, "仅可更正待商家收货的手工运单，请刷新核对原单号并填写原因");
+    ErrorCode RETURN_SHIPMENT_TRACE_QUERY_FAILED = new ErrorCode(1_011_000_126, "暂时无法查询承运商轨迹，请稍后重试");
     ErrorCode RETURN_SHIPMENT_WEIGHT_INVALID = new ErrorCode(1_011_000_120, "包裹重量不符合服务商要求");
     ErrorCode RETURN_SHIPMENT_APPOINTMENT_INVALID = new ErrorCode(1_011_000_121, "预约取件时间无效");
     ErrorCode RETURN_SHIPMENT_CANCEL_NOT_ALLOWED = new ErrorCode(1_011_000_122, "当前退货物流状态不允许取消");

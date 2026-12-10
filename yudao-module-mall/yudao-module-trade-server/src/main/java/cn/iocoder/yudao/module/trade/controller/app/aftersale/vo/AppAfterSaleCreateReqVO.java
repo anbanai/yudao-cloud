@@ -24,7 +24,7 @@ public class AppAfterSaleCreateReqVO {
     @InEnum(value = AfterSaleWayEnum.class, message = "售后方式必须是 {value}")
     private Integer way;
 
-    @Schema(description = "退款金额", requiredMode = Schema.RequiredMode.REQUIRED, example = "100")
+    @Schema(description = "商品行实付金额，单位为分，零实付商品填 0", requiredMode = Schema.RequiredMode.REQUIRED, example = "100")
     @NotNull(message = "退款金额不能为空")
     @Min(value = 0, message = "退款金额不能小于 0")
     private Integer refundPrice;

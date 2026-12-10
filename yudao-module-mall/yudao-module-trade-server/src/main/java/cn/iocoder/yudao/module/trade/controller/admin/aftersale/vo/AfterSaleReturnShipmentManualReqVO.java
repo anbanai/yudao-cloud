@@ -12,4 +12,9 @@ public class AfterSaleReturnShipmentManualReqVO {
     @NotBlank
     @Size(max = 64)
     private String logisticsNo;
+    private Long previousLogisticsId;
+    @Size(max = 64)
+    private String previousLogisticsNo;
+    @Size(max = 80)
+    private String correctionReason;
 }

@@ -1,6 +1,10 @@
 package cn.iocoder.yudao.module.trade.service.aftersale;
 
 import cn.hutool.core.util.IdUtil;
+import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
+import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleReturnShipmentManualReqVO;
+import cn.iocoder.yudao.module.trade.enums.aftersale.AfterSaleOperateTypeEnum;
+import cn.iocoder.yudao.module.trade.service.aftersale.bo.AfterSaleLogCreateReqBO;
 import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
@@ -60,6 +64,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
     @Value("${yudao.trade.logistics.sf.return-shipment-estimated-fee-per-kg:0}")
     private Integer estimatedFeePerKg;
 
+    @Resource private AfterSaleLogService afterSaleLogService;
     @Resource private AfterSaleMapper afterSaleMapper;
     @Resource private AfterSaleReturnShipmentMapper shipmentMapper;
     @Resource private AfterSaleReturnTraceMapper traceMapper;
@@ -275,7 +280,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
     @Override
     public List<AfterSaleReturnTraceDO> getTraces(Long userId, Long afterSaleId) {
         requireAfterSaleOwner(userId, afterSaleId);
-        syncProviderTraces(afterSaleId);
+        syncProviderTraces(afterSaleId, false);
         return getAdminTraces(afterSaleId);
     }
 
@@ -381,10 +386,20 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void manualDelivery(Long afterSaleId, Long logisticsId, String logisticsNo) {
+    public void manualDelivery(Long operatorId, Long afterSaleId, AfterSaleReturnShipmentManualReqVO request) {
+        Long logisticsId = request.getLogisticsId();
+        String logisticsNo = request.getLogisticsNo().trim();
+        boolean correction = request.getPreviousLogisticsNo() != null;
         AfterSaleDO afterSale = afterSaleMapper.selectByIdForUpdate(afterSaleId);
         if (afterSale == null) throw exception(AFTER_SALE_NOT_FOUND);
-        if (ObjectUtil.notEqual(afterSale.getStatus(), AfterSaleStatusEnum.SELLER_AGREE.getStatus())) {
+        if (correction) {
+            if (!AfterSaleStatusEnum.BUYER_DELIVERY.getStatus().equals(afterSale.getStatus())
+                    || StrUtil.isBlank(afterSale.getLogisticsNo()) || StrUtil.isBlank(request.getCorrectionReason())
+                    || !ObjectUtil.equal(afterSale.getLogisticsId(), request.getPreviousLogisticsId())
+                    || !afterSale.getLogisticsNo().equals(request.getPreviousLogisticsNo())) {
+                throw exception(RETURN_SHIPMENT_CORRECTION_INVALID);
+            }
+        } else if (!AfterSaleStatusEnum.SELLER_AGREE.getStatus().equals(afterSale.getStatus())) {
             throw exception(AFTER_SALE_DELIVERY_FAIL_STATUS_NOT_SELLER_AGREE);
         }
         if (!ObjectUtil.equal(afterSale.getWay(), AfterSaleWayEnum.RETURN_AND_REFUND.getWay())) {
@@ -399,9 +414,22 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
         if (express != null && "SF".equalsIgnoreCase(express.getCode())) {
             throw exception(LOGISTICS_SF_MANUAL_DELIVERY_NOT_ALLOWED);
         }
-        afterSaleMapper.updateByIdAndStatus(afterSaleId, AfterSaleStatusEnum.SELLER_AGREE.getStatus(),
-                new AfterSaleDO().setStatus(AfterSaleStatusEnum.BUYER_DELIVERY.getStatus())
-                        .setLogisticsId(logisticsId).setLogisticsNo(logisticsNo).setDeliveryTime(LocalDateTime.now()));
+        int nextStatus = AfterSaleStatusEnum.BUYER_DELIVERY.getStatus();
+        AfterSaleDO update = new AfterSaleDO().setStatus(nextStatus).setLogisticsId(logisticsId).setLogisticsNo(logisticsNo);
+        if (!correction) {
+            update.setDeliveryTime(LocalDateTime.now());
+        } else if (ObjectUtil.equal(logisticsId, afterSale.getLogisticsId()) && logisticsNo.equals(afterSale.getLogisticsNo())) {
+            return;
+        }
+        afterSaleMapper.updateByIdAndStatus(afterSaleId, afterSale.getStatus(), update);
+        String content = correction ? StrUtil.format("更正退货运单：{} / {} → {} / {}，原因：{}", afterSale.getLogisticsId(),
+                afterSale.getLogisticsNo(), logisticsId, logisticsNo, request.getCorrectionReason().trim())
+                : StrUtil.format("补录退货运单：{} / {}", logisticsId, logisticsNo);
+        afterSaleLogService.createAfterSaleLog(new AfterSaleLogCreateReqBO().setUserId(operatorId)
+                .setUserType(UserTypeEnum.ADMIN.getValue()).setAfterSaleId(afterSaleId)
+                .setBeforeStatus(afterSale.getStatus()).setAfterStatus(nextStatus).setContent(content)
+                .setOperateType((correction ? AfterSaleOperateTypeEnum.ADMIN_CORRECT_DELIVERY
+                        : AfterSaleOperateTypeEnum.ADMIN_MANUAL_DELIVERY).getType()));
     }
 
     @Override
@@ -599,9 +627,31 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
         return weight.multiply(java.math.BigDecimal.valueOf(estimatedFeePerKg)).setScale(0, java.math.RoundingMode.UP).intValue();
     }
 
-    private void syncProviderTraces(Long afterSaleId) {
+    @Override
+    public List<AfterSaleReturnTraceDO> refreshAdminTraces(Long afterSaleId) {
+        AfterSaleDO afterSale = afterSaleMapper.selectById(afterSaleId);
+        if (afterSale == null) throw exception(AFTER_SALE_NOT_FOUND);
         AfterSaleReturnShipmentDO shipment = shipmentMapper.selectByAfterSaleId(afterSaleId);
-        if (shipment == null || StrUtil.isBlank(shipment.getWaybillNo()) || !returnShipmentProvider.isAvailable()) return;
+        if (StrUtil.isNotBlank(afterSale.getLogisticsNo()) && afterSale.getLogisticsId() != null
+                && (shipment == null || ReturnShipmentStateMachine.canUseManualFallback(shipment.statusEnum()))) {
+            var express = deliveryExpressService.validateDeliveryExpress(afterSale.getLogisticsId());
+            TradeOrderDO order = tradeOrderQueryService.getOrder(afterSale.getOrderId());
+            String contactMobile = order == null ? null : order.getReceiverMobile();
+            return tradeOrderQueryService.getExpressTrackList(express.getCode(), afterSale.getLogisticsNo(), contactMobile)
+                    .stream().map(track -> new AfterSaleReturnTraceDO().setOccurredTime(track.getTime())
+                            .setDescription(track.getContent())).toList();
+        }
+        syncProviderTraces(afterSaleId, true);
+        return getAdminTraces(afterSaleId);
+    }
+
+    private void syncProviderTraces(Long afterSaleId, boolean adminRefresh) {
+        AfterSaleReturnShipmentDO shipment = shipmentMapper.selectByAfterSaleId(afterSaleId);
+        if (shipment == null || StrUtil.isBlank(shipment.getWaybillNo())) return;
+        if (!returnShipmentProvider.isAvailable()) {
+            if (adminRefresh) throw exception(RETURN_SHIPMENT_TRACE_QUERY_FAILED);
+            return;
+        }
         List<AfterSaleReturnTraceDO> current = traceMapper.selectListByShipmentId(shipment.getId());
         if (!current.isEmpty() && shipment.getLastSyncTime() != null
                 && shipment.getLastSyncTime().isAfter(LocalDateTime.now().minusMinutes(5))) return;
@@ -612,6 +662,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
             }
         } catch (RuntimeException ex) {
             log.warn("[syncProviderTraces][return shipment {} query failed]", shipment.getId(), ex);
+            if (adminRefresh) throw exception(RETURN_SHIPMENT_TRACE_QUERY_FAILED);
         }
     }
 
