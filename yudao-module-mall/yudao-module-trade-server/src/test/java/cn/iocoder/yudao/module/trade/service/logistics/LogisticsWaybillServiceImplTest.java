@@ -269,8 +269,8 @@ class LogisticsWaybillServiceImplTest {
         });
         when(fileApi.isPrivateMasterSupported()).thenReturn(cn.iocoder.yudao.framework.common.pojo.CommonResult.success(true));
         when(sfClient.getLabel(account, "SF-1", "template-a")).thenReturn(new byte[]{1});
-        when(labelNormalizer.normalizePdf(any(), eq(76), eq(130), eq(203))).thenReturn(new byte[]{2});
-        when(fileApi.createPrivateFile(any(), eq("SF-1.png"), eq("trade/logistics/9/labels"), eq("image/png")))
+        when(labelNormalizer.preparePdf(any(), eq(76), eq(130), anyString(), anyList(), nullable(String.class))).thenReturn(new byte[]{2});
+        when(fileApi.createPrivateFile(any(), eq("SF-1.pdf"), eq("trade/logistics/9/labels"), eq("application/pdf")))
                 .thenReturn(new FileCreateRespDTO().setId(99L).setUrl("test-label"));
         TenantContextHolder.setTenantId(9L);
         try {
@@ -366,6 +366,42 @@ class LogisticsWaybillServiceImplTest {
     }
 
     @Test
+    void reprintRequiresStoredLabel() {
+        when(waybillMapper.selectByIdForUpdate(3L)).thenReturn(pendingWaybill("CREATED"));
+        assertThatThrownBy(() -> service.reprint(3L, 2L))
+                .isInstanceOf(cn.iocoder.yudao.framework.common.exception.ServiceException.class);
+        verify(taskMapper, never()).insert(any(TradeLogisticsPrintTaskDO.class));
+    }
+
+    @Test
+    void pendingReprintCannotCancelPreviouslyPrintedWaybill() {
+        when(waybillMapper.selectByIdForUpdate(3L)).thenReturn(pendingWaybill("CREATED").setDeliveryStatus("PENDING"));
+        when(taskMapper.selectLatestByWaybillIdForUpdate(3L)).thenReturn(new TradeLogisticsPrintTaskDO().setStatus("PENDING"));
+        when(taskMapper.hasSuccessfulPrint(3L)).thenReturn(true);
+        assertThatThrownBy(() -> service.cancelWaybill(3L))
+                .isInstanceOf(cn.iocoder.yudao.framework.common.exception.ServiceException.class);
+        verifyNoInteractions(sfClient);
+    }
+
+    @Test
+    void successfulLabelCanBeReprintedOnceWhileNewTaskIsPending() {
+        var waybill = pendingWaybill("CREATED").setRequestedDeviceId(2L).setLabelFileId(99L)
+                .setWaybillNo("SF-1").setDeliveryStatus("DELIVERED");
+        when(waybillMapper.selectByIdForUpdate(3L)).thenReturn(waybill);
+        when(deviceMapper.selectById(2L)).thenReturn(readyDevice().setMerchantId(null));
+        when(taskMapper.selectLatestByWaybillIdForUpdate(3L))
+                .thenReturn(new TradeLogisticsPrintTaskDO().setStatus("SUCCESS"),
+                        new TradeLogisticsPrintTaskDO().setStatus("PENDING"));
+
+        assertThat(service.reprint(3L, 2L).getWaybillNo()).isEqualTo("SF-1");
+        assertThatThrownBy(() -> service.reprint(3L, 2L))
+                .isInstanceOf(cn.iocoder.yudao.framework.common.exception.ServiceException.class);
+        verify(taskMapper).insert(org.mockito.ArgumentMatchers.<TradeLogisticsPrintTaskDO>argThat(
+                task -> task.getWaybillId().equals(3L) && task.getLabelFileId().equals(99L)));
+        verifyNoInteractions(sfClient);
+    }
+
+    @Test
     void createWaybill_refundingOrderIsRejectedBeforeCallingSf() {
         TradeOrderDO order = new TradeOrderDO().setId(10L).setNo("T10").setStatus(10).setDeliveryType(1)
                 .setRefundStatus(TradeOrderRefundStatusEnum.PART.getStatus());
@@ -444,9 +480,9 @@ class LogisticsWaybillServiceImplTest {
         when(waybillMapper.selectByIdForUpdate(3L)).thenReturn(waybill);
         when(fileApi.isPrivateMasterSupported()).thenReturn(cn.iocoder.yudao.framework.common.pojo.CommonResult.success(true));
         when(sfClient.getLabel(account, "SF1164862794041", "fm_existing")).thenReturn(new byte[]{1});
-        when(labelNormalizer.normalizePdf(any(), eq(100), eq(150), eq(203))).thenReturn(new byte[]{2, 3});
-        when(fileApi.createPrivateFile(any(), eq("SF1164862794041.png"),
-                eq("trade/logistics/9/labels"), eq("image/png")))
+        when(labelNormalizer.preparePdf(any(), eq(100), eq(150), anyString(), anyList(), nullable(String.class))).thenReturn(new byte[]{2, 3});
+        when(fileApi.createPrivateFile(any(), eq("SF1164862794041.pdf"),
+                eq("trade/logistics/9/labels"), eq("application/pdf")))
                 .thenReturn(new FileCreateRespDTO().setId(99L).setUrl("https://files.example/label.png"));
 
         TenantContextHolder.setTenantId(9L);
@@ -458,6 +494,7 @@ class LogisticsWaybillServiceImplTest {
             ArgumentCaptor<TradeLogisticsPrintTaskDO> taskCaptor =
                     ArgumentCaptor.forClass(TradeLogisticsPrintTaskDO.class);
             verify(taskMapper).insert(taskCaptor.capture());
+            assertThat(taskCaptor.getValue().getFormat()).isEqualTo("pdf");
             assertThat(taskCaptor.getValue().getLabelFileId()).isEqualTo(99L);
             assertThat(taskCaptor.getValue().getMerchantId()).isEqualTo(30L);
             assertThat(taskCaptor.getValue().getDeviceId()).isEqualTo(sharedDevice.getId());
@@ -486,9 +523,9 @@ class LogisticsWaybillServiceImplTest {
         when(waybillMapper.selectByIdForUpdate(3L)).thenReturn(waybill);
         when(fileApi.isPrivateMasterSupported()).thenReturn(cn.iocoder.yudao.framework.common.pojo.CommonResult.success(true));
         when(sfClient.getLabel(account, "SF1164862794041", "fm_existing")).thenReturn(new byte[]{1});
-        when(labelNormalizer.normalizePdf(any(), eq(100), eq(150), eq(203))).thenReturn(new byte[]{2, 3});
-        when(fileApi.createPrivateFile(any(), eq("SF1164862794041.png"),
-                eq("trade/logistics/9/labels"), eq("image/png")))
+        when(labelNormalizer.preparePdf(any(), eq(100), eq(150), anyString(), anyList(), nullable(String.class))).thenReturn(new byte[]{2, 3});
+        when(fileApi.createPrivateFile(any(), eq("SF1164862794041.pdf"),
+                eq("trade/logistics/9/labels"), eq("application/pdf")))
                 .thenReturn(new FileCreateRespDTO().setId(99L).setUrl("https://files.example/label.png"));
 
         TenantContextHolder.setTenantId(9L);

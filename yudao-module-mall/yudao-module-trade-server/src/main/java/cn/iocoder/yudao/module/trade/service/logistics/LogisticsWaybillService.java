@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.trade.service.logistics;
 
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsWaybillCreateReqVO;
+import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsPrintDeviceOptionRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsWaybillRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsPrintTaskRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsTraceRespVO;
@@ -9,6 +10,7 @@ import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderDeliver
 import java.util.List;
 
 public interface LogisticsWaybillService {
+    List<LogisticsPrintDeviceOptionRespVO> getPrintDeviceOptions();
     LogisticsWaybillRespVO createWaybill(LogisticsWaybillCreateReqVO request);
     void reconcileWaybill(Long id);
     LogisticsWaybillRespVO getWaybill(Long id);

@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.trade.service.report;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -26,14 +27,19 @@ public class TradeReportAggregator {
             MutableRow row = grouped.computeIfAbsent(key, ignored -> new MutableRow(line));
             row.quantity += line.quantity();
             row.amount += line.amount();
-            row.orderIds.add(line.orderId());
+            if (line.orderId() != null) {
+                row.orderIds.add(line.orderId());
+            }
         }
         List<Row> result = new ArrayList<>(grouped.size());
         for (MutableRow row : grouped.values()) {
             result.add(new Row(row.spuId, row.skuId, row.name, row.picUrl, row.barCode,
-                    row.properties, row.quantity, row.amount, row.orderIds.size()));
+                    row.properties, row.quantity, row.amount, List.copyOf(row.orderIds)));
         }
-        result.sort((left, right) -> Integer.compare(right.quantity(), left.quantity()));
+        result.sort(Comparator.comparingInt(Row::quantity).reversed()
+                .thenComparing(Row::spuId, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(Row::skuId, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(Row::properties));
         return result;
     }
 
@@ -50,7 +56,10 @@ public class TradeReportAggregator {
     }
 
     public record Row(Long spuId, Long skuId, String name, String picUrl, String barCode,
-                      String properties, int quantity, long amount, int orderCount) {
+                      String properties, int quantity, long amount, List<Long> orderIds) {
+        public int orderCount() {
+            return orderIds.size();
+        }
     }
 
     private record Key(Long spuId, Long skuId, String properties) {

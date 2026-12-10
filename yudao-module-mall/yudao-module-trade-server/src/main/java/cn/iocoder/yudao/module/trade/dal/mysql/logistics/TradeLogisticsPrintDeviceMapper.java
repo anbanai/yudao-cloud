@@ -61,17 +61,26 @@ public interface TradeLogisticsPrintDeviceMapper extends BaseMapperX<TradeLogist
     }
 
     default TradeLogisticsPrintDeviceDO selectOnlineEnabled(Long merchantId, LocalDateTime onlineAfter) {
+        return selectOne(onlineEnabledQuery(merchantId, onlineAfter).last("LIMIT 1"));
+    }
+
+    default List<TradeLogisticsPrintDeviceDO> selectOnlineSharedList(LocalDateTime onlineAfter) {
+        return selectList(onlineEnabledQuery(null, onlineAfter)
+                .select(TradeLogisticsPrintDeviceDO::getId, TradeLogisticsPrintDeviceDO::getDeviceName,
+                        TradeLogisticsPrintDeviceDO::getDeviceCode));
+    }
+
+    private static LambdaQueryWrapper<TradeLogisticsPrintDeviceDO> onlineEnabledQuery(Long merchantId,
+                                                                                      LocalDateTime onlineAfter) {
         LambdaQueryWrapper<TradeLogisticsPrintDeviceDO> wrapper = new LambdaQueryWrapperX<>();
         addMerchantScope(wrapper, merchantId);
-        return selectOne(wrapper
-                .eq(TradeLogisticsPrintDeviceDO::getStatus, 0)
+        return wrapper.eq(TradeLogisticsPrintDeviceDO::getStatus, 0)
                 .ge(TradeLogisticsPrintDeviceDO::getLastPollTime, onlineAfter)
                 .le(TradeLogisticsPrintDeviceDO::getLastPollTime, LocalDateTime.now())
                 .isNull(TradeLogisticsPrintDeviceDO::getEnrollmentKey)
                 .notLikeRight(TradeLogisticsPrintDeviceDO::getDeviceCode, "pending-")
                 .orderByDesc(TradeLogisticsPrintDeviceDO::getDefaultFlag)
-                .orderByDesc(TradeLogisticsPrintDeviceDO::getLastPollTime)
-                .last("LIMIT 1"));
+                .orderByDesc(TradeLogisticsPrintDeviceDO::getLastPollTime);
     }
 
     default List<TradeLogisticsPrintDeviceDO> selectListAll() {

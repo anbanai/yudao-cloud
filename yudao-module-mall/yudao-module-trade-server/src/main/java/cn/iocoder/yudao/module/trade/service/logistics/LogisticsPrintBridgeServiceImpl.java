@@ -17,6 +17,7 @@ import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsPrintEven
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsPrintTaskMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsWaybillMapper;
 import cn.iocoder.yudao.module.trade.enums.logistics.LogisticsPrintTaskStatusEnum;
+import cn.iocoder.yudao.module.trade.enums.logistics.LogisticsWaybillStatusEnum;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderUpdateService;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderMapper;
@@ -268,7 +269,8 @@ public class LogisticsPrintBridgeServiceImpl implements LogisticsPrintBridgeServ
         if (waybill == null) {
             throw exception(LOGISTICS_WAYBILL_NOT_EXISTS);
         }
-        if (StrUtil.equals(waybill.getDeliveryStatus(), "DELIVERED")) {
+        if (!LogisticsWaybillStatusEnum.CREATED.name().equals(waybill.getStatus())
+                || StrUtil.equals(waybill.getDeliveryStatus(), "DELIVERED")) {
             return;
         }
         orderUpdateService.deliveryOrder(new TradeOrderDeliveryReqVO().setId(waybill.getOrderId())
@@ -300,7 +302,8 @@ public class LogisticsPrintBridgeServiceImpl implements LogisticsPrintBridgeServ
         }
         TradeOrderDO order = orderMapper.selectByIdForUpdate(task.getOrderId());
         TradeLogisticsWaybillDO waybill = waybillMapper.selectByIdForUpdate(task.getWaybillId());
-        if (waybill == null || "DELIVERED".equals(waybill.getDeliveryStatus())) {
+        if (waybill == null || !LogisticsWaybillStatusEnum.CREATED.name().equals(waybill.getStatus())
+                || "DELIVERED".equals(waybill.getDeliveryStatus())) {
             return false;
         }
         Integer status = order == null ? null : order.getStatus();

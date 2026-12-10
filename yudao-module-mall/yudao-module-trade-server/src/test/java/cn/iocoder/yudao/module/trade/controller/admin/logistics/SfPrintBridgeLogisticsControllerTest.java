@@ -39,16 +39,16 @@ class SfPrintBridgeLogisticsControllerTest {
                 subOrder(11L, 1L, 101L), subOrder(12L, 1L, 202L),
                 subOrder(13L, 1L, 303L).setStatus(TradeOrderStatusEnum.DELIVERED.getStatus())));
         LogisticsWaybillCreateReqVO first = new LogisticsWaybillCreateReqVO()
-                .setOrderId(1L).setSubOrderId(11L);
+                .setOrderId(1L).setSubOrderId(11L).setDeviceId(7L);
         LogisticsWaybillCreateReqVO second = new LogisticsWaybillCreateReqVO()
-                .setOrderId(1L).setSubOrderId(12L);
+                .setOrderId(1L).setSubOrderId(12L).setDeviceId(7L);
         when(waybillService.createWaybill(first)).thenReturn(new LogisticsWaybillRespVO()
                 .setOrderId(1L).setSubOrderId(11L).setMerchantId(101L).setPrintStatus("PENDING"));
         when(waybillService.createWaybill(second)).thenReturn(new LogisticsWaybillRespVO()
                 .setOrderId(1L).setSubOrderId(12L).setMerchantId(202L).setPrintStatus("PENDING"));
 
         List<LogisticsWaybillRespVO> results = controller.createOrderWaybills(
-                new LogisticsWaybillOrderCreateReqVO().setOrderId(1L)).getData();
+                new LogisticsWaybillOrderCreateReqVO().setOrderId(1L).setDeviceId(7L)).getData();
 
         assertThat(results).extracting(LogisticsWaybillRespVO::getSubOrderId).containsExactly(11L, 12L);
         verify(waybillService).createWaybill(first);

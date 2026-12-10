@@ -38,6 +38,12 @@ public interface TradeLogisticsPrintTaskMapper extends BaseMapperX<TradeLogistic
         return selectList(new LambdaQueryWrapperX<TradeLogisticsPrintTaskDO>().orderByDesc(TradeLogisticsPrintTaskDO::getId));
     }
 
+    default boolean hasSuccessfulPrint(Long waybillId) {
+        return exists(new LambdaQueryWrapperX<TradeLogisticsPrintTaskDO>()
+                .eq(TradeLogisticsPrintTaskDO::getWaybillId, waybillId)
+                .eq(TradeLogisticsPrintTaskDO::getStatus, LogisticsPrintTaskStatusEnum.SUCCESS.name()));
+    }
+
     default TradeLogisticsPrintTaskDO selectLatestByWaybillId(Long waybillId) {
         return selectOne(new LambdaQueryWrapperX<TradeLogisticsPrintTaskDO>()
                 .eq(TradeLogisticsPrintTaskDO::getWaybillId, waybillId)

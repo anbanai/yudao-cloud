@@ -8,4 +8,5 @@ public class LogisticsWaybillOrderCreateReqVO {
 
     @NotNull
     private Long orderId;
+    private Long deviceId;
 }

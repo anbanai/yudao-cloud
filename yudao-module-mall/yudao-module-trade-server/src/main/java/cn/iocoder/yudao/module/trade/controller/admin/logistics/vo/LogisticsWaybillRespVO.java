@@ -25,6 +25,7 @@ public class LogisticsWaybillRespVO {
     private String jobId;
     private Long deviceId;
     private boolean reused;
+    private boolean cancellable;
     private String errorCode;
     private String errorMessage;
     private LocalDateTime createTime;

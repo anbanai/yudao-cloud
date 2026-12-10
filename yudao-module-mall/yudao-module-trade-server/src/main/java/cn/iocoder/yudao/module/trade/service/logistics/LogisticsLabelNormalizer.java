@@ -1,63 +1,125 @@
 package cn.iocoder.yudao.module.trade.service.logistics;
 
-import lombok.SneakyThrows;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
 import org.apache.pdfbox.Loader;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPage;
-import org.apache.pdfbox.rendering.ImageType;
-import org.apache.pdfbox.rendering.PDFRenderer;
+import org.apache.pdfbox.pdmodel.*;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.springframework.stereotype.Component;
 
-import javax.imageio.ImageIO;
-import java.awt.Color;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
+import java.io.*;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
-/** 将供应商 PDF 面单规范化为热敏打印机的精确像素 PNG。 */
+/** 保留承运商面单，在同一个 PDF 中追加同尺寸装箱明细。 */
 @Component
 public class LogisticsLabelNormalizer {
+    private static final float MARGIN = 10;
+    private static final float FONT_SIZE = 10;
+    private static final float LINE_HEIGHT = 14;
 
-    private static final double MAX_ASPECT_RATIO_ERROR = 0.01D;
-
-    @SneakyThrows
-    public byte[] normalizePdf(byte[] pdf, int widthMm, int heightMm, int dpi) {
-        if (pdf == null || pdf.length == 0 || widthMm <= 0 || heightMm <= 0 || dpi <= 0) {
-            throw new IllegalArgumentException("面单内容、纸张尺寸和 DPI 必须有效");
+    public byte[] preparePdf(byte[] pdf, int widthMm, int heightMm, String waybillNo,
+                             List<TradeOrderItemDO> items, String buyerRemark) {
+        if (pdf == null || pdf.length == 0 || widthMm <= 0 || heightMm <= 0) {
+            throw new IllegalArgumentException("面单内容和纸张尺寸必须有效");
         }
         try (PDDocument document = Loader.loadPDF(pdf)) {
-            if (document.getNumberOfPages() != 1) {
-                throw new IllegalArgumentException("电子面单必须只有一页");
+            if (document.getNumberOfPages() == 0) throw new IllegalArgumentException("电子面单缺少页面");
+            for (PDPage page : document.getPages()) {
+                PDRectangle box = page.getCropBox();
+                boolean rotated = Math.floorMod(page.getRotation(), 180) == 90;
+                double ratio = rotated ? box.getHeight() / box.getWidth() : box.getWidth() / box.getHeight();
+                if (Math.abs(ratio * heightMm / widthMm - 1) > 0.01) {
+                    throw new IllegalArgumentException("顺丰面单模板比例与目标纸张比例不一致");
+                }
             }
-            PDPage page = document.getPage(0);
-            double sourceRatio = page.getCropBox().getWidth() / page.getCropBox().getHeight();
-            double targetRatio = (double) widthMm / heightMm;
-            if (Math.abs(sourceRatio / targetRatio - 1D) > MAX_ASPECT_RATIO_ERROR) {
-                throw new IllegalArgumentException("顺丰面单模板比例与目标纸张比例不一致");
+            if (items.isEmpty()) return pdf;
+            PDRectangle paper = new PDRectangle(widthMm * 72f / 25.4f, heightMm * 72f / 25.4f);
+            PDType0Font font;
+            try (InputStream stream = Objects.requireNonNull(getClass().getResourceAsStream("/fonts/wqy-microhei.ttf"))) {
+                font = PDType0Font.load(document, stream);
             }
-            BufferedImage rendered = new PDFRenderer(document).renderImageWithDPI(0, dpi, ImageType.RGB);
-            int targetWidth = (int) Math.round((double) widthMm / 25.4D * dpi);
-            int targetHeight = (int) Math.round((double) heightMm / 25.4D * dpi);
-            BufferedImage target = new BufferedImage(targetWidth, targetHeight, BufferedImage.TYPE_INT_RGB);
-            Graphics2D graphics = target.createGraphics();
-            try {
-                graphics.setColor(Color.WHITE);
-                graphics.fillRect(0, 0, targetWidth, targetHeight);
-                graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-                double scale = Math.min((double) targetWidth / rendered.getWidth(),
-                        (double) targetHeight / rendered.getHeight());
-                int drawWidth = (int) Math.round(rendered.getWidth() * scale);
-                int drawHeight = (int) Math.round(rendered.getHeight() * scale);
-                graphics.drawImage(rendered, (targetWidth - drawWidth) / 2, (targetHeight - drawHeight) / 2,
-                        drawWidth, drawHeight, null);
-            } finally {
-                graphics.dispose();
+            List<String> lines = new ArrayList<>();
+            long quantity = 0;
+            long amount = 0;
+            for (TradeOrderItemDO item : items) {
+                int count = Objects.requireNonNullElse(item.getCount(), 0);
+                int unitPrice = Objects.requireNonNullElse(item.getPrice(), 0);
+                quantity += count;
+                amount += (long) unitPrice * count;
+                String specs = item.getProperties() == null ? "" : item.getProperties().stream()
+                        .map(TradeOrderItemDO.Property::getValueName).filter(Objects::nonNull)
+                        .collect(Collectors.joining(" / "));
+                wrap(item.getSpuName() + " " + specs + "  ×" + count + "  单价 " + money(unitPrice),
+                        font, paper.getWidth(), lines);
+            }
+            wrap("订单 1 笔  商品 " + quantity + " 件  商品总价 " + money(amount), font, paper.getWidth(), lines);
+            if (buyerRemark != null && !buyerRemark.isBlank()) {
+                wrap("买家留言  " + buyerRemark, font, paper.getWidth(), lines);
+            }
+            int capacity = Math.max(1, (int) ((paper.getHeight() - 2 * MARGIN) / LINE_HEIGHT) - 2);
+            for (int start = 0; start < lines.size(); start += capacity) {
+                PDPage page = new PDPage(paper);
+                document.addPage(page);
+                try (PDPageContentStream canvas = new PDPageContentStream(document, page)) {
+                    canvas.beginText();
+                    canvas.setFont(font, FONT_SIZE);
+                    canvas.setLeading(LINE_HEIGHT);
+                    canvas.newLineAtOffset(MARGIN, paper.getHeight() - MARGIN - FONT_SIZE);
+                    canvas.showText("装箱明细  " + (start / capacity + 1) + "/" + ((lines.size() + capacity - 1) / capacity));
+                    canvas.newLine();
+                    canvas.showText(waybillNo);
+                    for (String line : lines.subList(start, Math.min(start + capacity, lines.size()))) {
+                        canvas.newLine();
+                        canvas.showText(line);
+                    }
+                    canvas.endText();
+                }
             }
             ByteArrayOutputStream output = new ByteArrayOutputStream();
-            ImageIO.write(target, "png", output);
+            document.save(output);
             return output.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalArgumentException("电子面单文件处理失败", e);
         }
     }
 
+    private static String money(long cents) {
+        return "￥" + BigDecimal.valueOf(cents, 2).toPlainString();
+    }
+
+    private static void wrap(String text, PDType0Font font, float pageWidth, List<String> lines) throws IOException {
+        StringBuilder line = new StringBuilder();
+        float width = 0;
+        for (int offset = 0; offset < text.length();) {
+            int code = text.codePointAt(offset);
+            offset += Character.charCount(code);
+            if (code == '\n') {
+                lines.add(line.toString());
+                line.setLength(0);
+                width = 0;
+                continue;
+            }
+            if (Character.isISOControl(code)) continue;
+            String glyph = Character.toString(code);
+            float glyphWidth;
+            try {
+                glyphWidth = font.getStringWidth(glyph) * FONT_SIZE / 1000;
+            } catch (IllegalArgumentException unsupported) {
+                glyph = "□";
+                glyphWidth = font.getStringWidth(glyph) * FONT_SIZE / 1000;
+            }
+            if (!line.isEmpty() && width + glyphWidth > pageWidth - 2 * MARGIN) {
+                lines.add(line.toString());
+                line.setLength(0);
+                width = 0;
+            }
+            line.append(glyph);
+            width += glyphWidth;
+        }
+        if (!line.isEmpty()) lines.add(line.toString());
+    }
 }

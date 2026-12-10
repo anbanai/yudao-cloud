@@ -1,15 +1,51 @@
 package cn.iocoder.yudao.module.trade.service.report;
 
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class TradeReportAggregatorTest {
 
     private final TradeReportAggregator aggregator = new TradeReportAggregator();
+
+    @Test
+    void picking_usesSplitShipmentStatusAndSkipsRefundsIncludingLegacyOrders() {
+        var order = new TradeOrderDO().setStatus(10);
+        var item = new TradeOrderItemDO().setSubOrderId(2L);
+        var sub = new TradeOrderSubDO().setStatus(20);
+        assertThat(TradeReportServiceImpl.isPickingItem(order, item, sub, List.of(10), Set.of())).isFalse();
+        assertThat(TradeReportServiceImpl.isPickingItem(order, item, sub, List.of(20), Set.of())).isTrue();
+        sub.setStatus(10);
+        for (int claim : List.of(10, 20)) {
+            assertThat(TradeReportServiceImpl.isPickingItem(order, item.setAfterSaleStatus(claim), sub, List.of(10), Set.of())).isFalse();
+        }
+        item.setAfterSaleStatus(0);
+        assertThat(TradeReportServiceImpl.isPickingItem(order, item, sub, List.of(10), Set.of())).isTrue();
+        assertThat(TradeReportServiceImpl.isPickingItem(order, item, null, List.of(10), Set.of())).isFalse();
+        order.setId(1L).setRefundStatus(10);
+        assertThat(TradeReportServiceImpl.isPickingItem(order, item, sub, List.of(10), Set.of())).isFalse();
+        assertThat(TradeReportServiceImpl.isPickingItem(order, item, sub, List.of(10), Set.of(1L))).isTrue();
+        order.setRefundStatus(0);
+        item.setSubOrderId(null);
+        assertThat(TradeReportServiceImpl.isPickingItem(order, item, null, List.of(10), Set.of())).isTrue();
+        assertThat(TradeReportServiceImpl.isPickingItem(order.setRefundStatus(20), item, null, List.of(10), Set.of())).isFalse();
+    }
+
+    @Test
+    void sortsEqualQuantitiesByProductAndSkuRegardlessOfInputOrder() {
+        var first = new TradeReportAggregator.Line(1L, 1L, 2L, "A", null, null, "白茶", 1, 200);
+        var second = new TradeReportAggregator.Line(2L, 1L, 3L, "A", null, null, "红茶", 1, 300);
+        var third = new TradeReportAggregator.Line(3L, 2L, 1L, "B", null, null, null, 1, 100);
+        assertThat(aggregator.aggregate(List.of(third, second, first)))
+                .extracting(TradeReportAggregator.Row::skuId).containsExactly(2L, 3L, 1L);
+    }
 
     @Test
     void aggregate_emptyInput_returnsEmptyRows() {
@@ -61,6 +97,7 @@ class TradeReportAggregatorTest {
             assertThat(row.quantity()).isEqualTo(3);
             assertThat(row.amount()).isEqualTo(1500);
             assertThat(row.orderCount()).isEqualTo(1);
+            assertThat(row.orderIds()).containsExactly(10L);
         });
     }
 

@@ -9,6 +9,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.time.LocalDateTime;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
@@ -22,6 +24,17 @@ class TradeLogisticsPrintDeviceMapperTest {
     static void initTableInfo() {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""),
                 TradeLogisticsPrintDeviceDO.class);
+    }
+
+    @Test
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    void selectOnlineSharedList_limitsSelectionToReadySharedWorkstations() {
+        var mapper = mock(TradeLogisticsPrintDeviceMapper.class, CALLS_REAL_METHODS);
+        mapper.selectOnlineSharedList(LocalDateTime.now().minusSeconds(60));
+        var wrapper = ArgumentCaptor.forClass(Wrapper.class);
+        verify(mapper).selectList(wrapper.capture());
+        assertThat(wrapper.getValue().getSqlSegment()).contains("merchant_id IS NULL", "enrollment_key IS NULL",
+                "last_poll_time >=", "last_poll_time <=", "status =", "device_code NOT LIKE").doesNotContain("LIMIT 1");
     }
 
     @Test

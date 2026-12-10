@@ -4,12 +4,17 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.json.JSONUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.product.api.sku.ProductSkuApi;
 import cn.iocoder.yudao.module.product.api.sku.dto.ProductSkuRespDTO;
 import cn.iocoder.yudao.module.trade.controller.admin.report.vo.*;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
+import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderSubMapper;
+import cn.iocoder.yudao.module.trade.enums.order.TradeOrderItemAfterSaleStatusEnum;
+import cn.iocoder.yudao.module.trade.enums.order.TradeOrderRefundStatusEnum;
 import cn.iocoder.yudao.module.trade.dal.dataobject.report.TradeReportHistoryDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.report.TradeReportHistoryDetailDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderItemMapper;
@@ -35,7 +40,11 @@ public class TradeReportServiceImpl implements TradeReportService {
     @Resource
     private TradeOrderMapper tradeOrderMapper;
     @Resource
+    private SecurityFrameworkService securityFrameworkService;
+    @Resource
     private TradeOrderItemMapper tradeOrderItemMapper;
+    @Resource
+    private TradeOrderSubMapper orderSubMapper;
     @Resource
     private ProductSkuApi productSkuApi;
     @Resource
@@ -46,18 +55,18 @@ public class TradeReportServiceImpl implements TradeReportService {
 
     @Override
     public TradeReportPageRespVO getReportPage(String reportType, TradeReportPageReqVO reqVO) {
-        ReportData data = getReportData(reportType, reqVO);
+        ReportData data = getReportData(reportType, reqVO, reqVO != null && reqVO.getPageSize() > 0);
         return page(data.rows(), data.orderCount(), reqVO);
     }
 
     @Override
     public PageResult<TradeReportRowRespVO> getRows(String reportType, TradeReportPageReqVO reqVO) {
-        List<TradeReportRowRespVO> rows = getReportData(reportType, reqVO).rows();
+        List<TradeReportRowRespVO> rows = getReportData(reportType, reqVO, false).rows();
         int pageNo = Math.max(1, reqVO.getPageNo());
         int pageSize = reqVO.getPageSize() == null || reqVO.getPageSize() <= 0 ? rows.size() : reqVO.getPageSize();
         pageSize = Math.max(1, pageSize);
-        int from = Math.min(rows.size(), (pageNo - 1) * pageSize);
-        int to = Math.min(rows.size(), from + pageSize);
+        int from = pageStart(rows.size(), pageNo, pageSize);
+        int to = (int) Math.min(rows.size(), (long) from + pageSize);
         return new PageResult<>(rows.subList(from, to), (long) rows.size());
     }
 
@@ -67,7 +76,7 @@ public class TradeReportServiceImpl implements TradeReportService {
         // Build the report once so the summary and detail rows belong to the same
         // read snapshot even when orders change while the history is being saved.
         TradeReportPageReqVO query = copyForAll(reqVO);
-        ReportData data = getReportData(reportType, query);
+        ReportData data = getReportData(reportType, query, false);
         TradeReportPageRespVO report = page(data.rows(), data.orderCount(), query);
         TradeReportHistoryDO history = new TradeReportHistoryDO();
         history.setReportType(reportType);
@@ -125,7 +134,7 @@ public class TradeReportServiceImpl implements TradeReportService {
         return result;
     }
 
-    private ReportData getReportData(String reportType, TradeReportPageReqVO reqVO) {
+    private ReportData getReportData(String reportType, TradeReportPageReqVO reqVO, boolean interactive) {
         TradeReportPageReqVO query = reqVO == null ? new TradeReportPageReqVO() : reqVO;
         List<Integer> statuses = defaultStatuses(reportType, query.getStatuses());
         LocalDateTime[] range = query.getDateTime();
@@ -135,7 +144,10 @@ public class TradeReportServiceImpl implements TradeReportService {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         LambdaQueryWrapperX<TradeOrderDO> wrapper = new LambdaQueryWrapperX<>();
         /* conditions are added separately because inherited wrapper methods return the base type */
-        wrapper.inIfPresent(TradeOrderDO::getStatus, statuses);
+        if (deliveryDate || statuses.equals(List.of(TradeOrderStatusEnum.UNDELIVERED.getStatus()))) {
+            // 仍有待发货子单时主单必定待发货；默认备货查询无需扫描已完成的订单。
+            wrapper.inIfPresent(TradeOrderDO::getStatus, statuses);
+        }
         wrapper.eqIfPresent(TradeOrderDO::getTerminal, query.getTerminal());
         wrapper.eqIfPresent(TradeOrderDO::getDeliveryType, query.getDeliveryType());
         wrapper.apply("tenant_id = {0}", tenantId);
@@ -158,30 +170,63 @@ public class TradeReportServiceImpl implements TradeReportService {
         Set<Long> orderIds = orders.stream().map(TradeOrderDO::getId).collect(Collectors.toSet());
         Map<Long, TradeOrderDO> orderMap = orders.stream().collect(Collectors.toMap(TradeOrderDO::getId, Function.identity()));
         List<TradeOrderItemDO> items = tradeOrderItemMapper.selectListByOrderIdsAndTenant(orderIds, tenantId);
+        Set<Long> ordersWithItemRefunds = deliveryDate ? Set.of() : items.stream()
+                .filter(item -> TradeOrderItemAfterSaleStatusEnum.SUCCESS.getStatus().equals(item.getAfterSaleStatus()))
+                .map(TradeOrderItemDO::getOrderId).collect(Collectors.toSet());
+        Set<Long> subIds = items.stream().map(TradeOrderItemDO::getSubOrderId).filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, TradeOrderSubDO> subs = deliveryDate || subIds.isEmpty() ? Map.of() : orderSubMapper.selectByIds(subIds)
+                .stream().collect(Collectors.toMap(TradeOrderSubDO::getId, Function.identity()));
         Set<Long> skuIds = items.stream().map(TradeOrderItemDO::getSkuId).filter(Objects::nonNull).collect(Collectors.toSet());
         Map<Long, ProductSkuRespDTO> skuMap = skuIds.isEmpty() ? Map.of() : productSkuApi.getSkuMap(skuIds);
         List<TradeReportAggregator.Line> lines = new ArrayList<>();
         for (TradeOrderItemDO item : items) {
-            if (!orderMap.containsKey(item.getOrderId())) {
+            TradeOrderDO order = orderMap.get(item.getOrderId());
+            TradeOrderSubDO sub = item.getSubOrderId() == null ? null : subs.get(item.getSubOrderId());
+            if (order == null || (!deliveryDate && !isPickingItem(order, item, sub, statuses, ordersWithItemRefunds))) {
                 continue;
             }
             String properties = properties(item.getProperties());
-            ProductSkuRespDTO sku = skuMap.get(item.getSkuId());
+            ProductSkuRespDTO sku = item.getSkuId() == null ? null : skuMap.get(item.getSkuId());
             String barCode = sku == null ? null : sku.getBarCode();
             if (contains(query.getProductName(), item.getSpuName())
                     && contains(query.getProperties(), properties)
                     && contains(query.getBarCode(), barCode)
-                    && contains(query.getLogisticsNo(), orderMap.get(item.getOrderId()).getLogisticsNo())) {
+                    && contains(query.getLogisticsNo(), sub == null ? order.getLogisticsNo() : sub.getLogisticsNo())) {
                 int count = item.getCount() == null ? 0 : item.getCount();
                 long amount = item.getPayPrice() == null ? 0L : item.getPayPrice();
                 lines.add(new TradeReportAggregator.Line(item.getOrderId(), item.getSpuId(), item.getSkuId(),
                         item.getSpuName(), item.getPicUrl(), barCode, properties, count, amount));
             }
         }
-        List<TradeReportRowRespVO> rows = aggregator.aggregate(lines).stream().map(this::convertRow).toList();
+        List<TradeReportAggregator.Row> grouped = aggregator.aggregate(lines);
+        List<TradeReportRowRespVO> rows = grouped.stream().map(this::convertRow).toList();
+        if (interactive && !rows.isEmpty() && securityFrameworkService.hasPermission("trade:order:query")) {
+            boolean includeBuyer = securityFrameworkService.hasPermission("member:user:query");
+            int start = pageStart(rows.size(), query.getPageNo(), query.getPageSize());
+            int end = (int) Math.min(rows.size(), (long) start + query.getPageSize());
+            for (int index = start; index < end; index++) {
+                rows.get(index).setOrders(grouped.get(index).orderIds().stream().map(orderMap::get)
+                        .map(order -> new TradeReportRowRespVO.Order(order.getId(), order.getNo(),
+                                includeBuyer ? order.getUserId() : null)).toList());
+            }
+        }
         long orderCount = lines.stream().map(TradeReportAggregator.Line::orderId)
                 .filter(Objects::nonNull).distinct().count();
         return new ReportData(rows, orderCount);
+    }
+
+    static boolean isPickingItem(TradeOrderDO order, TradeOrderItemDO item, TradeOrderSubDO sub,
+                                 List<Integer> statuses, Set<Long> ordersWithItemRefunds) {
+        if (item.getSubOrderId() != null && sub == null) {
+            return false;
+        }
+        return statuses.contains(sub == null ? order.getStatus() : sub.getStatus())
+                && (!TradeOrderRefundStatusEnum.PART.getStatus().equals(order.getRefundStatus())
+                    || ordersWithItemRefunds.contains(order.getId()))
+                && !TradeOrderRefundStatusEnum.ALL.getStatus().equals(order.getRefundStatus())
+                && (sub == null || !TradeOrderRefundStatusEnum.ALL.getStatus().equals(sub.getRefundStatus()))
+                && (item.getAfterSaleStatus() == null || TradeOrderItemAfterSaleStatusEnum.isNone(item.getAfterSaleStatus()));
     }
 
     private static boolean contains(String expected, String actual) {
@@ -230,8 +275,8 @@ public class TradeReportServiceImpl implements TradeReportService {
         int pageSize = reqVO == null || reqVO.getPageSize() == null || reqVO.getPageSize() <= 0
                 ? rows.size() : reqVO.getPageSize();
         pageSize = Math.max(1, pageSize);
-        int from = Math.min(rows.size(), (pageNo - 1) * pageSize);
-        int to = Math.min(rows.size(), from + pageSize);
+        int from = pageStart(rows.size(), pageNo, pageSize);
+        int to = (int) Math.min(rows.size(), (long) from + pageSize);
         TradeReportPageRespVO result = new TradeReportPageRespVO();
         result.setTotal((long) rows.size());
         result.setProductTypeCount(rows.size());
@@ -240,6 +285,10 @@ public class TradeReportServiceImpl implements TradeReportService {
         result.setOrderCount(orderCount);
         result.setList(rows.subList(from, to));
         return result;
+    }
+
+    private static int pageStart(int size, int pageNo, int pageSize) {
+        return (int) Math.min(size, (long) (Math.max(1, pageNo) - 1) * pageSize);
     }
 
     private record ReportData(List<TradeReportRowRespVO> rows, long orderCount) {

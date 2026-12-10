@@ -27,6 +27,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -339,7 +340,7 @@ class LogisticsPrintBridgeServiceImplTest {
                 .setId(1L).setTenantId(9L).setDeviceCode("packing-01").setStatus(0);
         TradeLogisticsPrintTaskDO task = new TradeLogisticsPrintTaskDO().setId(2L).setWaybillId(3L).setOrderId(4L)
                 .setDeviceId(1L).setJobId("JOB-1").setStatus(LogisticsPrintTaskStatusEnum.ACCEPTED.name());
-        TradeLogisticsWaybillDO waybill = new TradeLogisticsWaybillDO().setId(3L).setOrderId(4L)
+        TradeLogisticsWaybillDO waybill = new TradeLogisticsWaybillDO().setStatus("CREATED").setId(3L).setOrderId(4L)
                 .setWaybillNo("SF123456").setDeliveryStatus("PENDING");
         PrintBridgeStatusReqVO request = new PrintBridgeStatusReqVO().setEvent("status").setEventId("EVENT-1")
                 .setJobId("JOB-1").setStatus("success").setMessage("submitted to system print queue");
@@ -365,7 +366,7 @@ class LogisticsPrintBridgeServiceImplTest {
                 .setId(1L).setTenantId(9L).setDeviceCode("packing-01").setStatus(0);
         TradeLogisticsPrintTaskDO task = new TradeLogisticsPrintTaskDO().setId(2L).setWaybillId(3L).setOrderId(4L)
                 .setDeviceId(1L).setJobId("JOB-1").setStatus(LogisticsPrintTaskStatusEnum.ACCEPTED.name());
-        TradeLogisticsWaybillDO waybill = new TradeLogisticsWaybillDO().setId(3L).setOrderId(4L)
+        TradeLogisticsWaybillDO waybill = new TradeLogisticsWaybillDO().setStatus("CREATED").setId(3L).setOrderId(4L)
                 .setWaybillNo("SF123456").setDeliveryStatus("PENDING");
         PrintBridgeStatusReqVO request = new PrintBridgeStatusReqVO().setEvent("status").setEventId("EVENT-1")
                 .setJobId("JOB-1").setStatus("success");
@@ -383,7 +384,7 @@ class LogisticsPrintBridgeServiceImplTest {
     @Test
     void compensateDeliveredOrders_usesSubOrderWaybillForMerchantShipment() {
         var task = new TradeLogisticsPrintTaskDO().setWaybillId(11L).setOrderId(21L).setMerchantId(41L);
-        var waybill = new TradeLogisticsWaybillDO().setId(11L).setOrderId(21L).setSubOrderId(31L)
+        var waybill = new TradeLogisticsWaybillDO().setStatus("CREATED").setId(11L).setOrderId(21L).setSubOrderId(31L)
                 .setMerchantId(41L).setWaybillNo("SF-MERCHANT-A").setDeliveryStatus("PENDING");
         var deliveredAt = LocalDateTime.now();
         var child = new TradeOrderSubDO().setOrderId(21L).setStatus(TradeOrderStatusEnum.DELIVERED.getStatus())
@@ -400,14 +401,24 @@ class LogisticsPrintBridgeServiceImplTest {
     }
 
     @Test
+    void compensateDeliveredOrders_skipsCancelledWaybill() {
+        var task = new TradeLogisticsPrintTaskDO().setWaybillId(11L).setOrderId(21L);
+        when(taskMapper.selectListByStatus("SUCCESS")).thenReturn(List.of(task));
+        when(waybillMapper.selectByIdForUpdate(11L)).thenReturn(new TradeLogisticsWaybillDO()
+                .setId(11L).setStatus("CANCELLED").setDeliveryStatus("PENDING"));
+        assertThat(service.compensateDeliveredOrders()).isZero();
+        verifyNoInteractions(orderUpdateService);
+    }
+
+    @Test
     void compensateDeliveredOrders_continuesAfterOneOrderFails() {
         TradeLogisticsPrintTaskDO first = new TradeLogisticsPrintTaskDO().setId(1L).setWaybillId(11L).setOrderId(21L)
                 .setStatus(LogisticsPrintTaskStatusEnum.SUCCESS.name()).setTestFlag(false);
         TradeLogisticsPrintTaskDO second = new TradeLogisticsPrintTaskDO().setId(2L).setWaybillId(12L).setOrderId(22L)
                 .setStatus(LogisticsPrintTaskStatusEnum.SUCCESS.name()).setTestFlag(false);
-        TradeLogisticsWaybillDO firstWaybill = new TradeLogisticsWaybillDO().setId(11L).setOrderId(21L)
+        TradeLogisticsWaybillDO firstWaybill = new TradeLogisticsWaybillDO().setStatus("CREATED").setId(11L).setOrderId(21L)
                 .setLogisticsId(8L).setWaybillNo("SF-1").setDeliveryStatus("PENDING");
-        TradeLogisticsWaybillDO secondWaybill = new TradeLogisticsWaybillDO().setId(12L).setOrderId(22L)
+        TradeLogisticsWaybillDO secondWaybill = new TradeLogisticsWaybillDO().setStatus("CREATED").setId(12L).setOrderId(22L)
                 .setLogisticsId(8L).setWaybillNo("SF-2").setDeliveryStatus("PENDING");
         when(taskMapper.selectListByStatus(LogisticsPrintTaskStatusEnum.SUCCESS.name()))
                 .thenReturn(java.util.List.of(first, second));

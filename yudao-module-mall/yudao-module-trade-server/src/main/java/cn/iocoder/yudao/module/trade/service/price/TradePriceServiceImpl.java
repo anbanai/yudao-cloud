@@ -155,7 +155,7 @@ public class TradePriceServiceImpl implements TradePriceService {
             List<ProductSkuRespDTO> skuList = spuIdAndSkuListMap.get(spuId);
             List<AppTradeProductSettlementRespVO.Sku> skuVOList = convertList(skuList, sku -> {
                 AppTradeProductSettlementRespVO.Sku skuVO = new AppTradeProductSettlementRespVO.Sku()
-                        .setId(sku.getId());
+                        .setId(sku.getId()).setPrice(sku.getPrice()).setInStock(sku.getStock() != null && sku.getStock() > 0);
                 TradePriceCalculateRespBO.OrderItem orderItem = new TradePriceCalculateRespBO.OrderItem()
                         .setPayPrice(sku.getPrice()).setPrice(sku.getPrice()).setCount(1)
                         .setMemberPrices(sku.getMemberPrices());
@@ -164,6 +164,12 @@ public class TradePriceServiceImpl implements TradePriceService {
                 Integer discountPrice = discountActivityPriceCalculator.calculateActivityPrice(discountProduct, orderItem);
                 // 计算 VIP 优惠金额
                 Integer vipPrice = discountActivityPriceCalculator.calculateVipPrice(level, orderItem);
+                if (discountPrice > 0) {
+                    skuVO.setActivityPrice(sku.getPrice() - discountPrice);
+                }
+                if (vipPrice > 0) {
+                    skuVO.setMemberPrice(sku.getPrice() - vipPrice);
+                }
                 if (discountPrice <= 0 && vipPrice <= 0) {
                     return skuVO;
                 }

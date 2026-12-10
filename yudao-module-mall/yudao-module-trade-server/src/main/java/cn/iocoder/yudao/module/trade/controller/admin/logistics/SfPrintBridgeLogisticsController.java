@@ -59,6 +59,12 @@ public class SfPrintBridgeLogisticsController {
         return success(managementService.enrollDevice());
     }
 
+    @GetMapping("/devices/print-options")
+    @PreAuthorize("@ss.hasAnyPermissions('trade:logistics:sf-waybill:create', 'trade:order:update')")
+    public CommonResult<List<LogisticsPrintDeviceOptionRespVO>> getPrintDeviceOptions() {
+        return success(waybillService.getPrintDeviceOptions());
+    }
+
     @PostMapping("/devices/{id}/test-print")
     @PreAuthorize("@ss.hasPermission('trade:logistics:device:update')")
     public CommonResult<LogisticsPrintTaskRespVO> testPrint(@PathVariable("id") Long id,
@@ -78,7 +84,7 @@ public class SfPrintBridgeLogisticsController {
     @PreAuthorize("@ss.hasAnyPermissions('trade:logistics:sf-waybill:create', 'trade:order:update')")
     public CommonResult<List<LogisticsWaybillRespVO>> createOrderWaybills(
             @Valid @RequestBody LogisticsWaybillOrderCreateReqVO request) {
-        return success(createOrderWaybills(request.getOrderId(), null));
+        return success(createOrderWaybills(request.getOrderId(), null, request.getDeviceId()));
     }
 
     @PostMapping("/waybills/batch-create")
@@ -87,12 +93,12 @@ public class SfPrintBridgeLogisticsController {
             @Valid @RequestBody LogisticsWaybillBatchCreateReqVO request) {
         List<LogisticsWaybillRespVO> result = new ArrayList<>();
         for (Long orderId : request.getOrderIds().stream().distinct().toList()) {
-            result.addAll(createOrderWaybills(orderId, request.getAccountId()));
+            result.addAll(createOrderWaybills(orderId, request.getAccountId(), request.getDeviceId()));
         }
         return success(result);
     }
 
-    private List<LogisticsWaybillRespVO> createOrderWaybills(Long orderId, Long accountId) {
+    private List<LogisticsWaybillRespVO> createOrderWaybills(Long orderId, Long accountId, Long deviceId) {
         List<TradeOrderSubDO> subOrders = orderSubMapper.selectListByOrderId(orderId);
         if (subOrders.isEmpty()) {
             return List.of(new LogisticsWaybillRespVO().setOrderId(orderId).setStatus("FAILED")
@@ -108,7 +114,7 @@ public class SfPrintBridgeLogisticsController {
         for (TradeOrderSubDO subOrder : undeliveredSubOrders) {
             try {
                 result.add(waybillService.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(orderId)
-                        .setSubOrderId(subOrder.getId()).setAccountId(accountId)));
+                        .setSubOrderId(subOrder.getId()).setAccountId(accountId).setDeviceId(deviceId)));
             } catch (ServiceException exception) {
                 result.add(new LogisticsWaybillRespVO().setOrderId(orderId).setSubOrderId(subOrder.getId())
                         .setMerchantId(subOrder.getMerchantId()).setMerchantName(subOrder.getMerchantName())

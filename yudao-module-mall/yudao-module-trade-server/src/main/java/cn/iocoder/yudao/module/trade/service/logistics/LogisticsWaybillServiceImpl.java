@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.infra.api.file.dto.FileCreateRespDTO;
 import cn.iocoder.yudao.module.product.api.sku.ProductSkuApi;
 import cn.iocoder.yudao.module.product.api.sku.dto.ProductSkuRespDTO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsWaybillCreateReqVO;
+import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsPrintDeviceOptionRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsWaybillRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsPrintTaskRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsTraceRespVO;
@@ -246,14 +247,20 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
                 throw exception(LOGISTICS_PRIVATE_STORAGE_REQUIRED);
             }
             byte[] pdf = sfClient.getLabel(account, waybill.getWaybillNo(), waybill.getTemplateCode());
-            byte[] png = labelNormalizer.normalizePdf(pdf, waybill.getPaperWidthMm(), waybill.getPaperHeightMm(),
-                    waybill.getDpi());
-            String checksum = DigestUtil.sha256Hex(png);
+            TradeOrderDO order = orderMapper.selectById(waybill.getOrderId());
+            List<TradeOrderItemDO> items = waybill.getSubOrderId() == null
+                    ? orderItemMapper.selectListByOrderId(waybill.getOrderId())
+                    : orderItemMapper.selectListBySubOrderId(waybill.getSubOrderId());
+            items = items.stream().filter(item -> item.getAfterSaleStatus() == null
+                    || TradeOrderItemAfterSaleStatusEnum.isNone(item.getAfterSaleStatus())).toList();
+            String buyerRemark = order == null ? null : order.getUserRemark();
+            byte[] label = labelNormalizer.preparePdf(pdf, waybill.getPaperWidthMm(), waybill.getPaperHeightMm(),
+                    waybill.getWaybillNo(), items, buyerRemark);
+            String checksum = DigestUtil.sha256Hex(label);
             Long tenantId = TenantContextHolder.getRequiredTenantId();
-            FileCreateRespDTO labelFile = fileApi.createPrivateFile(png, waybill.getWaybillNo() + ".png",
-                    "trade/logistics/" + tenantId + "/labels", "image/png");
-            return inTransaction(() -> persistLabelAndTask(waybill, device, labelFile,
-                    checksum, png.length));
+            FileCreateRespDTO labelFile = fileApi.createPrivateFile(label, waybill.getWaybillNo() + ".pdf",
+                    "trade/logistics/" + tenantId + "/labels", "application/pdf");
+            return inTransaction(() -> persistLabelAndTask(waybill, device, labelFile, checksum, label.length));
         } catch (RuntimeException exception) {
             inTransaction(() -> {
                 TradeLogisticsWaybillDO current = waybillMapper.selectByIdForUpdate(waybill.getId());
@@ -277,7 +284,7 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
             return toResp(current, existingTask).setReused(true);
         }
         current.setLabelFileId(labelFile.getId()).setLabelUrl(labelFile.getUrl())
-                .setLabelContentType("image/png").setLabelChecksum(checksum)
+                .setLabelContentType("application/pdf").setLabelChecksum(checksum)
                 .setLabelSize((long) labelSize).setErrorCode(null).setErrorMessage(null);
         waybillMapper.updateById(current);
         TradeLogisticsPrintTaskDO task = newTask(current, device);
@@ -324,7 +331,7 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
                 .setJobId("JOB-" + IdUtil.fastSimpleUUID()).setOrderId(waybill.getOrderId())
                 .setWaybillId(waybill.getId()).setMerchantId(device.getMerchantId() == null
                         ? waybill.getMerchantId() : device.getMerchantId()).setDeviceId(device.getId())
-                .setStatus(LogisticsPrintTaskStatusEnum.PENDING.name()).setFormat("image")
+                .setStatus(LogisticsPrintTaskStatusEnum.PENDING.name()).setFormat("application/pdf".equals(waybill.getLabelContentType()) ? "pdf" : "image")
                 .setLabelFileId(waybill.getLabelFileId()).setLabelUrl(waybill.getLabelUrl())
                 .setChecksum(waybill.getLabelChecksum())
                 .setPaperWidthMm(waybill.getPaperWidthMm()).setPaperHeightMm(waybill.getPaperHeightMm())
@@ -340,8 +347,19 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
 
     @Override
     public List<LogisticsWaybillRespVO> getWaybills() {
-        return waybillMapper.selectListAll().stream()
-                .map(waybill -> toResp(waybill, taskMapper.selectLatestByWaybillId(waybill.getId()))).toList();
+        List<TradeLogisticsWaybillDO> waybills = waybillMapper.selectListAll();
+        if (waybills.isEmpty()) return List.of();
+        var tasksByWaybill = taskMapper.selectListByWaybillIds(waybills.stream().map(TradeLogisticsWaybillDO::getId).toList())
+                .stream().collect(Collectors.groupingBy(TradeLogisticsPrintTaskDO::getWaybillId));
+        return waybills.stream().map(waybill -> {
+            var tasks = tasksByWaybill.getOrDefault(waybill.getId(), List.of());
+            var latest = tasks.isEmpty() ? null : tasks.get(0);
+            boolean cancellable = LogisticsWaybillStatusEnum.CREATED.name().equals(waybill.getStatus())
+                    && "PENDING".equals(waybill.getDeliveryStatus())
+                    && (latest == null || LogisticsPrintTaskStatusEnum.PENDING.name().equals(latest.getStatus()))
+                    && tasks.stream().noneMatch(task -> LogisticsPrintTaskStatusEnum.SUCCESS.name().equals(task.getStatus()));
+            return toResp(waybill, latest).setCancellable(cancellable);
+        }).toList();
     }
 
     @Override
@@ -356,8 +374,9 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
         if (waybill == null || !LogisticsWaybillStatusEnum.CREATED.name().equals(waybill.getStatus())) {
             throw exception(LOGISTICS_WAYBILL_NOT_EXISTS);
         }
-        TradeLogisticsPrintTaskDO previous = taskMapper.selectLatestByWaybillId(id);
-        if (previous != null && !List.of(LogisticsPrintTaskStatusEnum.FAILED.name(),
+        TradeLogisticsPrintTaskDO previous = taskMapper.selectLatestByWaybillIdForUpdate(id);
+        if (waybill.getLabelFileId() == null || previous != null && !List.of(
+                LogisticsPrintTaskStatusEnum.SUCCESS.name(), LogisticsPrintTaskStatusEnum.FAILED.name(),
                 LogisticsPrintTaskStatusEnum.UNKNOWN.name()).contains(previous.getStatus())) {
             throw exception(LOGISTICS_PRINT_TASK_INVALID_STATE);
         }
@@ -397,7 +416,7 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
                         LogisticsWaybillStatusEnum.CANCEL_UNKNOWN.name()).contains(waybill.getStatus())
                 || !"PENDING".equals(waybill.getDeliveryStatus())) throw exception(LOGISTICS_WAYBILL_NOT_EXISTS);
         TradeLogisticsPrintTaskDO task = taskMapper.selectLatestByWaybillIdForUpdate(id);
-        if (task != null && !List.of(LogisticsPrintTaskStatusEnum.PENDING.name(),
+        if (taskMapper.hasSuccessfulPrint(id) || task != null && !List.of(LogisticsPrintTaskStatusEnum.PENDING.name(),
                 LogisticsPrintTaskStatusEnum.CANCELLED.name()).contains(task.getStatus())) {
             throw exception(LOGISTICS_PRINT_TASK_INVALID_STATE);
         }
@@ -522,6 +541,13 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
             }
         }
         return getDevice(merchantId, deviceId);
+    }
+
+    @Override
+    public List<LogisticsPrintDeviceOptionRespVO> getPrintDeviceOptions() {
+        return deviceMapper.selectOnlineSharedList(LocalDateTime.now().minusSeconds(DEVICE_ONLINE_TIMEOUT_SECONDS))
+                .stream().map(device -> new LogisticsPrintDeviceOptionRespVO(device.getId(),
+                        StrUtil.blankToDefault(device.getDeviceName(), device.getDeviceCode()))).toList();
     }
 
     private TradeLogisticsPrintDeviceDO getDevice(Long merchantId, Long deviceId) {

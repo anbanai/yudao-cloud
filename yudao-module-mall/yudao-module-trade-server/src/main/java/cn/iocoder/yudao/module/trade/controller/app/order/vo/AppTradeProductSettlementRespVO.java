@@ -28,6 +28,16 @@ public class AppTradeProductSettlementRespVO {
         @Schema(description = "商品 SKU 编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
         private Long id;
 
+        @Schema(description = "规格日常售价，单位：分")
+        private Integer price;
+
+        @Schema(description = "规格当前是否有库存")
+        private Boolean inStock;
+        @Schema(description = "限时活动价，单位：分")
+        private Integer activityPrice;
+        @Schema(description = "当前用户的会员价，单位：分")
+        private Integer memberPrice;
+
         @Schema(description = "优惠后价格，单位：分", requiredMode = Schema.RequiredMode.REQUIRED, example = "100")
         private Integer promotionPrice;
 
