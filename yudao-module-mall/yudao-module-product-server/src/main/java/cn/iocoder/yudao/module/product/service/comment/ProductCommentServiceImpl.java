@@ -159,6 +159,16 @@ public class ProductCommentServiceImpl implements ProductCommentService {
     }
 
     @Override
+    public Integer getGoodCommentRate(Long spuId, LocalDateTime createTime) {
+        Long totalCount = productCommentMapper.selectVisibleCommentCount(spuId, createTime, null);
+        if (totalCount == null || totalCount == 0) {
+            return null;
+        }
+        Long goodCount = productCommentMapper.selectVisibleCommentCount(spuId, createTime, 4);
+        return (int) Math.round(goodCount * 100.0 / totalCount);
+    }
+
+    @Override
     public ProductCommentDO getComment(Long id) {
         return validateCommentExists(id);
     }

@@ -9,6 +9,8 @@ import cn.iocoder.yudao.module.product.controller.app.comment.vo.AppCommentPageR
 import cn.iocoder.yudao.module.product.dal.dataobject.comment.ProductCommentDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.time.LocalDateTime;
+
 @Mapper
 public interface ProductCommentMapper extends BaseMapperX<ProductCommentDO> {
 
@@ -55,6 +57,15 @@ public interface ProductCommentMapper extends BaseMapperX<ProductCommentDO> {
         return selectOne(new LambdaQueryWrapperX<ProductCommentDO>()
                 .eq(ProductCommentDO::getUserId, userId)
                 .eq(ProductCommentDO::getOrderItemId, orderItemId));
+    }
+
+    default Long selectVisibleCommentCount(Long spuId, LocalDateTime createTime, Integer minimumScore) {
+        LambdaQueryWrapperX<ProductCommentDO> queryWrapper = new LambdaQueryWrapperX<ProductCommentDO>()
+                .eq(ProductCommentDO::getSpuId, spuId)
+                .eq(ProductCommentDO::getVisible, Boolean.TRUE)
+                .geIfPresent(ProductCommentDO::getCreateTime, createTime)
+                .geIfPresent(ProductCommentDO::getScores, minimumScore);
+        return selectCount(queryWrapper);
     }
 
 }

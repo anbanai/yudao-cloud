@@ -11,6 +11,8 @@ import cn.iocoder.yudao.module.product.dal.dataobject.comment.ProductCommentDO;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 
+import java.time.LocalDateTime;
+
 /**
  * 商品评论 Service 接口
  *
@@ -76,5 +78,14 @@ public interface ProductCommentService {
      * @return 商品评价分页
      */
     PageResult<ProductCommentDO> getCommentPage(AppCommentPageReqVO pageVO, Boolean visible);
+
+    /**
+     * 获得商品好评率。评分 4 分及以上视为好评，无评价时返回 null。
+     *
+     * @param spuId 商品 SPU 编号
+     * @param createTime 统计起始时间，null 表示统计全部评价
+     * @return 好评率百分比
+     */
+    Integer getGoodCommentRate(Long spuId, LocalDateTime createTime);
 
 }

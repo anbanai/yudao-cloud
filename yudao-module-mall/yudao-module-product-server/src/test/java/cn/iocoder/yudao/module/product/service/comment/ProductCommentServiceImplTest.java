@@ -15,10 +15,12 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.SPU_IMAGE_INVALID;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -56,6 +58,28 @@ class ProductCommentServiceImplTest {
 
         verify(productCommentMapper, never()).insert(any(ProductCommentDO.class));
         verify(fileApi).validateImageUrl(eq(reqVO.getPicUrls().get(0)), eq("product"));
+    }
+
+    @Test
+    void getGoodCommentRate_returnsNullWhenNoVisibleComments() {
+        when(productCommentMapper.selectVisibleCommentCount(3L, null, null)).thenReturn(0L);
+
+        Integer result = productCommentService.getGoodCommentRate(3L, null);
+
+        assertThat(result).isNull();
+        verify(productCommentMapper).selectVisibleCommentCount(3L, null, null);
+        verify(productCommentMapper, never()).selectVisibleCommentCount(3L, null, 4);
+    }
+
+    @Test
+    void getGoodCommentRate_roundsVisibleRecentCommentRatio() {
+        LocalDateTime startTime = LocalDateTime.of(2026, 6, 10, 0, 0);
+        when(productCommentMapper.selectVisibleCommentCount(3L, startTime, null)).thenReturn(3L);
+        when(productCommentMapper.selectVisibleCommentCount(3L, startTime, 4)).thenReturn(2L);
+
+        Integer result = productCommentService.getGoodCommentRate(3L, startTime);
+
+        assertThat(result).isEqualTo(67);
     }
 
 }
