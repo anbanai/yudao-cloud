@@ -76,9 +76,9 @@ public class TradePriceServiceImpl implements TradePriceService {
         TradePriceCalculateRespBO calculateRespBO = TradePriceCalculatorHelper
                 .buildCalculateResp(calculateReqBO, spuList, skuList);
         priceCalculators.forEach(calculator -> calculator.calculate(calculateReqBO, calculateRespBO));
-        // 2.2  如果最终支付金额小于等于 0，则抛出业务异常
+        // 优惠券全额抵扣、积分商城兑换均允许零元订单。
         if (calculateRespBO.getPrice().getPayPrice() < 0 || (calculateReqBO.getPointActivityId() == null
-                && !Boolean.TRUE.equals(calculateRespBO.getExchangeOrder()) && calculateRespBO.getPrice().getPayPrice() == 0)) {
+                && CollUtil.isEmpty(calculateRespBO.getEffectiveCouponIds()) && calculateRespBO.getPrice().getPayPrice() == 0)) {
             log.error("[calculatePrice][价格计算不正确，请求 calculateReqDTO({})，结果 priceCalculate({})]",
                     calculateReqBO, calculateRespBO);
             throw exception(PRICE_CALCULATE_PAY_PRICE_ILLEGAL);

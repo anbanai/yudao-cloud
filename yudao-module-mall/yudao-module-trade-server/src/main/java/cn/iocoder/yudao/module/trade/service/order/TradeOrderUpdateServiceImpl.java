@@ -329,9 +329,11 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
         }
 
         // 3. 生成预支付
-        // 特殊情况：积分兑换时，可能支付金额为零
+        // 优惠券全额抵扣时，直接触发支付成功后的订单处理。
         if (order.getPayPrice() > 0) {
             createPayOrder(order, orderItems);
+        } else if (Boolean.TRUE.equals(order.getPayStatus()) && CollUtil.isNotEmpty(order.getCouponIds())) {
+            tradeOrderHandlers.forEach(handler -> handler.afterPayOrder(order, orderItems));
         }
 
         // 4. 插入订单日志
@@ -781,7 +783,7 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
 
         boolean paid = Boolean.TRUE.equals(order.getPayStatus());
         cancelOrder0(order, TradeOrderCancelTypeEnum.ADMIN_CANCEL);
-        if (paid) {
+        if (paid && order.getPayPrice() > 0) {
             createOrderRefund(order, order.getPayPrice(), StrUtil.blankToDefault(reason, "运营取消订单"),
                     "order-" + order.getId(), getClientIP());
         }

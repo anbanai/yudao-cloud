@@ -424,6 +424,9 @@ public class TradePriceCalculateRespBO {
          */
         private Integer discountLimitPrice;
 
+        /** 是否允许与其他优惠券叠加 */
+        private Boolean canStack;
+
         /**
          * 是否匹配
          */

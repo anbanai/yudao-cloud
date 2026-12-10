@@ -143,8 +143,12 @@ public interface TradeOrderConvert {
         }
         return CollectionUtils.convertList(subOrders, subOrder -> {
             if (subOrder.getMerchantId() == null || subOrder.getId() == null
-                    || subOrder.getPayPrice() == null || subOrder.getPayPrice() <= 0) {
+                    || subOrder.getPayPrice() == null || subOrder.getPayPrice() < 0) {
                 throw new IllegalArgumentException("商家子订单分账快照无效");
+            }
+            // 优惠券全额抵扣的商家子单正常履约，无需参与资金分账。
+            if (subOrder.getPayPrice() == 0) {
+                return null;
             }
             List<TradeOrderItemDO> subOrderItems = itemsBySubOrderId.getOrDefault(subOrder.getId(), List.of());
             List<String> goodsNames = CollectionUtils.convertList(subOrderItems, TradeOrderItemDO::getSpuName);

@@ -182,6 +182,9 @@ public class AppTradeOrderSettlementRespVO {
         @Schema(description = "折扣上限", example = "100") // 单位：分，仅在 discountType 为 PERCENT 使用
         private Integer discountLimitPrice;
 
+        @Schema(description = "是否允许与其他优惠券叠加")
+        private Boolean canStack;
+
         @Schema(description = "是否可用", requiredMode = Schema.RequiredMode.REQUIRED, example = "true")
         private Boolean match;
 

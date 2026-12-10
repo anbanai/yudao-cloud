@@ -45,8 +45,28 @@ class CouponTemplateProductScopeTest extends BaseDbUnitTest {
         Long id = controller.createCouponTemplate(request).getCheckedData();
         var saved = controller.getCouponTemplate(id).getCheckedData();
 
+        assertEquals(true, saved.getStackWithPromotion());
+        assertEquals(false, saved.getCanStack());
         verify(spuApi).validateSpuList(productIds);
         assertEquals(PromotionProductScopeEnum.SPU.getScope(), saved.getProductScope());
         assertEquals(productIds, saved.getProductScopeValues());
+    }
+
+    @Test
+    void testCreateAndGetTemplate_stackingFlagsSurviveAllFourCombinations() {
+        for (boolean originalOnly : List.of(false, true)) {
+            for (boolean canStack : List.of(false, true)) {
+                CouponTemplateCreateReqVO request = new CouponTemplateCreateReqVO();
+                request.setName("满减券").setTakeType(1).setTotalCount(20).setTakeLimitCount(1)
+                        .setProductScope(PromotionProductScopeEnum.ALL.getScope()).setUsePrice(0)
+                        .setDiscountType(1).setDiscountPrice(100).setValidityType(2).setFixedStartTerm(0)
+                        .setFixedEndTerm(7).setCanStack(canStack).setStackWithPromotion(!originalOnly);
+                var id = controller.createCouponTemplate(request).getCheckedData();
+                var saved = controller.getCouponTemplate(id).getCheckedData();
+                assertEquals(!originalOnly, saved.getStackWithPromotion());
+                assertEquals(canStack, saved.getCanStack());
+                assertEquals(canStack ? 3 : 1, saved.getStackLimit());
+            }
+        }
     }
 }

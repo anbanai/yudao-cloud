@@ -75,7 +75,7 @@ public class TradePointGiveCalculator implements TradePriceCalculator {
             TradePriceCalculatorHelper.recountAllGivePoint(result);
             return;
         }
-        List<Integer> dividePoints = TradePriceCalculatorHelper.dividePointValue(orderItems, givePoint);
+        List<Integer> dividePoints = TradePriceCalculatorHelper.divideByProductPayPrice(orderItems, givePoint);
 
         // 3.2 更新 SKU 赠送积分
         for (int i = 0; i < orderItems.size(); i++) {

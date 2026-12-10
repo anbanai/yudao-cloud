@@ -64,18 +64,16 @@ class TradeCouponPriceCalculatorTest {
         CouponRespDTO scoped = coupon(1).setProductScope(2).setProductScopeValues(List.of(10L));
         CouponRespDTO belowThreshold = coupon(2).setUsePrice(1500);
         CouponRespDTO wrongProduct = coupon(3).setProductScope(2).setProductScopeValues(List.of(99L));
-        CouponRespDTO conflicting = coupon(4).setCanStack(false);
         when(api.getCouponListByUserId(anyLong(), anyInt())).thenReturn(
-                CommonResult.success(List.of(scoped, belowThreshold, wrongProduct, conflicting)));
+                CommonResult.success(List.of(scoped, belowThreshold, wrongProduct)));
         TradePriceCalculateRespBO quote = result();
         calculator.calculate(new TradePriceCalculateReqBO().setUserId(1L)
-                .setCouponIds(List.of(1L, 2L, 3L, 4L)).setStrictCouponSelection(false), quote);
+                .setCouponIds(List.of(1L, 2L, 3L)).setStrictCouponSelection(false), quote);
         var settlement = TradeOrderConvert.INSTANCE.convert(quote, null);
         assertEquals(List.of(1L), settlement.getEffectiveCouponIds());
-        assertEquals(Set.of(2L, 3L, 4L), settlement.getCouponExclusionReasons().keySet());
-        assertTrue(settlement.getCouponExclusionReasons().get(2L).contains("6.00"));
+        assertEquals(Set.of(2L, 3L), settlement.getCouponExclusionReasons().keySet());
+        assertTrue(settlement.getCouponExclusionReasons().get(2L).contains("5.00"));
         assertTrue(settlement.getCouponExclusionReasons().get(3L).contains("匹配的商品"));
-        assertTrue(settlement.getCouponExclusionReasons().get(4L).contains("叠加"));
         assertEquals(100, settlement.getPrice().getCouponPrice());
         assertEquals(900, settlement.getPrice().getPayPrice());
 
@@ -90,5 +88,100 @@ class TradeCouponPriceCalculatorTest {
         assertEquals(1L, order.getCouponId());
         assertEquals(settlement.getPrice().getCouponPrice(), order.getCouponPrice());
         assertEquals(settlement.getPrice().getPayPrice(), order.getPayPrice());
+    }
+
+    @Test
+    void threeFullReductionCouponsUseIndependentThresholds() {
+        List<CouponRespDTO> coupons = List.of(coupon(1), coupon(2), coupon(3));
+        coupons.forEach(coupon -> coupon.setUsePrice(20000).setDiscountPrice(8000).setStackWithPromotion(false));
+        when(api.getCouponListByUserId(anyLong(), anyInt())).thenReturn(CommonResult.success(coupons));
+        for (boolean strict : List.of(false, true)) {
+            var order = result();
+            order.getItems().get(0).setPrice(26900).setPayPrice(26900);
+            calculator.calculate(new TradePriceCalculateReqBO().setUserId(1L).setCouponIds(List.of(1L, 2L, 3L))
+                    .setStrictCouponSelection(strict), order);
+            assertEquals(List.of(1L, 2L, 3L), order.getEffectiveCouponIds());
+            assertEquals(24000, order.getPrice().getCouponPrice());
+            assertEquals(2900, order.getPrice().getPayPrice());
+        }
+    }
+
+    @Test
+    void rejectsFourthCouponIncludingLegacyId() {
+        var request = new TradePriceCalculateReqBO().setCouponId(1L).setCouponIds(List.of(2L, 3L, 4L));
+        assertTrue(assertThrows(RuntimeException.class, () -> calculator.calculate(request, result()))
+                .getMessage().contains("最多选择3张"));
+    }
+
+    @Test
+    void originalPriceCouponUsesOnlyEligibleLinesForThresholdAndDiscount() {
+        var original = coupon(1).setStackWithPromotion(false).setUsePrice(2000).setDiscountPrice(2300);
+        var tooExpensive = coupon(2).setStackWithPromotion(false).setUsePrice(2100);
+        when(api.getCouponListByUserId(anyLong(), anyInt())).thenReturn(CommonResult.success(List.of(original, tooExpensive)));
+        var order = memberDiscountOrder();
+        order.getItems().add(result().getItems().get(0).setSkuId(21L));
+        var rewardOnly = result().getItems().get(0).setSkuId(22L);
+        order.getItems().add(rewardOnly);
+        TradePriceCalculatorHelper.addPromotion(order, rewardOnly, 10L, "满赠",
+                cn.iocoder.yudao.module.promotion.enums.common.PromotionTypeEnum.REWARD_ACTIVITY.getType(), "赠积分", 0);
+        calculator.calculate(new TradePriceCalculateReqBO().setUserId(1L).setCouponIds(List.of(1L, 2L))
+                .setStrictCouponSelection(false), order);
+        assertEquals(List.of(1L), order.getEffectiveCouponIds());
+        assertTrue(order.getCouponExclusionReasons().get(2L).contains("1.00"));
+        assertEquals(List.of(0, 1000, 1000), order.getItems().stream().map(i -> i.getCouponPrice()).toList());
+        assertTrue(order.getAllowPointStack());
+    }
+
+    @Test
+    void fullDiscountDistributesRoundingWithoutNegativeLinePrices() {
+        var order = result();
+        var items = order.getItems();
+        for (int i = 0; i < 3; i++) {
+            items.add(result().getItems().get(0));
+        }
+        items.forEach(item -> item.setPrice(1).setPayPrice(1));
+        when(api.getCouponListByUserId(anyLong(), anyInt())).thenReturn(CommonResult.success(
+                List.of(coupon(1).setDiscountPrice(3), coupon(2).setDiscountPrice(100))));
+        calculator.calculate(new TradePriceCalculateReqBO().setUserId(1L).setCouponIds(List.of(1L, 2L)), order);
+        assertEquals(List.of(0, 0, 0, 0), items.stream().map(i -> i.getPayPrice()).toList());
+        assertEquals(4, order.getPrice().getCouponPrice());
+        assertEquals(0, order.getPrice().getPayPrice());
+    }
+
+    @Test
+    void exchangeCouponsRedeemOneUnitEachBeforeFullReduction() {
+        var early = coupon(2).setCouponType(2).setExchangeSpuId(10L).setExchangeSkuId(20L);
+        var late = coupon(3).setCouponType(2).setExchangeSpuId(10L).setExchangeSkuId(20L)
+                .setValidEndTime(LocalDateTime.now().plusDays(2));
+        var reduction = coupon(1).setDiscountPrice(1200);
+        when(api.getCouponListByUserId(anyLong(), anyInt())).thenReturn(CommonResult.success(List.of(reduction, late, early)));
+        var order = result();
+        order.getItems().get(0).setCount(2).setPayPrice(2000);
+        order.getItems().add(result().getItems().get(0).setSkuId(99L));
+        var request = new TradePriceCalculateReqBO().setUserId(1L).setCouponIds(List.of(1L, 3L, 2L));
+        calculator.calculate(request, order);
+        assertEquals(List.of(2L, 3L, 1L), order.getEffectiveCouponIds());
+        assertEquals(List.of(2000, 1000), order.getItems().stream().map(i -> i.getCouponPrice()).toList());
+        assertEquals(0, order.getPrice().getPayPrice());
+
+        var oneUnit = result();
+        calculator.calculate(request.setStrictCouponSelection(false), oneUnit);
+        assertEquals(List.of(2L), oneUnit.getEffectiveCouponIds());
+        assertTrue(oneUnit.getCouponExclusionReasons().get(3L).contains("件数不足"));
+    }
+
+    @Test
+    void exchangeThresholdCountsOnlyOtherPurchasedProducts() {
+        var exchange = coupon(1).setCouponType(2).setExchangeSpuId(10L).setExchangeSkuId(20L).setUsePrice(500);
+        when(api.getCouponListByUserId(anyLong(), anyInt())).thenReturn(CommonResult.success(List.of(exchange)));
+        var request = new TradePriceCalculateReqBO().setUserId(1L).setCouponId(1L).setStrictCouponSelection(false);
+        var bare = result();
+        calculator.calculate(request, bare);
+        assertTrue(bare.getCouponExclusionReasons().get(1L).contains("5.00"));
+        var mixed = result();
+        mixed.getItems().add(result().getItems().get(0).setSpuId(11L).setSkuId(21L).setPrice(500).setPayPrice(500));
+        calculator.calculate(request.setStrictCouponSelection(true), mixed);
+        assertEquals(List.of(1L), mixed.getEffectiveCouponIds());
+        assertEquals(500, mixed.getPrice().getPayPrice());
     }
 }

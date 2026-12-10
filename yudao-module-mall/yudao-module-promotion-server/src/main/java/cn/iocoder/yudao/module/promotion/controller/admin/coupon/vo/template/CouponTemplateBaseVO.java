@@ -36,11 +36,13 @@ public class CouponTemplateBaseVO {
     @Schema(description = "优惠券说明", example = "优惠券使用说明")
     private String description;
 
-    @Schema(description = "优惠券类型：1 折扣券，2 商品兑换券", example = "1")
+    @Schema(description = "是否为新人专享券")
     private Boolean newcomerOnly;
 
+    @Schema(description = "允许非原价商品用券。仅原价购买时可用对应 false")
     private Boolean stackWithPromotion;
 
+    @Schema(description = "优惠券类型：1 普通优惠券，2 商品兑换券", example = "1")
     private Integer couponType = 1;
 
     @Schema(description = "兑换券绑定 SPU")
@@ -52,8 +54,7 @@ public class CouponTemplateBaseVO {
     @Schema(description = "是否允许叠加")
     private Boolean canStack = Boolean.FALSE;
 
-    @Schema(description = "同组最多生效数量")
-    @Min(value = 1, message = "叠加上限必须大于 0")
+    @Schema(description = "单笔订单最多使用的券数，由叠加规则确定", accessMode = Schema.AccessMode.READ_ONLY)
     private Integer stackLimit = 1;
 
     @Schema(description = "发行总量", requiredMode = Schema.RequiredMode.REQUIRED, example = "1024") // -1 - 则表示不限制发放数量

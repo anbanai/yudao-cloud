@@ -47,7 +47,9 @@ public class TradePointUsePriceCalculator implements TradePriceCalculator {
         MemberUserRespDTO user = memberUserApi.getUser(param.getUserId()).getCheckedData();
         result.setTotalPoint(user.getPoint()).setUsePoint(0);
 
-        if (Boolean.TRUE.equals(result.getExchangeOrder())) { return; }
+        if (result.getPrice().getPayPrice() == 0) {
+            return;
+        }
 
         // 1.2 校验积分抵扣是否开启
         MemberConfigRespDTO config = memberConfigApi.getConfig().getCheckedData();

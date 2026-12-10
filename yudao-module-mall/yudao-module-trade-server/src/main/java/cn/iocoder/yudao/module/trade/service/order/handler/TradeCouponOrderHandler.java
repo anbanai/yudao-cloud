@@ -69,14 +69,6 @@ public class TradeCouponOrderHandler implements TradeOrderHandler {
     public void afterDeliveryOrder(TradeOrderDO order) { couponApi.fulfillExchange(order.getId()).checkError(); }
 
     @Override
-    public void afterCancelOrderItem(TradeOrderDO order, TradeOrderItemDO item) {
-        // Exchange orders contain exactly one bound SKU, so full item refund returns the exchange coupon.
-        if (order.getProductCount() == 1 && !couponIds(order).isEmpty()) {
-            couponApi.returnCoupons(couponIds(order), order.getId()).checkError();
-        }
-    }
-
-    @Override
     public void afterPayOrder(TradeOrderDO order, List<TradeOrderItemDO> orderItems) {
         if (CollUtil.isEmpty(order.getGiveCouponTemplateCounts())) {
             return;

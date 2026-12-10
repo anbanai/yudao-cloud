@@ -1,7 +1,5 @@
 package cn.iocoder.yudao.module.trade.service.price.calculator;
 
-import cn.hutool.core.collection.CollUtil;
-import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.date.LocalDateTimeUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
@@ -11,28 +9,29 @@ import cn.iocoder.yudao.module.promotion.enums.common.PromotionDiscountTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.common.PromotionProductScopeEnum;
 import cn.iocoder.yudao.module.promotion.enums.common.PromotionTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponStatusEnum;
+import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTypeEnum;
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderTypeEnum;
 import cn.iocoder.yudao.module.trade.service.price.bo.TradePriceCalculateReqBO;
 import cn.iocoder.yudao.module.trade.service.price.bo.TradePriceCalculateRespBO;
+import cn.iocoder.yudao.module.trade.service.price.bo.TradePriceCalculateRespBO.OrderItem;
 import jakarta.annotation.Resource;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.function.Predicate;
+import java.util.Map;
+import java.util.Objects;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertList;
-import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.filterList;
+import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMap;
 import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.PRICE_CALCULATE_COUPON_CAN_NOT_USE;
 import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.PRICE_CALCULATE_COUPON_NOT_MATCH_NORMAL_ORDER;
 
-/**
- * 优惠劵的 {@link TradePriceCalculator} 实现类
- *
- * @author 芋道源码
- */
 @Component
 @Order(TradePriceCalculator.ORDER_COUPON)
 public class TradeCouponPriceCalculator implements TradePriceCalculator {
@@ -42,139 +41,169 @@ public class TradeCouponPriceCalculator implements TradePriceCalculator {
 
     @Override
     public void calculate(TradePriceCalculateReqBO param, TradePriceCalculateRespBO result) {
-        java.util.LinkedHashSet<Long> selected = new java.util.LinkedHashSet<>();
-        if (param.getCouponId() != null) { selected.add(param.getCouponId()); }
-        if (param.getCouponIds() != null) { selected.addAll(param.getCouponIds()); }
-        if (selected.size() > 10 || selected.contains(null)) { throw exception(PRICE_CALCULATE_COUPON_CAN_NOT_USE, "最多选择10张有效优惠券"); }
-        result.setEffectiveCouponIds(new java.util.ArrayList<>());
-        result.setExchangeOrder(false).setAllowPointStack(true);
-        result.setCouponExclusionReasons(new java.util.LinkedHashMap<>());
-        if (ObjectUtil.notEqual(result.getType(), TradeOrderTypeEnum.NORMAL.getType())) {
-            if (!selected.isEmpty()) { throw exception(PRICE_CALCULATE_COUPON_NOT_MATCH_NORMAL_ORDER); }
+        LinkedHashSet<Long> selected = new LinkedHashSet<>();
+        if (param.getCouponId() != null) {
+            selected.add(param.getCouponId());
+        }
+        if (param.getCouponIds() != null) {
+            selected.addAll(param.getCouponIds());
+        }
+        if (selected.size() > CouponTypeEnum.MAX_STACK_COUNT || selected.contains(null)) {
+            throw exception(PRICE_CALCULATE_COUPON_CAN_NOT_USE, "最多选择3张有效优惠券");
+        }
+        result.setCouponId(null).setEffectiveCouponIds(new ArrayList<>()).setCouponExclusionReasons(new LinkedHashMap<>())
+                .setExchangeOrder(false).setAllowPointStack(true);
+        if (!TradeOrderTypeEnum.NORMAL.getType().equals(result.getType())) {
+            if (!selected.isEmpty()) {
+                throw exception(PRICE_CALCULATE_COUPON_NOT_MATCH_NORMAL_ORDER);
+            }
             return;
         }
-        List<CouponRespDTO> coupons = couponApi.getCouponListByUserId(param.getUserId(), CouponStatusEnum.UNUSED.getStatus()).getCheckedData();
-        boolean hasOtherPromotion = result.getItems().stream()
-                .filter(item -> Boolean.TRUE.equals(item.getSelected()))
-                .anyMatch(item -> (item.getDiscountPrice() != null && item.getDiscountPrice() > 0)
-                        || (item.getVipPrice() != null && item.getVipPrice() > 0));
-        result.setCoupons(convertList(coupons, coupon -> evaluateCoupon(coupon, result, List.of(), hasOtherPromotion)));
-        List<CouponRespDTO> applied = new ArrayList<>();
+
+        List<CouponRespDTO> coupons = couponApi.getCouponListByUserId(param.getUserId(),
+                CouponStatusEnum.UNUSED.getStatus()).getCheckedData();
+        List<CouponLine> lines = result.getItems().stream().filter(item -> Boolean.TRUE.equals(item.getSelected()))
+                .map(CouponLine::new).toList();
+        result.setCoupons(convertList(coupons, coupon -> {
+            String reason = match(coupon, lines).reason();
+            return BeanUtils.toBean(coupon, TradePriceCalculateRespBO.Coupon.class)
+                    .setCanStack(TradeCouponStackPolicy.canStack(coupon)).setMatch(reason == null).setMismatchReason(reason);
+        }));
+
+        Map<Long, CouponRespDTO> byId = convertMap(coupons, CouponRespDTO::getId);
+        List<CouponRespDTO> requested = new ArrayList<>();
         for (Long id : selected) {
-            CouponRespDTO coupon = CollUtil.findOne(coupons, item -> item.getId().equals(id));
-            TradePriceCalculateRespBO.Coupon eligibility = coupon == null ? null
-                    : evaluateCoupon(coupon, result, applied, hasOtherPromotion);
-            String reason = eligibility == null ? "优惠券不存在" : eligibility.getMismatchReason();
+            CouponRespDTO coupon = byId.get(id);
+            if (coupon == null) {
+                reject(param, result, id, "优惠券不存在");
+            } else {
+                requested.add(coupon);
+            }
+        }
+        // 兑换券按到期时间依次兑换，再将满减券分摊到剩余商品。
+        requested.sort(Comparator.comparing((CouponRespDTO c) -> !CouponTypeEnum.isExchange(c.getCouponType()))
+                .thenComparing(c -> CouponTypeEnum.isExchange(c.getCouponType()) ? c.getValidEndTime() : null,
+                        Comparator.nullsLast(Comparator.naturalOrder())));
+
+        List<CouponRespDTO> applied = new ArrayList<>();
+        for (CouponRespDTO coupon : requested) {
+            CouponMatch match = match(coupon, lines);
+            String reason = match.reason() != null ? match.reason() : TradeCouponStackPolicy.exclusion(coupon, applied);
             if (reason != null) {
-                result.getCouponExclusionReasons().put(id, reason);
-                if (Boolean.TRUE.equals(param.getStrictCouponSelection())) { throw exception(PRICE_CALCULATE_COUPON_CAN_NOT_USE, reason); }
+                reject(param, result, coupon.getId(), reason);
                 continue;
             }
-            List<TradePriceCalculateRespBO.OrderItem> orderItems = filterMatchCouponOrderItems(result, coupon);
-            int total = TradePriceCalculatorHelper.calculateTotalPayPrice(orderItems);
-            int amount = getCouponPrice(coupon, total);
-            List<Integer> shares = TradePriceCalculatorHelper.dividePrice(orderItems, amount);
-            TradePriceCalculatorHelper.addPromotion(result, orderItems, id, coupon.getName(), PromotionTypeEnum.COUPON.getType(),
-                    StrUtil.format("优惠券：省 {} 元", TradePriceCalculatorHelper.formatPrice(amount)), shares);
-            for (int i = 0; i < orderItems.size(); i++) {
-                TradePriceCalculateRespBO.OrderItem item = orderItems.get(i);
-                item.setCouponPrice((item.getCouponPrice() == null ? 0 : item.getCouponPrice()) + shares.get(i));
+            List<OrderItem> items = convertList(match.lines(), line -> line.item);
+            List<Integer> shares = TradePriceCalculatorHelper.divideByProductPayPrice(items, match.amount());
+            TradePriceCalculatorHelper.addPromotion(result, items, coupon.getId(), coupon.getName(), PromotionTypeEnum.COUPON.getType(),
+                    StrUtil.format("优惠券：省 {} 元", TradePriceCalculatorHelper.formatPrice(match.amount())), shares);
+            if (CouponTypeEnum.isExchange(coupon.getCouponType())) {
+                CouponLine line = match.lines().get(0);
+                line.unitsLeft--;
+                result.setExchangeOrder(true);
+            }
+            for (int i = 0; i < items.size(); i++) {
+                OrderItem item = items.get(i);
+                item.setCouponPrice(Objects.requireNonNullElse(item.getCouponPrice(), 0) + shares.get(i));
                 TradePriceCalculatorHelper.recountPayPrice(item);
             }
             TradePriceCalculatorHelper.recountAllPrice(result);
             applied.add(coupon);
-            if (Integer.valueOf(2).equals(coupon.getCouponType())) { result.setExchangeOrder(true); }
-            if (!Boolean.TRUE.equals(coupon.getStackWithPromotion())) { result.setAllowPointStack(false); }
-            result.getEffectiveCouponIds().add(id);
+            result.getEffectiveCouponIds().add(coupon.getId());
         }
-        if (!result.getEffectiveCouponIds().isEmpty()) { result.setCouponId(result.getEffectiveCouponIds().get(0)); }
+        if (!applied.isEmpty()) {
+            result.setCouponId(applied.get(0).getId());
+        }
     }
 
-    private TradePriceCalculateRespBO.Coupon evaluateCoupon(CouponRespDTO coupon, TradePriceCalculateRespBO result,
-                                                            List<CouponRespDTO> applied, boolean hasOtherPromotion) {
-        TradePriceCalculateRespBO.Coupon eligibility = matchCoupon(coupon, result);
-        if (Boolean.TRUE.equals(eligibility.getMatch())) {
-            String reason = TradeCouponStackPolicy.exclusion(coupon.getCanStack(), coupon.getStackLimit(),
-                    coupon.getStackWithPromotion(), applied.size(),
-                    applied.stream().allMatch(previous -> Boolean.TRUE.equals(previous.getCanStack())
-                            && (previous.getStackLimit() == null ? 1 : previous.getStackLimit()) > applied.size()),
-                    hasOtherPromotion);
-            if (reason != null) {
-                return eligibility.setMatch(false).setMismatchReason(reason);
-            }
+    private void reject(TradePriceCalculateReqBO param, TradePriceCalculateRespBO result, Long id, String reason) {
+        result.getCouponExclusionReasons().put(id, reason);
+        if (Boolean.TRUE.equals(param.getStrictCouponSelection())) {
+            throw exception(PRICE_CALCULATE_COUPON_CAN_NOT_USE, reason);
         }
-        return eligibility;
     }
 
-    private TradePriceCalculateRespBO.Coupon matchCoupon(CouponRespDTO coupon, TradePriceCalculateRespBO result) {
-        TradePriceCalculateRespBO.Coupon matchCoupon = BeanUtils.toBean(coupon, TradePriceCalculateRespBO.Coupon.class);
+    private CouponMatch match(CouponRespDTO coupon, List<CouponLine> lines) {
         if (!LocalDateTimeUtils.isBetween(coupon.getValidStartTime(), coupon.getValidEndTime())) {
-            return matchCoupon.setMatch(false).setMismatchReason("优惠券不在有效期内");
+            return CouponMatch.excluded("优惠券不在有效期内");
         }
-        if (Integer.valueOf(2).equals(coupon.getCouponType())) {
-            java.util.List<TradePriceCalculateRespBO.OrderItem> selectedItems = filterList(result.getItems(), i -> Boolean.TRUE.equals(i.getSelected()));
-            if (selectedItems.size() != 1 || selectedItems.get(0).getCount() != 1
-                    || !java.util.Objects.equals(selectedItems.get(0).getSpuId(), coupon.getExchangeSpuId())
-                    || !java.util.Objects.equals(selectedItems.get(0).getSkuId(), coupon.getExchangeSkuId())) {
-                return matchCoupon.setMatch(false).setMismatchReason("兑换券仅能兑换绑定SKU的一件商品");
+        boolean exchange = CouponTypeEnum.isExchange(coupon.getCouponType());
+        List<CouponLine> scope = lines.stream().filter(line -> matchesScope(coupon, line.item)).toList();
+        if (scope.isEmpty()) {
+            return CouponMatch.excluded(exchange ? "没有匹配兑换券的商品规格" : "优惠券没有匹配的商品");
+        }
+        if (!exchange && !Boolean.TRUE.equals(coupon.getStackWithPromotion())) {
+            scope = scope.stream().filter(line -> line.originalPrice).toList();
+            if (scope.isEmpty()) {
+                return CouponMatch.excluded("此券仅原价购买时可用");
             }
-            return matchCoupon.setMatch(true);
         }
-        // 1.1 优惠劵未到使用时间
-        if (LocalDateTimeUtils.afterNow(coupon.getValidStartTime())) {
-            return matchCoupon.setMatch(false).setMismatchReason("优惠劵未到使用时间");
+        // 兑换券的消费门槛由兑换商品以外的购买金额满足。
+        int thresholdPrice = exchange ? lines.stream().filter(line -> !matchesScope(coupon, line.item))
+                .mapToInt(line -> line.thresholdPrice).sum() : scope.stream().mapToInt(line -> line.thresholdPrice).sum();
+        int required = Objects.requireNonNullElse(coupon.getUsePrice(), 0);
+        if (thresholdPrice < required) {
+            return CouponMatch.excluded(String.format("差 %1$,.2f 元可用优惠券", (required - thresholdPrice) / 100D));
         }
-        // 1.2 优惠劵没有匹配的商品
-        List<TradePriceCalculateRespBO.OrderItem> orderItems = filterMatchCouponOrderItems(result, coupon);
-        if (CollUtil.isEmpty(orderItems)) {
-            return matchCoupon.setMatch(false).setMismatchReason("优惠劵没有匹配的商品");
+        if (exchange) {
+            return scope.stream().filter(line -> line.unitsLeft > 0 && line.item.getPayPrice() > 0)
+                    .max(Comparator.comparingInt(CouponLine::exchangePrice))
+                    .map(line -> new CouponMatch(List.of(line), line.exchangePrice(), null))
+                    .orElseGet(() -> CouponMatch.excluded("可兑换的商品件数不足"));
         }
-        // 1.3 差 %1$,.2f 元可用优惠劵
-        Integer totalPayPrice = TradePriceCalculatorHelper.calculateTotalPayPrice(orderItems);
-        if (totalPayPrice < coupon.getUsePrice()) {
-            return matchCoupon.setMatch(false)
-                    .setMismatchReason(String.format("差 %1$,.2f 元可用优惠劵", (coupon.getUsePrice() - totalPayPrice) / 100D));
-        }
-        // 1.4 优惠金额超过订单金额
-        Integer couponPrice = getCouponPrice(coupon, totalPayPrice);
-        if (couponPrice <= 0 || totalPayPrice <= 0 || couponPrice >= totalPayPrice) {
-            return matchCoupon.setMatch(false).setMismatchReason("优惠金额超过订单金额");
-        }
-
-        // 2. 满足条件
-        return matchCoupon.setMatch(true);
+        scope = scope.stream().filter(line -> line.item.getPayPrice() > 0).toList();
+        int payable = scope.stream().mapToInt(line -> line.item.getPayPrice()).sum();
+        int amount = getCouponPrice(coupon, payable);
+        return amount > 0 ? new CouponMatch(scope, amount, null) : CouponMatch.excluded("适用商品已无可抵扣金额");
     }
 
-    private Integer getCouponPrice(CouponRespDTO coupon, Integer totalPayPrice) {
-        if (Integer.valueOf(2).equals(coupon.getCouponType())) { return totalPayPrice; }
-        if (PromotionDiscountTypeEnum.PRICE.getType().equals(coupon.getDiscountType())) { // 减价
-            return Math.min(coupon.getDiscountPrice(), totalPayPrice);
-        } else if (PromotionDiscountTypeEnum.PERCENT.getType().equals(coupon.getDiscountType())) { // 打折
-            int couponPrice = totalPayPrice - (totalPayPrice * coupon.getDiscountPercent() / 100);
-            return coupon.getDiscountLimitPrice() == null ? couponPrice
-                    : Math.min(couponPrice, coupon.getDiscountLimitPrice()); // 优惠上限
+    private boolean matchesScope(CouponRespDTO coupon, OrderItem item) {
+        if (CouponTypeEnum.isExchange(coupon.getCouponType())) {
+            return Objects.equals(coupon.getExchangeSpuId(), item.getSpuId())
+                    && Objects.equals(coupon.getExchangeSkuId(), item.getSkuId());
         }
-        throw new IllegalArgumentException(String.format("优惠劵(%s) 的优惠类型不正确", coupon));
-    }
-
-    /**
-     * 获得优惠劵可使用的订单项（商品）列表
-     *
-     * @param result 计算结果
-     * @param coupon 优惠劵
-     * @return 订单项（商品）列表
-     */
-    private List<TradePriceCalculateRespBO.OrderItem> filterMatchCouponOrderItems(TradePriceCalculateRespBO result,
-                                                                                  CouponRespDTO coupon) {
-        Predicate<TradePriceCalculateRespBO.OrderItem> matchPredicate = TradePriceCalculateRespBO.OrderItem::getSelected;
         if (PromotionProductScopeEnum.SPU.getScope().equals(coupon.getProductScope())) {
-            matchPredicate = matchPredicate // 额外加如下条件
-                    .and(orderItem -> coupon.getProductScopeValues().contains(orderItem.getSpuId()));
-        } else if (PromotionProductScopeEnum.CATEGORY.getScope().equals(coupon.getProductScope())) {
-            matchPredicate = matchPredicate // 额外加如下条件
-                    .and(orderItem -> coupon.getProductScopeValues().contains(orderItem.getCategoryId()));
+            return coupon.getProductScopeValues().contains(item.getSpuId());
         }
-        return filterList(result.getItems(), matchPredicate);
+        if (PromotionProductScopeEnum.CATEGORY.getScope().equals(coupon.getProductScope())) {
+            return coupon.getProductScopeValues().contains(item.getCategoryId());
+        }
+        return true;
     }
 
+    private int getCouponPrice(CouponRespDTO coupon, int payable) {
+        if (PromotionDiscountTypeEnum.PRICE.getType().equals(coupon.getDiscountType())) {
+            return Math.min(coupon.getDiscountPrice(), payable);
+        }
+        if (PromotionDiscountTypeEnum.PERCENT.getType().equals(coupon.getDiscountType())) {
+            int amount = payable - (int) ((long) payable * coupon.getDiscountPercent() / 100);
+            return coupon.getDiscountLimitPrice() == null ? amount : Math.min(amount, coupon.getDiscountLimitPrice());
+        }
+        throw new IllegalArgumentException("优惠券的优惠类型不正确");
+    }
+
+    private static class CouponLine {
+        final OrderItem item;
+        final int thresholdPrice;
+        final boolean originalPrice;
+        int unitsLeft;
+
+        CouponLine(OrderItem item) {
+            this.item = item;
+            this.thresholdPrice = item.getPayPrice();
+            this.originalPrice = Objects.requireNonNullElse(item.getDiscountPrice(), 0) == 0
+                    && Objects.requireNonNullElse(item.getVipPrice(), 0) == 0;
+            this.unitsLeft = item.getCount();
+        }
+
+        int exchangePrice() {
+            return (int) (((long) item.getPayPrice() + unitsLeft - 1) / unitsLeft);
+        }
+    }
+
+    private record CouponMatch(List<CouponLine> lines, int amount, String reason) {
+        static CouponMatch excluded(String reason) {
+            return new CouponMatch(List.of(), 0, reason);
+        }
+    }
 }

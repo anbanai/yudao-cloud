@@ -158,6 +158,18 @@ class TradeOrderUpdateServiceImplTest {
     }
 
     @Test
+    void convertDividePlan_onlyAllocatesMoneyToPayableSubOrders() {
+        var order = new TradeOrderDO().setId(12L).setPayPrice(700);
+        var free = new TradeOrderSubDO().setId(31L).setMerchantId(1L).setPayPrice(0);
+        var payable = new TradeOrderSubDO().setId(32L).setMerchantId(2L).setPayPrice(700);
+        assertThat(TradeOrderConvert.INSTANCE.convertDividePlan(order, List.of(free, payable), List.of()))
+                .singleElement().satisfies(plan -> {
+                    assertThat(plan.getTradeOrderSubId()).isEqualTo(32L);
+                    assertThat(plan.getAmount()).isEqualTo(700);
+                });
+    }
+
+    @Test
     void validateExpectedPrice_acceptsMatchingSnapshotAndLegacyClient() {
         TradePriceCalculateRespBO actual = actualPrice(8801, 3889);
 

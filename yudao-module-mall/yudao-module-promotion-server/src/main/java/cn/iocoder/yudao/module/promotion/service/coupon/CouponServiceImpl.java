@@ -20,6 +20,7 @@ import cn.iocoder.yudao.module.promotion.dal.mysql.coupon.CouponTemplateMapper;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponStatusEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTakeTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTemplateValidityTypeEnum;
+import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTypeEnum;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -445,12 +446,37 @@ public class CouponServiceImpl implements CouponService {
             pageReqVO.setUserIds(convertSet(users, MemberUserRespDTO::getId));
         }
         // 分页查询
-        return couponMapper.selectPage(pageReqVO);
+        PageResult<CouponDO> page = couponMapper.selectPage(pageReqVO);
+        applyCurrentStackingRules(page.getList());
+        return page;
     }
 
     @Override
     public List<CouponDO> getCouponList(Long userId, Integer status) {
-        return couponMapper.selectListByUserIdAndStatus(userId, status);
+        List<CouponDO> coupons = couponMapper.selectListByUserIdAndStatus(userId, status);
+        applyCurrentStackingRules(coupons);
+        return coupons;
+    }
+
+    private void applyCurrentStackingRules(List<CouponDO> coupons) {
+        List<CouponDO> unused = filterList(coupons, coupon -> CouponStatusEnum.UNUSED.getStatus().equals(coupon.getStatus()));
+        if (unused.isEmpty()) {
+            return;
+        }
+        Map<Long, CouponTemplateDO> templates = convertMap(
+                couponTemplateMapper.selectByIds(convertSet(unused, CouponDO::getTemplateId)), CouponTemplateDO::getId);
+        for (CouponDO coupon : unused) {
+            CouponTemplateDO template = templates.get(coupon.getTemplateId());
+            if (template != null) {
+                coupon.setStackWithPromotion(template.getStackWithPromotion()).setCanStack(template.getCanStack());
+            }
+            if (CouponTypeEnum.isExchange(coupon.getCouponType())) {
+                coupon.setStackWithPromotion(true);
+            }
+            boolean canStack = Boolean.TRUE.equals(coupon.getCanStack())
+                    && CouponTypeEnum.supportsStacking(coupon.getCouponType(), coupon.getDiscountType());
+            coupon.setCanStack(canStack).setStackLimit(canStack ? CouponTypeEnum.MAX_STACK_COUNT : 1);
+        }
     }
 
     @Override
@@ -485,7 +511,11 @@ public class CouponServiceImpl implements CouponService {
 
     @Override
     public CouponDO getCoupon(Long userId, Long id) {
-        return couponMapper.selectByIdAndUserId(id, userId);
+        CouponDO coupon = couponMapper.selectByIdAndUserId(id, userId);
+        if (coupon != null) {
+            applyCurrentStackingRules(List.of(coupon));
+        }
+        return coupon;
     }
 
     @Override

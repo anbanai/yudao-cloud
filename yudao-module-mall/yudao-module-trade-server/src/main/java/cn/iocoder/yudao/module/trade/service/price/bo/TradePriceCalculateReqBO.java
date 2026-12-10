@@ -1,9 +1,11 @@
 package cn.iocoder.yudao.module.trade.service.price.bo;
 
+import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTypeEnum;
 import cn.iocoder.yudao.module.trade.enums.delivery.DeliveryTypeEnum;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.util.List;
@@ -30,7 +32,7 @@ public class TradePriceCalculateReqBO {
      */
     private Long couponId;
 
-    @jakarta.validation.constraints.Size(max = 10)
+    @Size(max = CouponTypeEnum.MAX_STACK_COUNT, message = "最多选择3张优惠券")
     private List<Long> couponIds;
 
     /** Internal flag: settlement previews explain exclusions; creation rejects them. */

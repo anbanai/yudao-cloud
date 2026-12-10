@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponTemplateDO;
 import cn.iocoder.yudao.module.promotion.dal.mysql.coupon.CouponTemplateMapper;
 import cn.iocoder.yudao.module.promotion.enums.common.PromotionProductScopeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTakeTypeEnum;
+import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTypeEnum;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
@@ -47,7 +48,6 @@ public class CouponTemplateServiceImpl implements CouponTemplateService {
         if (!Integer.valueOf(2).equals(req.getCouponType())) { return; }
         cn.iocoder.yudao.module.product.api.sku.dto.ProductSkuRespDTO sku = req.getExchangeSkuId() == null ? null : skuApi.getSku(req.getExchangeSkuId()).getCheckedData();
         if (sku == null || !Objects.equals(sku.getSpuId(), req.getExchangeSpuId())) { throw new IllegalArgumentException("兑换SKU必须属于绑定SPU"); }
-        if (Boolean.TRUE.equals(req.getCanStack()) || Boolean.TRUE.equals(req.getStackWithPromotion())) { throw new IllegalArgumentException("兑换券不允许叠加"); }
     }
 
     @Override
@@ -71,6 +71,10 @@ public class CouponTemplateServiceImpl implements CouponTemplateService {
         // 插入
         CouponTemplateDO couponTemplate = CouponTemplateConvert.INSTANCE.convert(createReqVO)
                 .setStatus(CommonStatusEnum.ENABLE.getStatus());
+        if (couponTemplate.getStackWithPromotion() == null) {
+            couponTemplate.setStackWithPromotion(true);
+        }
+        setStackLimit(couponTemplate);
         couponTemplateMapper.insert(couponTemplate);
         // 返回
         return couponTemplate.getId();
@@ -95,7 +99,17 @@ public class CouponTemplateServiceImpl implements CouponTemplateService {
         validateExchange(updateReqVO);
         // 更新
         CouponTemplateDO updateObj = CouponTemplateConvert.INSTANCE.convert(updateReqVO);
+        setStackLimit(updateObj);
         couponTemplateMapper.updateById(updateObj);
+    }
+
+    private void setStackLimit(CouponTemplateDO template) {
+        if (CouponTypeEnum.isExchange(template.getCouponType())) {
+            template.setStackWithPromotion(true);
+        }
+        boolean canStack = Boolean.TRUE.equals(template.getCanStack())
+                && CouponTypeEnum.supportsStacking(template.getCouponType(), template.getDiscountType());
+        template.setCanStack(canStack).setStackLimit(canStack ? CouponTypeEnum.MAX_STACK_COUNT : 1);
     }
 
     @Override

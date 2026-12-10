@@ -100,4 +100,21 @@ class CouponMarketingIntegrationTest extends BaseDbUnitTest {
   coupons.fulfillExchange(10L);assertEquals(1,jdbc.queryForObject("SELECT status FROM promotion_coupon_exchange_record",Integer.class));
   coupons.returnCoupons(Collections.singletonList(id),10L);assertEquals(2,jdbc.queryForObject("SELECT status FROM promotion_coupon_exchange_record",Integer.class));assertEquals(end,mapper.selectById(id).getValidEndTime());
  }
+
+    @Test
+    void unusedCouponUsesCurrentStackingFlagsAndIssuedDiscount() {
+        Long id = coupons.takeCouponByAdmin(1L, Collections.singleton(1L)).get(1L).get(0);
+        jdbc.update("UPDATE promotion_coupon_template SET can_stack=true, stack_with_promotion=true, discount_price=900 WHERE id=1");
+        CouponDO updated = coupons.getCouponList(1L, 1).get(0);
+        assertEquals(id, updated.getId());
+        assertTrue(updated.getCanStack());
+        assertTrue(updated.getStackWithPromotion());
+        assertEquals(3, updated.getStackLimit());
+        assertEquals(100, updated.getDiscountPrice());
+        jdbc.update("UPDATE promotion_coupon_template SET can_stack=false, stack_with_promotion=false WHERE id=1");
+        CouponDO single = coupons.getCoupon(1L, id);
+        assertFalse(single.getCanStack());
+        assertFalse(single.getStackWithPromotion());
+        assertEquals(1, single.getStackLimit());
+    }
 }

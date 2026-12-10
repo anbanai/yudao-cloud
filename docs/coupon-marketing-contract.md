@@ -11,12 +11,12 @@ The existing admin `/promotion/coupon-template/create`, `/update`, `/get`, and `
 | --- | --- |
 | `couponType` | 1 discount (default), 2 product exchange |
 | `exchangeSpuId`, `exchangeSkuId` | Exchange requires an existing SKU belonging to the SPU |
-| `canStack` | Whether another coupon may be combined; default false |
-| `stackLimit` | Maximum count of simultaneously applied coupons, at least 1; every selected coupon's limit applies |
-| `stackWithPromotion` | Whether discount/VIP/reward marketing and point redemption can coexist; default false |
+| `canStack` | The ‘优惠券可叠加使用’ checkbox. Defaults to false. Full-reduction and exchange coupons support it. |
+| `stackLimit` | Derived from the stacking setting. The limit is 3 when enabled and 1 otherwise. |
+| `stackWithPromotion` | Inverse of ‘仅原价购买时可用’. A new template defaults to true (unchecked). Full-reduction and percentage coupons support this restriction. |
 | `newcomerOnly` | Mark a USER template as the homepage newcomer coupon. All USER claim routes enforce qualification for this template |
 
-Exchange templates disallow stacking and bind one SKU. ADMIN and REGISTER retain their existing issuance meanings. Snapshot fields are copied onto the issued coupon, including the original validity deadline; later template changes and member upgrades do not invalidate issued coupons. App coupon and template responses expose the exchange and stacking fields.
+Full-reduction coupons support all four combinations. Percentage coupons are used individually. Exchange coupons bind one SKU and can be combined with other stackable coupons. At checkout, unused coupons use the current template stacking rules. The issued discount, scope and validity deadline come from the issuance snapshot. App coupon and template responses expose the exchange and stacking fields.
 
 ## Preview, confirm, and submit
 
@@ -47,11 +47,11 @@ Authenticated `POST /promotion/coupon/take-newcomer` takes `{templateId}` and re
 
 ## Settlement, exchange, cancellation
 
-Existing app `/trade/order/settlement` and `/create` accept `couponIds:[...]`; legacy `couponId` is merged/deduplicated first. At most 10 coupon IDs are accepted. Prices are calculated in request order against the remaining item price. Every coupon must permit the group count and mutual stacking. Other marketing and point redemption require `stackWithPromotion=true`; special activity order types retain the existing coupon exclusion.
+Existing app `/trade/order/settlement` and `/create` accept `couponIds:[...]`; legacy `couponId` is merged/deduplicated first. At most three distinct coupons may be selected and each must allow stacking when more than one is used. Each coupon independently checks its threshold against the eligible items’ value before coupons. An original-price-only coupon counts and discounts only eligible original-price items in a mixed cart. Discounts are capped at the remaining payable amount on those items. Points are calculated after coupons. Special activity order types retain their existing coupon exclusion.
 
 Settlement returns `effectiveCouponIds` and `couponExclusionReasons` alongside coupon availability, per-item prices and promotion details. Rejected coupons are excluded from the preview. Creation recomputes strictly and fails if any selected coupon is no longer valid; it never silently changes the selected set. The order persists all effective IDs, with `couponId` retaining the first for older consumers. Internal batch use/return endpoints atomically mutate all coupons in the promotion database. Row locks, stable order IDs, and order-checked returns protect duplicate/late callbacks.
 
-Exchange uses the normal `/trade/order/create` flow with one bound SKU, `count:1`, and `couponId`. No standalone exchange fulfillment API is required. The item price is fully discounted; shipping may still be payable. Normal product stock checks/reservation, delivery address, shipment, and cancellation hooks apply. Zero-payment exchanges move to UNDELIVERED without creating a payment order. Exchange records link coupon/user/SPU/SKU/order and transition `0 reserved -> 1 fulfilled` on delivery or `-> 2 canceled` on cancellation/full item refund. Coupon validity is preserved on return.
+Each exchange coupon redeems one unit of its bound SKU. Only other purchased goods count toward its spending threshold. Exchange coupons apply first, in expiry order, even in mixed carts. Full-reduction coupons then discount the remaining payable goods. Shipping may still be payable. Normal product stock checks/reservation, delivery address, shipment, and cancellation hooks apply. Orders fully covered by coupons move directly to UNDELIVERED and run the paid-order handlers. Exchange records link coupon/user/SPU/SKU/order and transition `0 reserved -> 1 fulfilled` on delivery or `-> 2 canceled` on order cancellation or completion of after-sales for all items. Coupon validity is preserved on return.
 
 An immediate rollback callback returns coupons if order creation rolls back after a remote coupon commit. Every ten minutes a tenant-aware recovery job checks USED coupons older than 30 minutes against the trade service, returning only those whose order is absent or canceled. Trade-service failures leave the coupon for retry. The trade status RPC includes logically deleted orders, preventing completed deleted orders from being treated as absent. Staging must verify the 30-minute grace period exceeds the maximum order transaction duration and exercise remote failure recovery together with the existing stock compensation path.
 
