@@ -293,7 +293,7 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
             return null;
         }
         if (orderItem != null && orderItem.getSubOrderId() != null) {
-            TradeOrderSubDO sub = tradeOrderSubMapper.selectById(orderItem.getSubOrderId());
+            TradeOrderSubDO sub = CollUtil.getFirst(tradeOrderSubMapper.selectStatusesByIds(List.of(orderItem.getSubOrderId())));
             orderItem.setSubOrderStatus(sub == null ? null : sub.getStatus());
         }
         return orderItem;
@@ -313,7 +313,7 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
         Set<Long> subOrderIds = convertSet(items, TradeOrderItemDO::getSubOrderId);
         if (!subOrderIds.isEmpty()) {
             Map<Long, Integer> statuses = new HashMap<>();
-            tradeOrderSubMapper.selectByIds(subOrderIds).forEach(sub -> statuses.put(sub.getId(), sub.getStatus()));
+            tradeOrderSubMapper.selectStatusesByIds(subOrderIds).forEach(sub -> statuses.put(sub.getId(), sub.getStatus()));
             items.forEach(item -> item.setSubOrderStatus(statuses.get(item.getSubOrderId())));
         }
         return items;

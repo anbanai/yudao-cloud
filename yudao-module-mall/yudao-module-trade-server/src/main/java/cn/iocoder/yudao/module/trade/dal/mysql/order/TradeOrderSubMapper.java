@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
 import org.apache.ibatis.annotations.Mapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 
+import java.util.Collection;
 import java.util.List;
 
 @Mapper
@@ -31,6 +32,12 @@ public interface TradeOrderSubMapper extends BaseMapperX<TradeOrderSubDO> {
 
     default List<TradeOrderSubDO> selectListByOrderId(Long orderId) {
         return selectList(TradeOrderSubDO::getOrderId, orderId);
+    }
+
+    default List<TradeOrderSubDO> selectStatusesByIds(Collection<Long> ids) {
+        return selectList(new LambdaQueryWrapperX<TradeOrderSubDO>()
+                .select(TradeOrderSubDO::getId, TradeOrderSubDO::getStatus)
+                .in(TradeOrderSubDO::getId, ids));
     }
 
     @org.apache.ibatis.annotations.Select("SELECT * FROM trade_order_sub WHERE order_id = #{orderId} ORDER BY id")

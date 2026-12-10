@@ -52,6 +52,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
@@ -104,6 +105,26 @@ class AfterSaleOrderStatusTest extends BaseDbUnitTest {
     @AfterEach
     void clearLogs() {
         ReflectionTestUtils.invokeMethod(AfterSaleLogAspect.class, "clear");
+    }
+
+    @Test
+    void orderItemsLoadFulfillmentStatusBeforeBuyerRemarkMigration() {
+        // 旧库同样要能区分已发货、已删除子单和未拆单的商品。
+        jdbc.update("""
+                INSERT INTO trade_order_sub (id, order_id, no, user_id, merchant_id, status, product_count, deleted)
+                VALUES (91, 1, 'S1', 1, 1, 20, 1, FALSE), (92, 1, 'S2', 1, 2, 10, 1, TRUE)
+                """);
+        insertItem(12, 91L);
+        insertItem(13, 92L);
+        jdbc.execute("ALTER TABLE trade_order_sub RENAME COLUMN buyer_remark TO hidden_remark");
+        try {
+            assertThat(query.getOrderItemListByOrderId(List.of(1L)))
+                    .extracting(TradeOrderItemDO::getId, TradeOrderItemDO::getSubOrderStatus)
+                    .containsExactlyInAnyOrder(tuple(11L, null), tuple(12L, 20), tuple(13L, null));
+            assertThat(query.getOrderItem(1L, 12L).getSubOrderStatus()).isEqualTo(20);
+        } finally {
+            jdbc.execute("ALTER TABLE trade_order_sub RENAME COLUMN hidden_remark TO buyer_remark");
+        }
     }
 
     @Test
