@@ -31,7 +31,6 @@ import cn.iocoder.yudao.module.product.service.category.ProductCategoryService;
 import cn.iocoder.yudao.module.product.service.group.ProductGroupService;
 import cn.iocoder.yudao.module.product.service.merchant.ProductMerchantService;
 import cn.iocoder.yudao.module.product.service.sku.ProductSkuService;
-import cn.iocoder.yudao.module.product.service.sku.ProductMemberPriceUtils;
 import com.google.common.collect.Maps;
 import jakarta.annotation.Resource;
 import org.jsoup.Jsoup;
@@ -101,7 +100,6 @@ public class ProductSpuServiceImpl implements ProductSpuService {
         // 校验 SKU
         List<ProductSkuSaveReqVO> skuSaveReqList = createReqVO.getSkus();
         productSkuService.validateSkuList(skuSaveReqList, createReqVO.getSpecType());
-        validateMemberPrices(createReqVO, skuSaveReqList);
         validateProductImages(createReqVO);
 
         ProductSpuDO spu = BeanUtils.toBean(createReqVO, ProductSpuDO.class);
@@ -134,10 +132,12 @@ public class ProductSpuServiceImpl implements ProductSpuService {
         if (updateReqVO.getMemberShopEnabled() == null) {
             updateReqVO.setMemberShopEnabled(Boolean.TRUE.equals(spu.getMemberShopEnabled()));
         }
+        if (updateReqVO.getMemberPriceEnabled() == null) {
+            updateReqVO.setMemberPriceEnabled(Boolean.TRUE.equals(spu.getMemberPriceEnabled()));
+        }
         // 校验SKU
         List<ProductSkuSaveReqVO> skuSaveReqList = updateReqVO.getSkus();
         productSkuService.validateSkuList(skuSaveReqList, updateReqVO.getSpecType());
-        validateMemberPrices(updateReqVO, skuSaveReqList);
         validateProductImages(updateReqVO);
 
         // 更新 SPU
@@ -172,27 +172,7 @@ public class ProductSpuServiceImpl implements ProductSpuService {
         if (spu.getBuyLimitLevel() == null) spu.setBuyLimitLevel("ALL");
         if (spu.getPointDiscountRate() == null) spu.setPointDiscountRate(BigDecimal.ZERO);
         if (spu.getMemberShopEnabled() == null) spu.setMemberShopEnabled(false);
-    }
-
-    private void validateMemberPrices(ProductSpuSaveReqVO req, List<ProductSkuSaveReqVO> skus) {
-        boolean hasMemberPrice = false;
-        for (ProductSkuSaveReqVO sku : skus) {
-            try {
-                ProductMemberPriceUtils.validatePrice(sku.getPrice(), sku.getMemberPrices());
-            } catch (IllegalArgumentException e) {
-                throw exception(SPU_MARKETING_CONFIG_INVALID, e.getMessage());
-            }
-            if (sku.getMemberPrices() == null || sku.getMemberPrices().isEmpty()) continue;
-            hasMemberPrice = true;
-            for (Long levelId : sku.getMemberPrices().keySet()) {
-                MemberLevelRespDTO level = levelId == null ? null : memberLevelApi.getMemberLevel(levelId).getCheckedData();
-                if (level == null || CommonStatusEnum.isDisable(level.getStatus())) {
-                    throw exception(SPU_MARKETING_CONFIG_INVALID, "会员等级不存在或未启用");
-                }
-            }
-        }
-        if (!hasMemberPrice) req.setMemberShopEnabled(false);
-        else if (req.getMemberShopEnabled() == null) req.setMemberShopEnabled(false);
+        if (spu.getMemberPriceEnabled() == null) spu.setMemberPriceEnabled(false);
     }
 
     private void validateProductRules(ProductSpuSaveReqVO req, String previousLevel) {
@@ -619,14 +599,8 @@ public class ProductSpuServiceImpl implements ProductSpuService {
                 .map(ProductSpuDO::getId).collect(java.util.stream.Collectors.toSet());
         Set<Long> eligible = new HashSet<>();
         for (Long spuId : enabledIds) {
-            boolean hasValidPrice = skuMap.getOrDefault(spuId, Collections.emptyList()).stream().anyMatch(sku -> {
-                try {
-                    ProductMemberPriceUtils.validatePrice(sku.getPrice(), sku.getMemberPrices());
-                    return sku.getMemberPrices() != null && !sku.getMemberPrices().isEmpty();
-                } catch (IllegalArgumentException ignored) {
-                    return false;
-                }
-            });
+            boolean hasValidPrice = skuMap.getOrDefault(spuId, Collections.emptyList()).stream()
+                    .anyMatch(sku -> sku.getPrice() != null && sku.getPrice() > 0);
             if (hasValidPrice) eligible.add(spuId);
         }
         return eligible;

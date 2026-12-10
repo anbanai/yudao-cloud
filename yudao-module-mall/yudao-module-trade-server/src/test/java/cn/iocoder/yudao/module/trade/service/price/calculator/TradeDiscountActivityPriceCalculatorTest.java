@@ -7,8 +7,6 @@ import cn.iocoder.yudao.module.trade.service.price.bo.TradePriceCalculateRespBO;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import java.util.Map;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -26,41 +24,39 @@ class TradeDiscountActivityPriceCalculatorTest {
     }
 
     @Test
-    void calculateVipPrice_usesFixedSkuPriceForMemberLevel() {
+    void calculateVipPrice_usesPlatformLevelDiscountWhenProductEnablesMemberPrice() {
         TradeDiscountActivityPriceCalculator calculator = new TradeDiscountActivityPriceCalculator();
         MemberLevelRespDTO level = new MemberLevelRespDTO();
-        level.setId(2L);
         level.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        level.setDiscountPercent(70);
         TradePriceCalculateRespBO.OrderItem item = new TradePriceCalculateRespBO.OrderItem()
-                .setPrice(1000).setPayPrice(3000).setCount(3).setMemberPrices(Map.of(2L, 700));
+                .setPrice(1000).setPayPrice(3000).setCount(3).setMemberPriceEnabled(true);
 
         assertThat(calculator.calculateVipPrice(level, item)).isEqualTo(900);
     }
 
     @Test
-    void calculateVipPrice_doesNotFallbackWhenSkuHasPricesForOtherLevels() {
+    void calculateVipPrice_doesNotApplyWhenProductMemberPriceIsDisabled() {
         TradeDiscountActivityPriceCalculator calculator = new TradeDiscountActivityPriceCalculator();
         MemberLevelRespDTO level = new MemberLevelRespDTO();
-        level.setId(3L);
         level.setStatus(CommonStatusEnum.ENABLE.getStatus());
         level.setDiscountPercent(80);
         TradePriceCalculateRespBO.OrderItem item = new TradePriceCalculateRespBO.OrderItem()
-                .setPrice(1000).setPayPrice(1000).setCount(1).setMemberPrices(Map.of(2L, 700));
+                .setPrice(1000).setPayPrice(1000).setCount(1).setMemberPriceEnabled(false);
 
         assertThat(calculator.calculateVipPrice(level, item)).isZero();
     }
 
     @Test
-    void calculateVipPrice_keepsLegacyDiscountWhenSkuHasNoFixedPrices() {
+    void calculateVipPrice_doesNotApplyWhenMemberPriceEnabledIsMissing() {
         TradeDiscountActivityPriceCalculator calculator = new TradeDiscountActivityPriceCalculator();
         MemberLevelRespDTO level = new MemberLevelRespDTO();
-        level.setId(3L);
         level.setStatus(CommonStatusEnum.ENABLE.getStatus());
         level.setDiscountPercent(80);
         TradePriceCalculateRespBO.OrderItem item = new TradePriceCalculateRespBO.OrderItem()
                 .setPrice(1000).setPayPrice(1000).setCount(1);
 
-        assertThat(calculator.calculateVipPrice(level, item)).isEqualTo(200);
+        assertThat(calculator.calculateVipPrice(level, item)).isZero();
     }
 
 }

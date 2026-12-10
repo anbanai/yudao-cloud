@@ -81,6 +81,9 @@ public class ProductSpuRespDTO {
      */
     private Integer stock;
 
+    /** 是否启用平台会员等级折扣 */
+    private Boolean memberPriceEnabled;
+
     // ========== 物流相关字段 =========
 
     /**

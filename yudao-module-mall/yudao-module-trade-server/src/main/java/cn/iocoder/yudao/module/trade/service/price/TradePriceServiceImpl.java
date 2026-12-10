@@ -1,7 +1,6 @@
 package cn.iocoder.yudao.module.trade.service.price;
 
 import cn.hutool.core.collection.CollUtil;
-import cn.hutool.core.map.MapUtil;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.member.api.level.dto.MemberLevelRespDTO;
 import cn.iocoder.yudao.module.product.api.sku.ProductSkuApi;
@@ -137,7 +136,8 @@ public class TradePriceServiceImpl implements TradePriceService {
     @Override
     public List<AppTradeProductSettlementRespVO> calculateProductPrice(Long userId, List<Long> spuIds) {
         // 1.1 获得 SPU 与 SKU 的映射
-        productSpuApi.validateSpuList(spuIds).getCheckedData();
+        Map<Long, ProductSpuRespDTO> spuMap = convertMap(
+                productSpuApi.validateSpuList(spuIds).getCheckedData(), ProductSpuRespDTO::getId);
         List<ProductSkuRespDTO> allSkuList = productSkuApi.getAvailableSkuListBySpuId(spuIds).getCheckedData();
         Map<Long, List<ProductSkuRespDTO>> spuIdAndSkuListMap = convertMultiMap(allSkuList, ProductSkuRespDTO::getSpuId);
         // 1.2 获得会员等级
@@ -159,13 +159,12 @@ public class TradePriceServiceImpl implements TradePriceService {
                         .setId(sku.getId()).setPrice(sku.getPrice()).setInStock(sku.getStock() != null && sku.getStock() > 0);
                 TradePriceCalculateRespBO.OrderItem orderItem = new TradePriceCalculateRespBO.OrderItem()
                         .setPayPrice(sku.getPrice()).setPrice(sku.getPrice()).setCount(1)
-                        .setMemberPrices(sku.getMemberPrices());
+                        .setMemberPriceEnabled(spuMap.containsKey(spuId)
+                                && Boolean.TRUE.equals(spuMap.get(spuId).getMemberPriceEnabled()));
                 // 计算限时折扣的优惠价格
                 DiscountProductRespDTO discountProduct = skuIdAndDiscountMap.get(sku.getId());
                 Integer discountPrice = discountActivityPriceCalculator.calculateActivityPrice(discountProduct, orderItem);
-                // 商品展示只使用规格单独设置的会员价，通用等级折扣在订单结算时计算。
-                int vipPrice = MapUtil.isEmpty(sku.getMemberPrices()) ? 0
-                        : discountActivityPriceCalculator.calculateVipPrice(level, orderItem);
+                int vipPrice = discountActivityPriceCalculator.calculateVipPrice(level, orderItem);
                 if (discountPrice > 0) {
                     skuVO.setActivityPrice(sku.getPrice() - discountPrice);
                 }

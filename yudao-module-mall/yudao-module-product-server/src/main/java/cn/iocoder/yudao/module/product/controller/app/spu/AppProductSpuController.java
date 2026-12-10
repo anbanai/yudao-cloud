@@ -44,6 +44,7 @@ import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
+import static cn.iocoder.yudao.framework.common.util.number.MoneyUtils.calculateRatePrice;
 import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
 import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.SPU_NOT_ENABLE;
 import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.SPU_NOT_EXISTS;
@@ -93,6 +94,7 @@ public class AppProductSpuController {
         // 拼接返回
         list.forEach(spu -> spu.setSalesCount(spu.getSalesCount() + spu.getVirtualSalesCount()));
         List<AppProductSpuRespVO> voList = BeanUtils.toBean(list, AppProductSpuRespVO.class);
+        fillMemberPrices(voList, getCurrentMemberLevel());
         return success(voList);
     }
 
@@ -147,12 +149,13 @@ public class AppProductSpuController {
                     .ifPresent(spuVO::setMerchantName);
         }
         MemberLevelRespDTO level = getCurrentMemberLevel();
-        if (level != null) {
+        if (level != null && Boolean.TRUE.equals(spu.getMemberPriceEnabled())) {
             Map<Long, ProductSkuDO> skuMap = skus.stream().collect(Collectors.toMap(ProductSkuDO::getId, sku -> sku));
             spuVO.getSkus().forEach(sku -> {
                 ProductSkuDO source = skuMap.get(sku.getId());
-                Integer memberPrice = source == null ? null
-                        : cn.iocoder.yudao.module.product.service.sku.ProductMemberPriceUtils.getPrice(source.getMemberPrices(), level.getId());
+                Integer memberPrice = source == null || source.getPrice() == null || level.getDiscountPercent() == null
+                        ? null
+                        : calculateRatePrice(source.getPrice(), level.getDiscountPercent().doubleValue());
                 sku.setMemberPrice(memberPrice);
                 sku.setVipPrice(memberPrice);
             });
@@ -179,13 +182,16 @@ public class AppProductSpuController {
 
     private void fillMemberPrices(List<AppProductSpuRespVO> spus, MemberLevelRespDTO level) {
         if (level == null || CollUtil.isEmpty(spus)) return;
-        Set<Long> spuIds = spus.stream().map(AppProductSpuRespVO::getId).collect(Collectors.toSet());
+        List<AppProductSpuRespVO> enabledSpus = spus.stream()
+                .filter(spu -> Boolean.TRUE.equals(spu.getMemberPriceEnabled())).toList();
+        if (CollUtil.isEmpty(enabledSpus)) return;
+        Set<Long> spuIds = enabledSpus.stream().map(AppProductSpuRespVO::getId).collect(Collectors.toSet());
         Map<Long, List<ProductSkuDO>> skuMap = productSkuService.getAvailableSkuListBySpuId(spuIds).stream()
                 .collect(Collectors.groupingBy(ProductSkuDO::getSpuId));
-        spus.forEach(spu -> {
+        enabledSpus.forEach(spu -> {
             Integer memberPrice = skuMap.getOrDefault(spu.getId(), Collections.emptyList()).stream()
-                    .map(sku -> cn.iocoder.yudao.module.product.service.sku.ProductMemberPriceUtils
-                            .getPrice(sku.getMemberPrices(), level.getId()))
+                    .map(sku -> sku.getPrice() == null || level.getDiscountPercent() == null ? null
+                            : calculateRatePrice(sku.getPrice(), level.getDiscountPercent().doubleValue()))
                     .filter(price -> price != null && price > 0)
                     .min(Integer::compareTo).orElse(null);
             spu.setMemberPrice(memberPrice);

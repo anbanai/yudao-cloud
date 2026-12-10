@@ -41,6 +41,9 @@ public class AppProductSpuDetailRespVO {
     private String buyLimitLevel;
     private BigDecimal pointDiscountRate;
 
+    @Schema(description = "是否启用平台会员等级折扣")
+    private Boolean memberPriceEnabled;
+
     @Schema(description = "商品分类编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     private Long categoryId;
 

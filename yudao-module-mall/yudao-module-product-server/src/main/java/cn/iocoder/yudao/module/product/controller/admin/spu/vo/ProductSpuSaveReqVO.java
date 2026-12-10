@@ -93,6 +93,9 @@ public class ProductSpuSaveReqVO {
     @Schema(description = "是否加入会员商城")
     private Boolean memberShopEnabled;
 
+    @Schema(description = "是否启用平台会员等级折扣")
+    private Boolean memberPriceEnabled;
+
     @Schema(description = "额外人群与标签限购规则（兼容扩展）")
     private java.util.Map<String, Object> marketingConfig;
 

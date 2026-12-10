@@ -9,7 +9,6 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.List;
-import java.util.Map;
 
 @Schema(description = "管理后台 - 商品 SKU 创建/更新 Request VO")
 @Data
@@ -22,9 +21,6 @@ public class ProductSkuSaveReqVO {
     @Schema(description = "销售价格，单位：分", requiredMode = Schema.RequiredMode.REQUIRED, example = "1999")
     @NotNull(message = "销售价格，单位：分不能为空")
     private Integer price;
-
-    @Schema(description = "会员等级 ID 对应的会员价，单位：分")
-    private Map<Long, Integer> memberPrices;
 
     @Schema(description = "市场价，单位：分", example = "2999")
     @PositiveOrZero(message = "市场价不能为负数")

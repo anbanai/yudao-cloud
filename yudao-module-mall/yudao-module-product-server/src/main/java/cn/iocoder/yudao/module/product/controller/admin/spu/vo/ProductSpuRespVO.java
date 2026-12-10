@@ -125,6 +125,9 @@ public class ProductSpuRespVO {
 
     @Schema(description = "是否加入会员商城")
     private Boolean memberShopEnabled;
+
+    @Schema(description = "是否启用平台会员等级折扣")
+    private Boolean memberPriceEnabled;
     private java.util.Map<String, Object> marketingConfig;
 
     @Schema(description = "分销类型", requiredMode = Schema.RequiredMode.REQUIRED, example = "true")
