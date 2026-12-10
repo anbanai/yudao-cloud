@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.promotion.dal.mysql.coupon;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.promotion.controller.admin.coupon.vo.template.CouponTemplatePageReqVO;
 import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponTemplateDO;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTakeTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTemplateValidityTypeEnum;
@@ -55,6 +56,29 @@ class CouponTemplateMapperTest extends BaseDbUnitTest {
         templates.forEach(couponTemplateMapper::insert);
         assertEquals(List.of(valid.getId()), couponTemplateMapper.selectDirectClaimableByIds(
                 templates.stream().map(CouponTemplateDO::getId).toList())
+                .stream().map(CouponTemplateDO::getId).toList());
+    }
+
+    @Test
+    void selectPage_filtersByNewcomerOnlyWhenRequested() {
+        CouponTemplateDO ordinary = buildTemplate("ordinary", 2).setTakeType(CouponTakeTypeEnum.USER.getType())
+                .setNewcomerOnly(false);
+        CouponTemplateDO newcomer = buildTemplate("newcomer", 2).setTakeType(CouponTakeTypeEnum.USER.getType())
+                .setNewcomerOnly(true);
+        couponTemplateMapper.insert(ordinary);
+        couponTemplateMapper.insert(newcomer);
+
+        CouponTemplatePageReqVO request = new CouponTemplatePageReqVO();
+        request.setPageNo(1);
+        request.setPageSize(10);
+        request.setCanTakeTypes(List.of(CouponTakeTypeEnum.USER.getType()));
+        request.setNewcomerOnly(true);
+
+        assertEquals(List.of(newcomer.getId()), couponTemplateMapper.selectPage(request).getList()
+                .stream().map(CouponTemplateDO::getId).toList());
+
+        request.setNewcomerOnly(false);
+        assertEquals(List.of(ordinary.getId()), couponTemplateMapper.selectPage(request).getList()
                 .stream().map(CouponTemplateDO::getId).toList());
     }
 

@@ -27,6 +27,9 @@ public class CouponTemplatePageReqVO extends PageParam {
     @Schema(description = "状态", example = "1")
     private Integer status;
 
+    @Schema(description = "是否新人专享券", example = "true")
+    private Boolean newcomerOnly;
+
     @Schema(description = "优惠类型", example = "1")
     private Integer discountType;
 
