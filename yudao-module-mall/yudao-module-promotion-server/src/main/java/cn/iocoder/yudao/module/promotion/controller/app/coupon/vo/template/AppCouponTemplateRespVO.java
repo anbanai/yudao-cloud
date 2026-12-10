@@ -81,6 +81,9 @@ public class AppCouponTemplateRespVO {
     @Schema(description = "是否可以领取", requiredMode = Schema.RequiredMode.REQUIRED, example = "true")
     private Boolean canTake;
 
+    @Schema(description = "当前用户是否已领取过")
+    private Boolean claimed;
+
     @Schema(description = "不可领取原因代码，例如 LOGIN_REQUIRED、REGISTER_AUTO_ISSUE")
     private String reasonCode;
 

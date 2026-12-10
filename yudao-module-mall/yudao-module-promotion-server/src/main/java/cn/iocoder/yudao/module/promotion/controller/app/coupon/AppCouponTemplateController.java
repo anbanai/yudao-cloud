@@ -67,9 +67,7 @@ public class AppCouponTemplateController {
         if (template == null) {
             return success(null);
         }
-        List<CouponTemplateDO> templates = singletonList(template);
-        return success(CouponTemplateConvert.INSTANCE.convertAppList(templates,
-                couponService.getClaimStatuses(getLoginUserId(), templates)).get(0));
+        return success(convertAppListWithClaimed(singletonList(template), getLoginUserId()).get(0));
     }
 
     public record WeixinVisitorReqVO(@NotBlank @Size(max = 512) String code) {}
@@ -118,10 +116,7 @@ public class AppCouponTemplateController {
         List<CouponTemplateDO> list = couponTemplateService.getCouponTemplateList(canTakeTypes, productScope,
                 productScopeValue, count);
 
-        // 3.1 领取数量
-        Map<Long, CouponClaimStatus> statuses = couponService.getClaimStatuses(getLoginUserId(), list);
-        // 3.2 拼接返回
-        return success(CouponTemplateConvert.INSTANCE.convertAppList(list, statuses));
+        return success(convertAppListWithClaimed(list, getLoginUserId()));
     }
 
     @GetMapping("/list-by-ids")
@@ -135,10 +130,19 @@ public class AppCouponTemplateController {
         List<CouponTemplateDO> list = claimableOnly ? couponTemplateService.getDirectClaimableTemplates(ids)
                 : couponTemplateService.getCouponTemplateList(ids);
 
-        // 2.1 领取数量
-        Map<Long, CouponClaimStatus> statuses = couponService.getClaimStatuses(getLoginUserId(), list);
-        // 2.2 拼接返回
-        return success(CouponTemplateConvert.INSTANCE.convertAppList(list, statuses));
+        Long userId = getLoginUserId();
+        return success(convertAppListWithClaimed(list, userId));
+    }
+
+    private List<AppCouponTemplateRespVO> convertAppListWithClaimed(List<CouponTemplateDO> templates, Long userId) {
+        Map<Long, CouponClaimStatus> statuses = couponService.getClaimStatuses(userId, templates);
+        List<AppCouponTemplateRespVO> result = CouponTemplateConvert.INSTANCE.convertAppList(templates, statuses);
+        if (userId != null) {
+            Map<Long, Integer> takeCounts = couponService.getTakeCountMapByTemplateIds(
+                    templates.stream().map(CouponTemplateDO::getId).toList(), userId);
+            result.forEach(item -> item.setClaimed(takeCounts.getOrDefault(item.getId(), 0) > 0));
+        }
+        return result;
     }
 
     @GetMapping("/page")
