@@ -30,4 +30,14 @@ class TradeNoRedisDAOTest extends BaseMockitoUnitTest {
         assertThat(no).matches("E[0-9]{14}12");
     }
 
+    @Test
+    void testGenerate_afterSaleNumber() {
+        when(stringRedisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.increment(anyString())).thenReturn(12L);
+
+        String no = tradeNoRedisDAO.generate(TradeNoRedisDAO.AFTER_SALE_NO_PREFIX);
+
+        assertThat(no).matches("R[0-9]{14}12");
+    }
+
 }

@@ -20,7 +20,7 @@ public class TradeNoRedisDAO {
 
     public static final String TRADE_ORDER_NO_PREFIX = "E";
 
-    public static final String AFTER_SALE_NO_PREFIX = "r";
+    public static final String AFTER_SALE_NO_PREFIX = "R";
 
     @Resource
     private StringRedisTemplate stringRedisTemplate;
