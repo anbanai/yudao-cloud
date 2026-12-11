@@ -8440,7 +8440,7 @@ CREATE TABLE `promotion_coupon_template`  (
   `description` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '优惠劵描述',
   `status` tinyint NOT NULL COMMENT '状态',
   `total_count` int NOT NULL COMMENT '发放数量, -1 - 则表示不限制',
-  `take_limit_count` tinyint NOT NULL COMMENT '每人限领个数, -1 - 则表示不限制',
+  `take_limit_count` int NOT NULL COMMENT '每人限领个数, -1 - 则表示不限制',
   `take_type` tinyint NOT NULL COMMENT '领取方式',
   `use_price` int NOT NULL COMMENT '是否设置满多少金额可用，单位：分',
   `product_scope` tinyint NOT NULL COMMENT '商品范围',
