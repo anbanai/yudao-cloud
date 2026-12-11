@@ -599,6 +599,87 @@ class ProductMerchantApplicationServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void submit_ignoresApprovedLegacyApplicationWithoutCreditCode() {
+        ProductMerchantDO legacyMerchant = createMerchant(2032L, ProductMerchantStatusEnum.APPROVED.getStatus());
+        applicationMapper.insert(new ProductMerchantApplicationDO().setMerchantId(legacyMerchant.getId())
+                .setOwnerAccountId(2032L).setVersionNo(1).setType("LEGACY")
+                .setStatus(ProductMerchantApplicationStatusEnum.APPROVED.getStatus()));
+        ProductMerchantDO merchant = createMerchant(2033L, ProductMerchantStatusEnum.DRAFT.getStatus());
+        createBusinessType("RETAIL");
+        ProductMerchantApplicationDO application = createApplication(merchant, "RETAIL", "正常申请", "INITIAL",
+                ProductMerchantApplicationStatusEnum.DRAFT.getStatus());
+
+        applicationService.submit(2033L, acceptedConsent(), "198.51.100.47");
+
+        assertThat(applicationMapper.selectById(application.getId()).getStatus())
+                .isEqualTo(ProductMerchantApplicationStatusEnum.PENDING.getStatus());
+    }
+
+    @Test
+    void submit_changeRetainsPreviouslyApprovedCodeDespiteHistoricalDuplicate() {
+        createBusinessType("RETAIL");
+        int approved = ProductMerchantApplicationStatusEnum.APPROVED.getStatus();
+        ProductMerchantDO other = createMerchant(2028L, ProductMerchantStatusEnum.APPROVED.getStatus());
+        createApplication(other, "RETAIL", "另一已入驻商家", "INITIAL", approved);
+        ProductMerchantDO merchant = createMerchant(2029L, ProductMerchantStatusEnum.APPROVED.getStatus());
+        ProductMerchantApplicationDO original = createApplication(merchant, "RETAIL", "已入驻商家", "INITIAL", approved);
+        merchantMapper.updateById(new ProductMerchantDO().setId(merchant.getId()).setCreditCode(original.getCreditCode()));
+        when(systemMerchantUserApi.bindMerchantId(2029L, merchant.getId())).thenReturn(CommonResult.success(true));
+
+        Long draftId = applicationService.saveDraft(2029L, new ProductMerchantApplicationDraftReqVO()
+                .setContactName("新联系人"));
+        applicationService.submit(2029L, acceptedConsent(), "198.51.100.45");
+
+        assertThat(applicationMapper.selectById(draftId).getStatus())
+                .isEqualTo(ProductMerchantApplicationStatusEnum.PENDING.getStatus());
+    }
+
+    @Test
+    void submit_changeRejectsSwitchToAnotherMerchantsApprovedCode() {
+        createBusinessType("RETAIL");
+        int approved = ProductMerchantApplicationStatusEnum.APPROVED.getStatus();
+        ProductMerchantDO other = createMerchant(2030L, ProductMerchantStatusEnum.APPROVED.getStatus());
+        ProductMerchantApplicationDO otherApplication = createApplication(other, "RETAIL", "另一商家", "INITIAL", approved);
+        ProductMerchantDO merchant = createMerchant(2031L, ProductMerchantStatusEnum.APPROVED.getStatus());
+        String originalCode = "91310000MA1FL8X12C";
+        merchantMapper.updateById(new ProductMerchantDO().setId(merchant.getId()).setCreditCode(originalCode));
+        ProductMerchantApplicationDO original = createApplication(merchant, "RETAIL", "变更商家", "INITIAL", approved);
+        applicationMapper.updateById(original.setCreditCode(originalCode));
+        when(systemMerchantUserApi.bindMerchantId(2031L, merchant.getId())).thenReturn(CommonResult.success(true));
+        Long draftId = applicationService.saveDraft(2031L, new ProductMerchantApplicationDraftReqVO()
+                .setCreditCode(otherApplication.getCreditCode()));
+
+        assertThatThrownBy(() -> applicationService.submit(2031L, acceptedConsent(), "198.51.100.46"))
+                .extracting("code").isEqualTo(MERCHANT_APPLICATION_CREDIT_CODE_EXISTS.getCode());
+        assertThat(applicationMapper.selectById(draftId).getStatus())
+                .isEqualTo(ProductMerchantApplicationStatusEnum.DRAFT.getStatus());
+    }
+
+    @Test
+    void submit_changeIgnoresOwnApprovalAndOtherMerchantsSupersededApproval() {
+        createBusinessType("RETAIL");
+        int approved = ProductMerchantApplicationStatusEnum.APPROVED.getStatus();
+        ProductMerchantDO other = createMerchant(2026L, ProductMerchantStatusEnum.APPROVED.getStatus());
+        createApplication(other, "RETAIL", "其他商家", "INITIAL", approved);
+        applicationMapper.insert(new ProductMerchantApplicationDO().setMerchantId(other.getId())
+                .setOwnerAccountId(2026L).setVersionNo(2).setType("CHANGE").setStatus(approved)
+                .setCreditCode("91310000MA1FL8X12C"));
+
+        ProductMerchantDO merchant = createMerchant(2027L, ProductMerchantStatusEnum.APPROVED.getStatus());
+        ProductMerchantApplicationDO original = createApplication(merchant, "RETAIL", "本商家", "INITIAL", approved);
+        when(systemMerchantUserApi.bindMerchantId(2027L, merchant.getId())).thenReturn(CommonResult.success(true));
+        Long draftId = applicationService.saveDraft(2027L, new ProductMerchantApplicationDraftReqVO()
+                .setName("变更后商家名称").setCreditCode(original.getCreditCode()));
+
+        applicationService.submit(2027L, acceptedConsent(), "198.51.100.44");
+
+        assertThat(applicationMapper.selectById(draftId).getStatus())
+                .isEqualTo(ProductMerchantApplicationStatusEnum.PENDING.getStatus());
+        assertThat(merchantMapper.selectById(merchant.getId()).getStatus())
+                .isEqualTo(ProductMerchantStatusEnum.CHANGE_PENDING.getStatus());
+    }
+
+    @Test
     void submit_rechecksFileOwnershipAndExistence() {
         ProductMerchantDO merchant = createMerchant(2011L, ProductMerchantStatusEnum.DRAFT.getStatus());
         createBusinessType("RETAIL");

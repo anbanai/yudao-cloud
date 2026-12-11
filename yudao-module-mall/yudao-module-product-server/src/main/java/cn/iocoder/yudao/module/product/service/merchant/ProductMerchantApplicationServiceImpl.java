@@ -232,7 +232,7 @@ public class ProductMerchantApplicationServiceImpl implements ProductMerchantApp
         ProductMerchantService.validateSellerName(application.getMerchantName());
         ProductMerchantService.validateSellerName(application.getStoreName());
         validateMerchantNameUnique(merchant.getId(), application.getMerchantName());
-        validateCreditCodeUnique(merchant.getId(), application.getCreditCode());
+        validateCreditCodeUnique(merchant, application);
         snapshotQualifications(application, businessTypes);
 
         // InnoDB locks the upper end of this tenant's revision range through commit.
@@ -683,13 +683,16 @@ public class ProductMerchantApplicationServiceImpl implements ProductMerchantApp
         }
     }
 
-    private void validateCreditCodeUnique(Long merchantId, String creditCode) {
-        String normalizedCreditCode = creditCode.trim().toUpperCase(Locale.ROOT);
-        boolean duplicateExists = TenantUtils.executeIgnore(() -> applicationMapper.selectListByStatuses(List.of(
-                        ProductMerchantApplicationStatusEnum.PENDING.getStatus(),
-                        ProductMerchantApplicationStatusEnum.APPROVED.getStatus()))).stream()
-                .anyMatch(existing -> !merchantId.equals(existing.getMerchantId())
-                        && StringUtils.hasText(existing.getCreditCode())
+    private void validateCreditCodeUnique(ProductMerchantDO merchant, ProductMerchantApplicationDO application) {
+        String normalizedCreditCode = application.getCreditCode().trim().toUpperCase(Locale.ROOT);
+        // 已核准的代码可随其他资料一起提交变更，兼容查重启用前已入驻的商家。
+        if (TYPE_CHANGE.equals(application.getType()) && merchant.getCreditCode() != null
+                && normalizedCreditCode.equalsIgnoreCase(merchant.getCreditCode().trim())) {
+            return;
+        }
+        boolean duplicateExists = TenantUtils.executeIgnore(() -> applicationMapper
+                        .selectCreditCodeReservations(merchant.getId())).stream()
+                .anyMatch(existing -> StringUtils.hasText(existing.getCreditCode())
                         && normalizedCreditCode.equals(existing.getCreditCode().trim().toUpperCase(Locale.ROOT)));
         if (duplicateExists) {
             throw exception(MERCHANT_APPLICATION_CREDIT_CODE_EXISTS);
