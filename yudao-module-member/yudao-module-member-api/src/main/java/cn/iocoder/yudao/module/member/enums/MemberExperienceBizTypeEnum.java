@@ -25,7 +25,7 @@ public enum MemberExperienceBizTypeEnum {
     ORDER_GIVE(11, "下单奖励", "下单获得 {} 经验", true),
     ORDER_GIVE_CANCEL(12, "下单奖励（整单取消）", "取消订单获得 {} 经验", false), // ORDER_GIVE 的取消
     ORDER_GIVE_CANCEL_ITEM(13, "下单奖励（单个退款）", "退款订单获得 {} 经验", false), // ORDER_GIVE 的取消
-    ;
+    ORDER_GIVE_CANCEL_PARTIAL(14, "下单奖励（订单部分退款）", "订单部分退款调整 {} 经验", false);
 
     /**
      * 业务类型

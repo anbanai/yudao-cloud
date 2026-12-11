@@ -16,8 +16,8 @@ public class AppMemberLevelRespVO {
     @Schema(description = "等级", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     private Integer level;
 
-    @Schema(description = "升级经验", requiredMode = Schema.RequiredMode.REQUIRED, example = "100")
-    private Integer experience;
+    @Schema(description = "年度累计消费门槛，单位分", example = "10000")
+    private Integer consumptionThreshold;
 
     @Schema(description = "享受折扣", requiredMode = Schema.RequiredMode.REQUIRED, example = "98")
     private Integer discountPercent;

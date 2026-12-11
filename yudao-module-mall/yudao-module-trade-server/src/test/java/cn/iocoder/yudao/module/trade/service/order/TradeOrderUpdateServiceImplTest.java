@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.trade.service.order;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.module.member.api.level.MemberLevelApi;
+import cn.iocoder.yudao.module.member.enums.MemberExperienceBizTypeEnum;
 import cn.iocoder.yudao.module.pay.api.order.PayOrderApi;
 import cn.iocoder.yudao.module.pay.api.order.dto.PayOrderUpdatePriceReqDTO;
 import cn.iocoder.yudao.module.pay.api.refund.PayRefundApi;
@@ -235,10 +237,15 @@ class TradeOrderUpdateServiceImplTest {
         PayRefundApi refundApi = mock(PayRefundApi.class);
         ReflectionTestUtils.setField(service, "tradeOrderMapper", orderMapper);
         ReflectionTestUtils.setField(service, "payRefundApi", refundApi);
-        TradeOrderDO order = new TradeOrderDO().setId(1L).setPayPrice(100).setRefundPrice(0);
+        MemberLevelApi memberLevels = mock(MemberLevelApi.class);
+        ReflectionTestUtils.setField(service, "memberLevelApi", memberLevels);
+        int partialRefund = MemberExperienceBizTypeEnum.ORDER_GIVE_CANCEL_PARTIAL.getType();
+        when(memberLevels.reduceExperience(eq(2L), anyInt(), eq(partialRefund), anyString()))
+                .thenReturn(CommonResult.success(true));
+        TradeOrderDO order = new TradeOrderDO().setId(1L).setUserId(2L).setPayPrice(100).setRefundPrice(0);
         when(orderMapper.selectByIdForUpdate(1L)).thenReturn(order);
         PayRefundRespDTO refund = new PayRefundRespDTO().setStatus(PayRefundStatusEnum.SUCCESS.getStatus())
-                .setRefundPrice(40).setMerchantOrderId("1").setMerchantRefundId("order-1-partial-40");
+                .setRefundPrice(35).setMerchantOrderId("1").setMerchantRefundId("order-1-partial-40");
         when(refundApi.getRefund(7L)).thenReturn(CommonResult.success(refund));
 
         service.updatePaidOrderRefunded(1L, 7L);
@@ -249,7 +256,18 @@ class TradeOrderUpdateServiceImplTest {
 
         order.setRefundPrice(40);
         service.updatePaidOrderRefunded(1L, 7L);
+        verify(memberLevels, times(2)).reduceExperience(2L, 35, partialRefund, "7");
+
+        PayRefundRespDTO earlier = new PayRefundRespDTO().setStatus(PayRefundStatusEnum.SUCCESS.getStatus())
+                .setRefundPrice(5).setMerchantOrderId("1").setMerchantRefundId("order-1-partial-5");
+        when(refundApi.getRefund(6L)).thenReturn(CommonResult.success(earlier));
+        service.updatePaidOrderRefunded(1L, 6L);
+        verify(memberLevels).reduceExperience(2L, 5, partialRefund, "6");
         verify(orderMapper, times(1)).updateById(any(TradeOrderDO.class));
+
+        refund.setMerchantRefundId("order-1");
+        service.updatePaidOrderRefunded(1L, 7L);
+        verifyNoMoreInteractions(memberLevels);
     }
 
     @Test

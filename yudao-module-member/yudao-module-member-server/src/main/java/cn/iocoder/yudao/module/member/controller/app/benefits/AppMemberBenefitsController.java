@@ -82,12 +82,10 @@ public class AppMemberBenefitsController {
         result.setNickname(user.getNickname());
         result.setAvatar(user.getAvatar());
         result.setPoint(user.getPoint());
-        result.setExperience(user.getExperience());
-        result.setConsumption(Objects.requireNonNullElse(experienceRecordMapper.selectLifetimeNetConsumption(user.getId()), 0));
+        result.setConsumption(Objects.requireNonNullElse(experienceRecordMapper.selectAnnualNetConsumption(user.getId()), 0));
         result.setConsumptionThreshold(level == null ? 0 : Objects.requireNonNullElse(level.getConsumptionThreshold(), 0));
         result.setLevelIcon(level == null ? null : level.getIcon());
         result.setLevelBackgroundUrl(level == null ? null : level.getBackgroundUrl());
-        result.setNextExperience(findNextExperience(level));
         result.setLevelExpireTime(findLevelExpireTime(user, level));
         result.setBenefits(level == null ? Collections.emptyList() : buildBenefits(level));
         result.setLevels(levelService.getEnableLevelList().stream()
@@ -113,12 +111,6 @@ public class AppMemberBenefitsController {
         return periodStart == null ? null : periodStart.plusYears(1);
     }
 
-    private Integer findNextExperience(MemberLevelDO current) {
-        return levelService.getEnableLevelList().stream()
-                .filter(item -> current == null || item.getLevel() > current.getLevel())
-                .map(MemberLevelDO::getExperience).min(Integer::compareTo).orElse(null);
-    }
-
     private List<AppMemberBenefitRespVO> buildBenefits(MemberLevelDO level) {
         List<MemberBenefitDefinitionDO> definitions = benefitDefinitionMapper.selectList(
                 new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<>());
@@ -141,7 +133,6 @@ public class AppMemberBenefitsController {
         AppMemberBenefitsLevelRespVO result = new AppMemberBenefitsLevelRespVO();
         result.setLevel(level.getLevel());
         result.setName(level.getName());
-        result.setExperience(level.getExperience());
         result.setConsumptionThreshold(level.getConsumptionThreshold());
         result.setIcon(level.getIcon());
         result.setBackgroundUrl(level.getBackgroundUrl());

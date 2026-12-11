@@ -30,7 +30,6 @@ public interface MemberLevelRecordConvert {
             to.setLevelId(from.getId());
             to.setLevel(from.getLevel());
             to.setDiscountPercent(from.getDiscountPercent());
-            to.setExperience(from.getExperience());
         }
         return to;
     }

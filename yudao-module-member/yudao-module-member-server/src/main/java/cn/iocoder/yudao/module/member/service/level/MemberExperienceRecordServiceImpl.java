@@ -12,8 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 
 import jakarta.annotation.Resource;
-import java.util.Collection;
-import java.util.List;
+import java.time.LocalDateTime;
 
 /**
  * 会员经验记录 Service 实现类
@@ -49,6 +48,8 @@ public class MemberExperienceRecordServiceImpl implements MemberExperienceRecord
         MemberExperienceRecordDO record = MemberExperienceRecordConvert.INSTANCE.convert(
                 userId, experience, totalExperience,
                 bizId, bizType.getType(), bizType.getTitle(), description);
+        // 与 MySQL DATETIME 的秒级精度一致，支付流水立即参与升级判断。
+        record.setCreateTime(LocalDateTime.now().withNano(0));
         experienceLogMapper.insert(record);
     }
 

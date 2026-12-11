@@ -3,7 +3,6 @@ package cn.iocoder.yudao.module.member.service.level;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.NumberUtil;
 import cn.hutool.core.util.ObjUtil;
-import cn.hutool.core.util.ObjectUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.module.member.controller.admin.level.vo.level.MemberLevelCreateReqVO;
 import cn.iocoder.yudao.module.member.controller.admin.level.vo.level.MemberLevelListReqVO;
@@ -70,7 +69,7 @@ public class MemberLevelServiceImpl implements MemberLevelService {
     @Override
     public Long createLevel(MemberLevelCreateReqVO createReqVO) {
         // 校验配置是否有效
-        validateConfigValid(null, createReqVO.getName(), createReqVO.getLevel(), createReqVO.getExperience());
+        validateConfigValid(null, createReqVO.getName(), createReqVO.getLevel());
 
         // 插入
         MemberLevelDO level = MemberLevelConvert.INSTANCE.convert(createReqVO);
@@ -84,7 +83,7 @@ public class MemberLevelServiceImpl implements MemberLevelService {
         // 校验存在
         validateLevelExists(updateReqVO.getId());
         // 校验配置是否有效
-        validateConfigValid(updateReqVO.getId(), updateReqVO.getName(), updateReqVO.getLevel(), updateReqVO.getExperience());
+        validateConfigValid(updateReqVO.getId(), updateReqVO.getName(), updateReqVO.getLevel());
 
         // 更新
         MemberLevelDO updateObj = MemberLevelConvert.INSTANCE.convert(updateReqVO);
@@ -135,36 +134,12 @@ public class MemberLevelServiceImpl implements MemberLevelService {
         }
     }
 
-    @VisibleForTesting
-    void validateExperienceOutRange(List<MemberLevelDO> list, Long id, Integer level, Integer experience) {
-        for (MemberLevelDO levelDO : list) {
-            if (levelDO.getId().equals(id)) {
-                continue;
-            }
-
-            if (levelDO.getLevel() < level) {
-                // 经验大于前一个等级
-                if (experience <= levelDO.getExperience()) {
-                    throw exception(LEVEL_EXPERIENCE_MIN, levelDO.getName(), levelDO.getExperience());
-                }
-            } else if (levelDO.getLevel() > level) {
-                //小于下一个级别
-                if (experience >= levelDO.getExperience()) {
-                    throw exception(LEVEL_EXPERIENCE_MAX, levelDO.getName(), levelDO.getExperience());
-                }
-            }
-        }
-    }
-
-    @VisibleForTesting
-    void validateConfigValid(Long id, String name, Integer level, Integer experience) {
+    private void validateConfigValid(Long id, String name, Integer level) {
         List<MemberLevelDO> list = memberLevelMapper.selectList();
         // 校验名称唯一
         validateNameUnique(list, id, name);
         // 校验等级唯一
         validateLevelUnique(list, id, level);
-        // 校验升级所需经验是否有效: 大于前一个等级，小于下一个级别
-        validateExperienceOutRange(list, id, level, experience);
     }
 
     @VisibleForTesting
@@ -212,34 +187,23 @@ public class MemberLevelServiceImpl implements MemberLevelService {
 
         // 1. 记录等级变动
         MemberLevelRecordDO levelRecord = new MemberLevelRecordDO()
-                .setUserId(user.getId()).setRemark(updateReqVO.getReason());
+                .setUserId(user.getId()).setRemark(updateReqVO.getReason())
+                .setExperience(0).setUserExperience(ObjUtil.defaultIfNull(user.getExperience(), 0));
         MemberLevelDO memberLevel = null;
         if (updateReqVO.getLevelId() == null) {
-            // 取消用户等级时，需要扣减经验
-            levelRecord.setExperience(-user.getExperience());
-            levelRecord.setUserExperience(0);
             levelRecord.setDescription("管理员取消了等级");
         } else {
             // 复制等级配置
             memberLevel = validateLevelExists(updateReqVO.getLevelId());
             MemberLevelRecordConvert.INSTANCE.copyTo(memberLevel, levelRecord);
-            // 变动经验值 = 等级的升级经验 - 会员当前的经验；正数为增加经验，负数为扣减经验
-            levelRecord.setExperience(memberLevel.getExperience() - user.getExperience());
-            levelRecord.setUserExperience(memberLevel.getExperience()); // 会员当前的经验 = 等级的升级经验
             levelRecord.setDescription("管理员调整为：" + memberLevel.getName());
         }
         memberLevelRecordService.createLevelRecord(levelRecord);
 
-        // 2. 记录会员经验变动
-        memberExperienceRecordService.createExperienceRecord(user.getId(),
-                levelRecord.getExperience(), levelRecord.getUserExperience(),
-                MemberExperienceBizTypeEnum.ADMIN, String.valueOf(MemberExperienceBizTypeEnum.ADMIN.getType()));
-
-        // 3. 更新会员表上的等级编号、经验值
         memberUserService.updateUserLevel(user.getId(), updateReqVO.getLevelId(),
                 levelRecord.getUserExperience());
 
-        // 4. 给会员发送等级变动消息
+        // 给会员发送等级变动消息
         notifyMemberLevelChange(user.getId(), memberLevel);
     }
 
@@ -286,6 +250,13 @@ public class MemberLevelServiceImpl implements MemberLevelService {
 
         // 1. 创建经验记录
         MemberUserDO user = memberUserService.getUserForUpdate(userId);
+        boolean orderEvent = bizType == MemberExperienceBizTypeEnum.ORDER_GIVE
+                || bizType == MemberExperienceBizTypeEnum.ORDER_GIVE_CANCEL
+                || bizType == MemberExperienceBizTypeEnum.ORDER_GIVE_CANCEL_ITEM
+                || bizType == MemberExperienceBizTypeEnum.ORDER_GIVE_CANCEL_PARTIAL;
+        if (orderEvent && memberExperienceRecordMapper.hasOrderRecord(userId, bizType.getType(), bizId)) {
+            return;
+        }
         Integer userExperience = ObjUtil.defaultIfNull(user.getExperience(), 0);
         userExperience = NumberUtil.max(userExperience + experience, 0); // 防止扣出负数
         MemberLevelRecordDO levelRecord = new MemberLevelRecordDO().setUserId(user.getId())
@@ -293,10 +264,10 @@ public class MemberLevelServiceImpl implements MemberLevelService {
         memberExperienceRecordService.createExperienceRecord(userId, experience, userExperience,
                 bizType, bizId);
 
-        // Only paid order and refund records affect membership levels.
-        MemberLevelDO newLevel = isOrderConsumption(bizType)
+        // 订单支付时按近 12 个月的净消费金额检查升级。
+        MemberLevelDO newLevel = bizType == MemberExperienceBizTypeEnum.ORDER_GIVE
                 ? MemberLevelConsumptionPolicy.findHighestLevel(getEnableLevelList(),
-                        ObjUtil.defaultIfNull(memberExperienceRecordMapper.selectLifetimeNetConsumption(userId), 0))
+                        ObjUtil.defaultIfNull(memberExperienceRecordMapper.selectAnnualNetConsumption(userId), 0))
                 : null;
         MemberLevelDO currentLevel = getLevel(user.getLevelId());
         if (newLevel != null && currentLevel != null && newLevel.getLevel() <= currentLevel.getLevel()) {
@@ -374,51 +345,6 @@ public class MemberLevelServiceImpl implements MemberLevelService {
                 .setDescription(renewedLevel == current ? "年度消费达标，保留会员等级" : "年度消费未达标，会员等级降级");
         memberLevelRecordService.createLevelRecord(renewalRecord);
         memberUserService.updateUserLevel(userId, renewedLevel == null ? null : renewedLevel.getId(), user.getExperience());
-    }
-
-    private boolean isOrderConsumption(MemberExperienceBizTypeEnum bizType) {
-        return bizType == MemberExperienceBizTypeEnum.ORDER_GIVE
-                || bizType == MemberExperienceBizTypeEnum.ORDER_GIVE_CANCEL
-                || bizType == MemberExperienceBizTypeEnum.ORDER_GIVE_CANCEL_ITEM;
-    }
-
-    /**
-     * 计算会员等级
-     *
-     * @param user           会员
-     * @param userExperience 会员当前的经验值
-     * @return 会员新的等级，null表示无变化
-     */
-    private MemberLevelDO calculateNewLevel(MemberUserDO user, int userExperience) {
-        List<MemberLevelDO> list = getEnableLevelList();
-        MemberLevelDO floor = null;
-        if (user.getRecoveredFloorLevelId() != null) {
-            floor = list.stream().filter(level -> level.getId().equals(user.getRecoveredFloorLevelId()))
-                    .findFirst().orElseThrow(() -> exception(LEVEL_NOT_EXISTS));
-        }
-        if (CollUtil.isEmpty(list)) {
-            log.warn("计算会员等级失败：会员等级配置不存在");
-            return null;
-        }
-
-        MemberLevelDO matchLevel = list.stream()
-                .filter(level -> userExperience >= level.getExperience())
-                .max(Comparator.nullsFirst(Comparator.comparing(MemberLevelDO::getLevel)))
-                .orElse(null);
-        if (floor != null && (matchLevel == null || floor.getLevel() > matchLevel.getLevel())) {
-            matchLevel = floor;
-        }
-        if (matchLevel == null) {
-            log.warn("计算会员等级失败：未找到会员{}经验{}对应的等级配置", user.getId(), userExperience);
-            return null;
-        }
-
-        // 等级没有变化
-        if (ObjectUtil.equal(matchLevel.getId(), user.getLevelId())) {
-            return null;
-        }
-
-        return matchLevel;
     }
 
     private void notifyMemberLevelChange(Long userId, MemberLevelDO level) {

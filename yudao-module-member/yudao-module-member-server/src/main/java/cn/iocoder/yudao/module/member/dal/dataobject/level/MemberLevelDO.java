@@ -10,7 +10,7 @@ import lombok.*;
 /**
  * 会员等级 DO
  *
- * 配置每个等级需要的积分
+ * 配置会员等级的消费门槛和权益
  *
  * @author owen
  */
@@ -37,10 +37,6 @@ public class MemberLevelDO extends BaseDO {
      * 等级
      */
     private Integer level;
-    /**
-     * 升级经验
-     */
-    private Integer experience;
     /** Annual membership consumption threshold in fen. */
     private Integer consumptionThreshold;
     /**

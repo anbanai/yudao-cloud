@@ -53,7 +53,7 @@ class AppMemberBenefitsControllerTest extends BaseMockitoUnitTest {
                 .id(23L).code("FREE_SHIPPING").name("免邮权益").status(0)
                 .popupEnabled(true).popupImageUrl("/member/benefit-popup.png").build()));
         when(bindings.selectList(any())).thenReturn(List.of());
-        when(experienceRecords.selectLifetimeNetConsumption(7L)).thenReturn(0);
+        when(experienceRecords.selectAnnualNetConsumption(7L)).thenReturn(0);
         when(claims.hasCompletedRecovery(user)).thenReturn(false);
 
         AppMemberBenefitRespVO benefit = controller.getOverview().getCheckedData().getBenefits().get(0);
@@ -78,7 +78,7 @@ class AppMemberBenefitsControllerTest extends BaseMockitoUnitTest {
         when(levelRecords.selectOne(any())).thenReturn(record);
         when(definitions.selectList(any())).thenReturn(List.of());
         when(bindings.selectList(any())).thenReturn(List.of());
-        when(experienceRecords.selectLifetimeNetConsumption(7L)).thenReturn(0);
+        when(experienceRecords.selectAnnualNetConsumption(7L)).thenReturn(0);
         when(claims.hasCompletedRecovery(user)).thenReturn(false);
 
         assertEquals(periodStart.plusYears(1), controller.getOverview().getCheckedData().getLevelExpireTime());
@@ -91,10 +91,10 @@ class AppMemberBenefitsControllerTest extends BaseMockitoUnitTest {
         when(levels.getLevel(12L)).thenReturn(MemberLevelDO.builder()
                 .id(12L).level(3).pointTradeGiveMultiplier(multiplier).build());
         when(levels.getEnableLevelList()).thenReturn(List.of(MemberLevelDO.builder()
-                .id(12L).level(3).experience(100).consumptionThreshold(10000).build()));
+                .id(12L).level(3).consumptionThreshold(10000).build()));
         when(definitions.selectList(any())).thenReturn(List.of());
         when(bindings.selectList(any())).thenReturn(List.of());
-        when(experienceRecords.selectLifetimeNetConsumption(null)).thenReturn(0);
+        when(experienceRecords.selectAnnualNetConsumption(null)).thenReturn(0);
 
         assertEquals(expected, controller.getOverview().getCheckedData().getPointTradeGiveMultiplier());
     }

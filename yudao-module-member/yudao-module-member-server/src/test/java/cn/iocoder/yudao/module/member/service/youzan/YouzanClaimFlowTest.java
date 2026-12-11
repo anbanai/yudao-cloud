@@ -89,7 +89,7 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
         }
         for (String table : List.of("member_user","member_level","member_youzan_import_grant","member_youzan_point_snapshot","member_youzan_import_batch","member_point_record","member_level_record","member_point_batch")) jdbc.update("delete from " + table);
         jdbc.update("insert into member_youzan_import_grant values(1,9,2)");
-        for (int tier = 1; tier <= 5; tier++) jdbc.update("insert into member_level (id,name,level,experience,discount_percent,icon,background_url,tenant_id) values(?,?,?,?,100,'','',1)", 100+tier,"L"+tier,tier,new int[]{0,100,1000,5000,10000}[tier-1]);
+        for (int tier = 1; tier <= 5; tier++) jdbc.update("insert into member_level (id,name,level,consumption_threshold,discount_percent,icon,background_url,tenant_id) values(?,?,?,?,100,'','',1)", 100+tier,"L"+tier,tier,new int[]{0,100,1000,5000,10000}[tier-1]);
         jdbc.update("insert into member_user(id,mobile,status,register_ip,experience,level_id,point,tenant_id) values(11,'',0,'test',120,102,30,1)");
         when(profiles.getUserForUpdate(11L)).thenAnswer(call -> users.selectByIdForUpdate(11L));
         try (var security = mockStatic(SecurityFrameworkUtils.class)) {
@@ -214,7 +214,7 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
         claims.recover(11L,MOBILE); assertPaid();
     }
 
-    @Test void ordinaryRecalculationRespectsOnlyTheRecoveredFloor() {
+    @Test void signInPreservesBothRecoveredAndOrdinaryLevels() {
         claims.recover(11L,MOBILE); assertPaid();
         jdbc.update("insert into member_user(id,mobile,status,register_ip,experience,level_id,point,tenant_id) values(12,'',0,'test',120,103,30,2)");
         jdbc.update("update member_user set mobile='fixture',tenant_id=1 where id=12");
@@ -223,7 +223,7 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
                 .when(profiles).updateUserLevel(anyLong(),anyLong(),anyInt());
         for (long id : List.of(11L,12L)) levelService.addExperience(id,1,cn.iocoder.yudao.module.member.enums.MemberExperienceBizTypeEnum.SIGN_IN,"synthetic-signin");
         assertEquals(103,scalar("select level_id from member_user where id=11"));
-        assertEquals(102,scalar("select level_id from member_user where id=12"));
+        assertEquals(103,scalar("select level_id from member_user where id=12"));
         assertEquals(121,scalar("select experience from member_user where id=11"));
     }
 

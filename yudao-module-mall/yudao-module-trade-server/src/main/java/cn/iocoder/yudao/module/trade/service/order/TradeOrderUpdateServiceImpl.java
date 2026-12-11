@@ -16,6 +16,8 @@ import cn.iocoder.yudao.framework.common.util.number.MoneyUtils;
 import cn.iocoder.yudao.module.member.api.address.MemberAddressApi;
 import cn.iocoder.yudao.module.member.api.address.dto.MemberAddressRespDTO;
 import cn.iocoder.yudao.module.member.api.config.MemberConfigApi;
+import cn.iocoder.yudao.module.member.api.level.MemberLevelApi;
+import cn.iocoder.yudao.module.member.enums.MemberExperienceBizTypeEnum;
 import cn.iocoder.yudao.module.member.api.config.dto.MemberConfigRespDTO;
 import cn.iocoder.yudao.module.member.enums.point.MemberPointGiveTimingEnum;
 import cn.iocoder.yudao.module.pay.api.order.PayOrderApi;
@@ -117,6 +119,8 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
     private TradeWechatLogisticsWaybillMapper wechatWaybillMapper;
     @Resource
     private MemberConfigApi memberConfigApi;
+    @Resource
+    private MemberLevelApi memberLevelApi;
     @Resource
     private cn.iocoder.yudao.module.trade.dal.mysql.order.TradePurchaseLockMapper tradePurchaseLockMapper;
     @Resource
@@ -1310,6 +1314,7 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void updatePaidOrderRefunded(Long id, Long payRefundId) {
         PayRefundRespDTO payRefund = payRefundApi.getRefund(payRefundId).getCheckedData();
         if (payRefund == null) {
@@ -1325,11 +1330,19 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
         }
         int currentRefundPrice = order.getRefundPrice() == null ? 0 : order.getRefundPrice();
         int targetRefundPrice = resolveTargetRefundPrice(payRefund.getMerchantRefundId(), order.getPayPrice());
-        if (targetRefundPrice <= 0 || currentRefundPrice >= targetRefundPrice) {
+        if (targetRefundPrice <= 0) {
             return;
         }
         if (targetRefundPrice > order.getPayPrice()) {
             throw exception(ORDER_REFUND_FAIL_AMOUNT_EXCEEDS_REMAINING);
+        }
+        // 每张部分退款单独入账，即使累计退款金额已经被后到先处理的通知更新。
+        if (payRefund.getMerchantRefundId().startsWith("order-" + id + "-partial-")) {
+            memberLevelApi.reduceExperience(order.getUserId(), payRefund.getRefundPrice(),
+                    MemberExperienceBizTypeEnum.ORDER_GIVE_CANCEL_PARTIAL.getType(), String.valueOf(payRefundId)).checkError();
+        }
+        if (currentRefundPrice >= targetRefundPrice) {
+            return;
         }
         tradeOrderMapper.updateById(new TradeOrderDO().setId(id)
                 .setRefundPrice(targetRefundPrice)

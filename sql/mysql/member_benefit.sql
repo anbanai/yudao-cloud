@@ -23,17 +23,16 @@ WHERE level BETWEEN 1 AND 5
   AND (point_trade_give_multiplier IS NULL
     OR (point_trade_give_multiplier = 1000 AND level BETWEEN 2 AND 5));
 
--- Existing installations may have their own experience thresholds. Preserve them;
--- only add missing levels with ascending defaults that operators can adjust.
-INSERT INTO member_level (name, level, experience, discount_percent, point_trade_give_multiplier,
+-- Consumption thresholds require merchant configuration. Do not infer them from legacy growth values.
+INSERT INTO member_level (name, level, discount_percent, point_trade_give_multiplier,
                           icon, background_url, status, tenant_id)
-SELECT seed.name, seed.level, seed.experience, seed.discount_percent, seed.multiplier, '', '', 0, tenant.id
+SELECT seed.name, seed.level, seed.discount_percent, seed.multiplier, '', '', 0, tenant.id
 FROM (
-  SELECT '青苗' name, 1 level, 0 experience, 100 discount_percent, 1000 multiplier
-  UNION ALL SELECT '新竹', 2, 100, 98, 1200
-  UNION ALL SELECT '嘉木', 3, 1000, 95, 1500
-  UNION ALL SELECT '金榕', 4, 5000, 90, 2000
-  UNION ALL SELECT '玄圭', 5, 10000, 88, 2000
+  SELECT '青苗' name, 1 level, 100 discount_percent, 1000 multiplier
+  UNION ALL SELECT '新竹', 2, 98, 1200
+  UNION ALL SELECT '嘉木', 3, 95, 1500
+  UNION ALL SELECT '金榕', 4, 90, 2000
+  UNION ALL SELECT '玄圭', 5, 88, 2000
 ) seed CROSS JOIN system_tenant tenant
 WHERE tenant.deleted = b'0'
   AND NOT EXISTS (SELECT 1 FROM member_level l WHERE l.tenant_id = tenant.id AND l.level = seed.level);

@@ -7022,7 +7022,7 @@ CREATE TABLE `member_level`  (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '编号',
   `name` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '等级名称',
   `level` int NOT NULL DEFAULT 0 COMMENT '等级',
-  `experience` int NOT NULL DEFAULT 0 COMMENT '升级经验',
+  `consumption_threshold` int DEFAULT NULL COMMENT '年度累计消费门槛，单位分',
   `discount_percent` tinyint NOT NULL DEFAULT 100 COMMENT '享受折扣',
   `point_trade_give_multiplier` int NOT NULL DEFAULT 1000 COMMENT '消费返积分倍率（千分比）',
   `icon` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '等级图标',
@@ -7041,7 +7041,7 @@ CREATE TABLE `member_level`  (
 -- Records of member_level
 -- ----------------------------
 BEGIN;
-INSERT INTO `member_level` (`id`, `name`, `level`, `experience`, `discount_percent`, `point_trade_give_multiplier`, `icon`, `background_url`, `status`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (1, '青铜', 1, 100, 80, 1000, 'http://127.0.0.1:48080/admin-api/infra/file/4/get/59a1d52ebd38cc843fb5fafc30bce85f15d6ac22c8227dc3fe775d064f71ca6e.png', 'http://127.0.0.1:48080/admin-api/infra/file/4/get/179e45b487daad722fa8bccf382fa35a80caa0a6e6633ca4da961bfbefd9d68a.jpg', 0, '1', '2023-08-22 21:45:03', '1', '2023-08-22 21:45:12', b'0', 1), (2, '白银', 2, 500, 75, 1200, 'http://127.0.0.1:48080/admin-api/infra/file/4/get/439a9e188bc2342d79803b2ff1a4872a98a9545a108013f9c0550b7fc604f3d2.png', 'http://test.yudao.iocoder.cn/20251007/blob_1752042302026_1759803216636.jpg', 0, '1', '2023-08-28 20:36:55', '1', '2025-10-07 10:13:38', b'0', 1), (3, '黄金', 3, 50000, 55, 1500, 'http://test.yudao.iocoder.cn/20251007/blob_1752042302026_1759803764405.jpg', 'http://test.yudao.iocoder.cn/20251007/640 (1)_1759803768442.jpeg', 0, '1', '2023-08-28 20:37:05', '1', '2025-10-07 10:22:50', b'0', 1);
+INSERT INTO `member_level` (`id`, `name`, `level`, `discount_percent`, `point_trade_give_multiplier`, `icon`, `background_url`, `status`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (1, '青铜', 1, 80, 1000, 'http://127.0.0.1:48080/admin-api/infra/file/4/get/59a1d52ebd38cc843fb5fafc30bce85f15d6ac22c8227dc3fe775d064f71ca6e.png', 'http://127.0.0.1:48080/admin-api/infra/file/4/get/179e45b487daad722fa8bccf382fa35a80caa0a6e6633ca4da961bfbefd9d68a.jpg', 0, '1', '2023-08-22 21:45:03', '1', '2023-08-22 21:45:12', b'0', 1), (2, '白银', 2, 75, 1200, 'http://127.0.0.1:48080/admin-api/infra/file/4/get/439a9e188bc2342d79803b2ff1a4872a98a9545a108013f9c0550b7fc604f3d2.png', 'http://test.yudao.iocoder.cn/20251007/blob_1752042302026_1759803216636.jpg', 0, '1', '2023-08-28 20:36:55', '1', '2025-10-07 10:13:38', b'0', 1), (3, '黄金', 3, 55, 1500, 'http://test.yudao.iocoder.cn/20251007/blob_1752042302026_1759803764405.jpg', 'http://test.yudao.iocoder.cn/20251007/640 (1)_1759803768442.jpeg', 0, '1', '2023-08-28 20:37:05', '1', '2025-10-07 10:22:50', b'0', 1);
 COMMIT;
 
 -- ----------------------------
@@ -9494,11 +9494,11 @@ COMMIT;
 UPDATE `member_level` SET `point_trade_give_multiplier` = CASE `level`
   WHEN 1 THEN 1000 WHEN 2 THEN 1200 WHEN 3 THEN 1500 WHEN 4 THEN 2000 WHEN 5 THEN 2000 ELSE `point_trade_give_multiplier` END
 WHERE `level` BETWEEN 1 AND 5;
-INSERT INTO `member_level` (`name`, `level`, `experience`, `discount_percent`, `point_trade_give_multiplier`, `icon`, `background_url`, `status`, `creator`, `tenant_id`)
-SELECT seed.name, seed.level, seed.experience, seed.discount_percent, seed.multiplier, '', '', 0, '1', tenant.id
+INSERT INTO `member_level` (`name`, `level`, `discount_percent`, `point_trade_give_multiplier`, `icon`, `background_url`, `status`, `creator`, `tenant_id`)
+SELECT seed.name, seed.level, seed.discount_percent, seed.multiplier, '', '', 0, '1', tenant.id
 FROM (
-  SELECT '金榕' name, 4 level, 5000 experience, 90 discount_percent, 2000 multiplier
-  UNION ALL SELECT '玄圭', 5, 10000, 88, 2000
+  SELECT '金榕' name, 4 level, 90 discount_percent, 2000 multiplier
+  UNION ALL SELECT '玄圭', 5, 88, 2000
 ) seed CROSS JOIN `system_tenant` tenant
 WHERE tenant.deleted = b'0'
   AND NOT EXISTS (SELECT 1 FROM `member_level` l WHERE l.tenant_id = tenant.id AND l.level = seed.level);

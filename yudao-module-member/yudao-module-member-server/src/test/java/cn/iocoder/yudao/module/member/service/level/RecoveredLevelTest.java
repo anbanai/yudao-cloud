@@ -1,6 +1,9 @@
 package cn.iocoder.yudao.module.member.service.level;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.member.controller.admin.level.vo.level.MemberLevelCreateReqVO;
+import cn.iocoder.yudao.module.member.controller.admin.level.vo.level.MemberLevelUpdateReqVO;
+import cn.iocoder.yudao.module.member.controller.admin.user.vo.MemberUserUpdateLevelReqVO;
 import cn.iocoder.yudao.module.member.convert.level.MemberLevelConvert;
 import cn.iocoder.yudao.module.member.convert.user.MemberUserConvert;
 import cn.iocoder.yudao.module.member.dal.dataobject.level.MemberLevelRecordDO;
@@ -12,6 +15,7 @@ import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -20,14 +24,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-@Import(MemberLevelServiceImpl.class)
+@Import({MemberLevelServiceImpl.class, MemberExperienceRecordServiceImpl.class})
 class RecoveredLevelTest extends BaseDbUnitTest {
     @Resource private MemberLevelService levels;
     @Resource private MemberUserMapper users;
     @Resource private javax.sql.DataSource dataSource;
     @Resource private PlatformTransactionManager transactions;
     @MockBean private MemberUserService userService;
-    @MockBean private MemberExperienceRecordService experienceRecords;
+    @SpyBean private MemberExperienceRecordServiceImpl experienceRecords;
     @MockBean private MemberLevelRecordService levelRecords;
 
     @BeforeEach
@@ -36,16 +40,10 @@ class RecoveredLevelTest extends BaseDbUnitTest {
         int[] ids = {95, 42, 37, 23, 71};
         int[] thresholds = {0, 100, 1000, 5000, 10000};
         for (int index = 0; index < ids.length; index++) {
-            jdbc.update("INSERT INTO member_level (id,name,level,experience,consumption_threshold,discount_percent,icon,background_url) VALUES (?,?,?,?,?,?,'','')",
-                    ids[index], "L" + (index + 1), index + 1, thresholds[index], thresholds[index], 100 - index);
+            jdbc.update("INSERT INTO member_level (id,name,level,consumption_threshold,discount_percent,icon,background_url) VALUES (?,?,?,?,?,'','')",
+                    ids[index], "L" + (index + 1), index + 1, thresholds[index], 100 - index);
         }
         jdbc.update("INSERT INTO member_user (id,mobile,status,register_ip,experience,level_id,point) VALUES (11,'synthetic',0,'test',120,42,30)");
-        doAnswer(call -> {
-            jdbc.update("INSERT INTO member_experience_record (user_id,biz_type,biz_id,experience,total_experience) VALUES (?,?,?,?,?)",
-                    call.getArgument(0), ((MemberExperienceBizTypeEnum) call.getArgument(3)).getType(),
-                    call.getArgument(4), call.getArgument(1), call.getArgument(2));
-            return null;
-        }).when(experienceRecords).createExperienceRecord(anyLong(), anyInt(), anyInt(), any(), anyString());
         when(userService.getUserForUpdate(11L)).thenAnswer(call -> users.selectByIdForUpdate(11L));
         doAnswer(call -> users.updateById(new MemberUserDO().setId(11L).setLevelId(call.getArgument(1)).setExperience(call.getArgument(2))))
                 .when(userService).updateUserLevel(eq(11L), anyLong(), anyInt());
@@ -60,6 +58,75 @@ class RecoveredLevelTest extends BaseDbUnitTest {
         assertEquals(tier, user.getLevelId());
         assertEquals(growth, user.getExperience());
         assertEquals(30, user.getPoint());
+    }
+
+    @Test
+    void createAndUpdateLevelWithOnlyConsumptionThreshold() {
+        var request = new MemberLevelCreateReqVO();
+        request.setName("L6").setLevel(6).setConsumptionThreshold(20000).setDiscountPercent(90)
+                .setStatus(0).setIcon("").setBackgroundUrl("");
+        Long id = levels.createLevel(request);
+        var update = new MemberLevelUpdateReqVO();
+        update.setId(id);
+        update.setName("L6").setLevel(6).setConsumptionThreshold(30000).setDiscountPercent(90)
+                .setStatus(0).setIcon("").setBackgroundUrl("");
+        levels.updateLevel(update);
+        assertEquals(30000, levels.getLevel(id).getConsumptionThreshold());
+    }
+
+    @Test
+    void levelsWithSameConsumptionThresholdCanBeSaved() {
+        var request = new MemberLevelCreateReqVO();
+        request.setName("L6").setLevel(6).setConsumptionThreshold(10000).setDiscountPercent(90)
+                .setStatus(0).setIcon("").setBackgroundUrl("");
+        Long id = levels.createLevel(request);
+        levels.addExperience(11L, 10000, MemberExperienceBizTypeEnum.ORDER_GIVE, "order");
+        check(id, 10120);
+    }
+
+    @Test
+    void onlyNetOrderPaymentsInPastTwelveMonthsQualifyForUpgrade() {
+        var jdbc = new JdbcTemplate(dataSource);
+        jdbc.update("INSERT INTO member_experience_record (user_id,biz_type,biz_id,experience,total_experience,create_time)"
+                + " VALUES (11,11,'old',5000,5000,?)", java.time.LocalDateTime.now().minusMonths(13));
+        levels.addExperience(11L, 5000, MemberExperienceBizTypeEnum.SIGN_IN, "sign");
+        check(42, 5120);
+        levels.addExperience(11L, 500, MemberExperienceBizTypeEnum.ORDER_GIVE, "payment1");
+        levels.addExperience(11L, 200, MemberExperienceBizTypeEnum.ORDER_GIVE_CANCEL_ITEM, "refund");
+        levels.addExperience(11L, 699, MemberExperienceBizTypeEnum.ORDER_GIVE, "payment2");
+        check(42, 6119);
+        levels.addExperience(11L, 1, MemberExperienceBizTypeEnum.ORDER_GIVE, "payment3");
+        check(37, 6120);
+    }
+
+    @Test
+    void retriedPaymentAndRefundAreCountedOnce() {
+        for (int retry = 0; retry < 2; retry++) {
+            levels.addExperience(11L, 600, MemberExperienceBizTypeEnum.ORDER_GIVE, "order");
+        }
+        check(42, 720);
+        for (int retry = 0; retry < 2; retry++) {
+            levels.addExperience(11L, 200, MemberExperienceBizTypeEnum.ORDER_GIVE_CANCEL_ITEM, "item");
+        }
+        check(42, 520);
+        levels.addExperience(11L, 30, MemberExperienceBizTypeEnum.ORDER_GIVE_CANCEL_PARTIAL, "7");
+        levels.addExperience(11L, 30, MemberExperienceBizTypeEnum.ORDER_GIVE_CANCEL_PARTIAL, "7");
+        levels.addExperience(11L, 10, MemberExperienceBizTypeEnum.ORDER_GIVE_CANCEL_PARTIAL, "8");
+        levels.addExperience(11L, 639, MemberExperienceBizTypeEnum.ORDER_GIVE, "second");
+        check(42, 1119);
+        levels.addExperience(11L, 1, MemberExperienceBizTypeEnum.ORDER_GIVE, "another");
+        check(37, 1120);
+        var recentPayment = new JdbcTemplate(dataSource).queryForObject(
+                "SELECT create_time FROM member_experience_record WHERE biz_id = 'another'",
+                java.sql.Timestamp.class);
+        assertEquals(0, recentPayment.getNanos());
+    }
+
+    @Test
+    void manuallyAdjustingLevelPreservesExperience() {
+        levels.updateUserLevel(new MemberUserUpdateLevelReqVO().setId(11L).setLevelId(37L).setReason("调整"));
+        check(37, 120);
+        verifyNoInteractions(experienceRecords);
     }
 
     @Test
@@ -95,10 +162,10 @@ class RecoveredLevelTest extends BaseDbUnitTest {
     }
 
     @Test
-    void fiveConfiguredTiersUseIdsAndActualGrowthNotPoints() {
+    void configuredTiersExposeConsumptionThresholds() {
         var list = MemberLevelConvert.INSTANCE.convertList02(levels.getEnableLevelList());
         assertEquals(java.util.List.of(95L,42L,37L,23L,71L), list.stream().map(row -> row.getId()).toList());
-        assertEquals(1000, list.get(2).getExperience());
+        assertEquals(1000, list.get(2).getConsumptionThreshold());
         assertEquals(1000, list.get(2).getPointTradeGiveMultiplier());
         restore(37);
         var info = MemberUserConvert.INSTANCE.convert(users.selectById(11L), levels.getLevel(37L));

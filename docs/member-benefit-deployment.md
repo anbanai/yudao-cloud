@@ -2,13 +2,17 @@
 
 会员信息接口会读取 `member_level.point_trade_give_multiplier`。生产库必须先完成这项增量迁移，再发布包含会员权益代码的后端；否则 `/app-api/member/user/get` 会因缺少列返回 500，商城“我的”页面无法加载。
 
+发布后请在管理端会员等级中为需要启用自动升级的等级填写年度累计消费门槛。旧升级经验阈值不会自动换算成消费金额，会员个人的签到经验流水仍保留。
+
 ## 发布顺序
 
 1. 备份目标 MySQL 数据库。
-2. 在与应用相同的数据库上执行 [`sql/mysql/member_benefit.sql`](../sql/mysql/member_benefit.sql)。脚本按字段、表和索引存在性判断，支持重复执行。
+2. 如果现有数据库缺少年度消费门槛列，执行 [消费门槛迁移](../sql/mysql/V20261208_01__member_level_consumption_threshold.sql)。
+3. 在与应用相同的数据库上执行 [member_benefit.sql](../sql/mysql/member_benefit.sql)。脚本按字段、表和索引存在性判断，支持重复执行。
    如果旧版本脚本曾在 `member_level_benefit` 报“表不存在”处中断，直接使用当前版本重新执行；前置 DDL 已完成的部分会跳过，缺失的会员权益表会继续创建。
-3. 发布后端并检查启动日志。
-4. 用实际租户登录，确认 `/app-api/member/user/get` 返回 200；再检查会员等级、积分和权益接口。
+4. 先发布会员服务。暂停交易退款回调，执行[历史订单部分退款补账](../sql/mysql/V20261211_02__member_level_partial_refund_history.sql)。脚本按退款单号去重，跨库部署时需为支付表和交易表指定实际库名。随后发布交易服务并恢复回调。单体部署可在服务停机升级期间执行补账。
+5. 所有旧版本后端下线后，再执行 [旧升级经验字段清理脚本](../sql/mysql/V20261211_01__member_level_drop_experience.sql)。
+6. 用实际租户登录，确认 `/app-api/member/user/get` 返回 200；再检查会员等级、积分和权益接口。
 
 执行后可以用下面的查询做最小预检：
 
@@ -20,7 +24,7 @@ WHERE TABLE_SCHEMA = DATABASE()
   AND COLUMN_NAME = 'point_trade_give_multiplier';
 ```
 
-`column_exists` 必须为 `1`。同时确认 1 至 5 级的倍率已经填充，避免只加了字段但没有完成数据初始化：
+`column_exists` 必须为 `1`。同时确认年度消费门槛字段存在、旧升级经验字段已删除，再检查 1 至 5 级的倍率：
 
 ```sql
 SELECT level, point_trade_give_multiplier

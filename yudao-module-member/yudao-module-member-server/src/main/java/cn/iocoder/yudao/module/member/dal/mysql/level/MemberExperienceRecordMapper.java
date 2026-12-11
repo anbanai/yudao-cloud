@@ -21,16 +21,29 @@ import java.time.LocalDateTime;
 @Mapper
 public interface MemberExperienceRecordMapper extends BaseMapperX<MemberExperienceRecordDO> {
 
-    @Select("SELECT COALESCE(SUM(experience), 0) FROM member_experience_record "
-            + "WHERE user_id = #{userId} AND biz_type IN (11, 12, 13)")
-    Integer selectLifetimeNetConsumption(@Param("userId") Long userId);
+    String NET_CONSUMPTION_SINCE = "SELECT COALESCE(SUM(experience), 0) FROM member_experience_record "
+            + "WHERE user_id = #{userId} AND deleted = FALSE AND biz_type IN (11, 12, 13, 14) "
+            + "AND create_time >= #{startTime}";
 
-    @Select("SELECT COALESCE(SUM(experience), 0) FROM member_experience_record "
-            + "WHERE user_id = #{userId} AND biz_type IN (11, 12, 13) "
-            + "AND create_time >= #{startTime} AND create_time < #{endTime}")
+    default Integer selectAnnualNetConsumption(Long userId) {
+        return selectNetConsumptionSince(userId, LocalDateTime.now().minusYears(1));
+    }
+
+    @Select(NET_CONSUMPTION_SINCE)
+    Integer selectNetConsumptionSince(@Param("userId") Long userId,
+                                      @Param("startTime") LocalDateTime startTime);
+
+    @Select(NET_CONSUMPTION_SINCE + " AND create_time < #{endTime}")
     Integer selectNetConsumptionBetween(@Param("userId") Long userId,
                                         @Param("startTime") LocalDateTime startTime,
                                         @Param("endTime") LocalDateTime endTime);
+
+    default boolean hasOrderRecord(Long userId, Integer bizType, String bizId) {
+        return selectFirstOneForUpdate(new LambdaQueryWrapper<MemberExperienceRecordDO>()
+                .eq(MemberExperienceRecordDO::getUserId, userId)
+                .eq(MemberExperienceRecordDO::getBizType, bizType)
+                .eq(MemberExperienceRecordDO::getBizId, bizId)) != null;
+    }
 
     default PageResult<MemberExperienceRecordDO> selectPage(MemberExperienceRecordPageReqVO reqVO) {
         return selectPage(reqVO, new LambdaQueryWrapperX<MemberExperienceRecordDO>()
