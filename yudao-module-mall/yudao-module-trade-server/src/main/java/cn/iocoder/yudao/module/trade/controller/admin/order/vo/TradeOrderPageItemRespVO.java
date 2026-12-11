@@ -17,6 +17,9 @@ public class TradeOrderPageItemRespVO extends TradeOrderBaseVO {
     @Schema(description = "订单项列表", requiredMode = Schema.RequiredMode.REQUIRED)
     private List<Item> items;
 
+    @Schema(description = "按商家拆分的履约订单")
+    private List<TradeOrderSubRespVO> subOrders;
+
     @Schema(description = "用户信息", requiredMode = Schema.RequiredMode.REQUIRED)
     private MemberUserRespVO user;
 

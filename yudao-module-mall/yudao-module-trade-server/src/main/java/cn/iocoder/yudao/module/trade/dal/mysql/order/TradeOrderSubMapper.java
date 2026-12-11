@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.trade.controller.merchant.order.vo.MerchantOrderPageReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import org.apache.ibatis.annotations.Mapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 
@@ -32,6 +33,15 @@ public interface TradeOrderSubMapper extends BaseMapperX<TradeOrderSubDO> {
 
     default List<TradeOrderSubDO> selectListByOrderId(Long orderId) {
         return selectList(TradeOrderSubDO::getOrderId, orderId);
+    }
+
+    default List<TradeOrderSubDO> selectListByOrderIds(Collection<Long> orderIds) {
+        if (orderIds.isEmpty()) {
+            return List.of();
+        }
+        // 使用实际存在的列，兼容尚未添加 buyer_remark 的旧库。
+        return selectList(new QueryWrapper<TradeOrderSubDO>().select("*").lambda()
+                .in(TradeOrderSubDO::getOrderId, orderIds).orderByAsc(TradeOrderSubDO::getId));
     }
 
     default List<TradeOrderSubDO> selectStatusesByIds(Collection<Long> ids) {

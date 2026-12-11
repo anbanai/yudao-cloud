@@ -136,6 +136,8 @@ public interface SeckillActivityService {
      */
     SeckillActivityDO getMatchSeckillActivityBySpuId(Long spuId);
 
+    List<SeckillActivityDO> getOngoingSeckillActivities(Collection<Long> spuIds);
+
     /**
      * 获得拼团活动列表
      *

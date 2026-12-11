@@ -23,6 +23,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -179,15 +181,15 @@ public class TradeDeliveryPriceCalculator implements TradePriceCalculator {
             log.error("[calculateExpressFeeByChargeMode][计算快递运费时，找不到 SKU({}) 对应的运费模版]", orderItems);
             return;
         }
-        double totalChargeValue = getTotalChargeValue(orderItems, chargeMode);
+        BigDecimal totalChargeValue = getTotalChargeValue(orderItems, chargeMode);
         // 1. 计算 SKU 商品快递费用
         int deliveryPrice;
-        if (totalChargeValue <= templateCharge.getStartCount()) {
+        BigDecimal startCount = BigDecimal.valueOf(templateCharge.getStartCount());
+        if (totalChargeValue.compareTo(startCount) <= 0) {
             deliveryPrice = templateCharge.getStartPrice();
         } else {
-            double remainWeight = totalChargeValue - templateCharge.getStartCount();
-            // 剩余重量/ 续件 = 续件的次数. 向上取整
-            int extraNum = (int) Math.ceil(remainWeight / templateCharge.getExtraCount());
+            int extraNum = totalChargeValue.subtract(startCount)
+                    .divide(BigDecimal.valueOf(templateCharge.getExtraCount()), 0, RoundingMode.CEILING).intValueExact();
             int extraPrice = templateCharge.getExtraPrice() * extraNum;
             deliveryPrice = templateCharge.getStartPrice() + extraPrice;
         }
@@ -197,9 +199,9 @@ public class TradeDeliveryPriceCalculator implements TradePriceCalculator {
         for (int i = 0; i < orderItems.size(); i++) {
             TradePriceCalculateRespBO.OrderItem item = orderItems.get(i);
             int partPrice;
-            double chargeValue = getChargeValue(item, chargeMode);
             if (i < orderItems.size() - 1) { // 减一的原因，是因为拆分时，如果按照比例，可能会出现.所以最后一个，使用反减
-                partPrice = (int) (deliveryPrice * (chargeValue / totalChargeValue));
+                partPrice = totalChargeValue.signum() == 0 ? 0 : getChargeValue(item, chargeMode)
+                        .multiply(BigDecimal.valueOf(deliveryPrice)).divide(totalChargeValue, 0, RoundingMode.DOWN).intValueExact();
                 remainPrice -= partPrice;
             } else {
                 partPrice = remainPrice;
@@ -222,31 +224,28 @@ public class TradeDeliveryPriceCalculator implements TradePriceCalculator {
         if (templateFree == null) {
             return false;
         }
-        double totalChargeValue = getTotalChargeValue(orderItems, chargeMode);
-        double totalPrice = TradePriceCalculatorHelper.calculateTotalPayPrice(orderItems);
-        return totalChargeValue >= templateFree.getFreeCount() && totalPrice >= templateFree.getFreePrice();
+        BigDecimal totalChargeValue = getTotalChargeValue(orderItems, chargeMode);
+        int totalPrice = TradePriceCalculatorHelper.calculateTotalPayPrice(orderItems);
+        return totalChargeValue.compareTo(BigDecimal.valueOf(templateFree.getFreeCount())) >= 0 && totalPrice >= templateFree.getFreePrice();
     }
 
-    private double getTotalChargeValue(List<OrderItem> orderItems, Integer chargeMode) {
-        double total = 0;
-        for (OrderItem orderItem : orderItems) {
-            total += getChargeValue(orderItem, chargeMode);
+    private BigDecimal getTotalChargeValue(List<OrderItem> orderItems, Integer chargeMode) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (OrderItem item : orderItems) {
+            total = total.add(getChargeValue(item, chargeMode));
         }
         return total;
     }
 
-    private double getChargeValue(OrderItem orderItem, Integer chargeMode) {
-        DeliveryExpressChargeModeEnum chargeModeEnum = DeliveryExpressChargeModeEnum.valueOf(chargeMode);
-        switch (chargeModeEnum) {
-            case COUNT:
-                return orderItem.getCount();
-            case WEIGHT:
-                return orderItem.getWeight() != null ? orderItem.getWeight() * orderItem.getCount() : 0;
-            case VOLUME:
-                return orderItem.getVolume() != null ? orderItem.getVolume() * orderItem.getCount() : 0;
-            default:
-                throw new IllegalArgumentException(StrUtil.format("未知的计费模式({})", chargeMode));
-        }
+    private BigDecimal getChargeValue(OrderItem orderItem, Integer chargeMode) {
+        BigDecimal count = BigDecimal.valueOf(orderItem.getCount());
+        Double unit = switch (DeliveryExpressChargeModeEnum.valueOf(chargeMode)) {
+            case COUNT -> 1D;
+            case WEIGHT -> orderItem.getWeight();
+            case VOLUME -> orderItem.getVolume();
+            default -> throw new IllegalArgumentException(StrUtil.format("未知的计费模式({})", chargeMode));
+        };
+        return unit == null ? BigDecimal.ZERO : BigDecimal.valueOf(unit).multiply(count);
     }
 
 }

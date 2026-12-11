@@ -165,12 +165,14 @@ public interface TradeOrderConvert {
 
     default PageResult<TradeOrderPageItemRespVO> convertPage(PageResult<TradeOrderDO> pageResult,
                                                              List<TradeOrderItemDO> orderItems,
+                                                             List<TradeOrderSubDO> subOrders,
                                                              Map<Long, MemberUserRespDTO> memberUserMap) {
         Map<Long, List<TradeOrderItemDO>> orderItemMap = convertMultiMap(orderItems, TradeOrderItemDO::getOrderId);
+        Map<Long, List<TradeOrderSubDO>> subOrderMap = convertMultiMap(subOrders, TradeOrderSubDO::getOrderId);
         // 转化 List
         List<TradeOrderPageItemRespVO> orderVOs = CollectionUtils.convertList(pageResult.getList(), order -> {
             List<TradeOrderItemDO> xOrderItems = orderItemMap.get(order.getId());
-            TradeOrderPageItemRespVO orderVO = convert(order, xOrderItems);
+            TradeOrderPageItemRespVO orderVO = convert(order, xOrderItems, subOrderMap.getOrDefault(order.getId(), List.of()));
             // 处理收货地址
             orderVO.setReceiverAreaName(AreaUtils.format(order.getReceiverAreaId()));
             // 增加用户信息
@@ -184,7 +186,7 @@ public interface TradeOrderConvert {
 
     MemberUserRespVO convertUser(MemberUserRespDTO memberUserRespDTO);
 
-    TradeOrderPageItemRespVO convert(TradeOrderDO order, List<TradeOrderItemDO> items);
+    TradeOrderPageItemRespVO convert(TradeOrderDO order, List<TradeOrderItemDO> items, List<TradeOrderSubDO> subOrders);
 
     ProductPropertyValueDetailRespVO convert(ProductPropertyValueDetailRespDTO bean);
 

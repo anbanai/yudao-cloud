@@ -11,6 +11,8 @@ import cn.iocoder.yudao.module.trade.service.delivery.bo.DeliveryExpressTemplate
 import cn.iocoder.yudao.module.trade.service.price.bo.TradePriceCalculateReqBO;
 import cn.iocoder.yudao.module.trade.service.price.bo.TradePriceCalculateRespBO;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
@@ -105,6 +107,25 @@ class TradeDeliveryPriceCalculatorTest {
         assertThat(result.getPrice().getDeliveryPrice()).isEqualTo(2400);
         assertThat(result.getItems()).extracting(TradePriceCalculateRespBO.OrderItem::getDeliveryPrice)
                 .containsExactly(1200, 1200);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "2,1.10,3,3.30,1.00,500", // 恰好等于首重
+            "3,0.10,3,0.10,0.10,700", // 整两个续费单位
+            "2,1.11,3,3.30,1.00,600", // 略超首重，计一次续费
+            "1,0,3,1,1,700"          // 按件计费不受重量影响
+    })
+    void calculate_decimalShippingBoundaries(int mode, double unit, int count, double first,
+                                             double extra, int expected) {
+        var charge = new DeliveryExpressTemplateRespBO.Charge().setStartCount(first).setStartPrice(500)
+                .setExtraCount(extra).setExtraPrice(100);
+        var calculator = newCalculator(650102, Map.of(10L, templateBO(charge, null).setChargeMode(mode)));
+        var result = priceResult(10L);
+        result.getItems().get(0).setWeight(unit).setVolume(unit).setCount(count);
+        calculator.calculate(new TradePriceCalculateReqBO().setUserId(2L).setAddressId(1L)
+                .setDeliveryType(DeliveryTypeEnum.EXPRESS.getType()), result);
+        assertThat(result.getPrice().getDeliveryPrice()).isEqualTo(expected);
     }
 
     private static TradeDeliveryPriceCalculator newCalculator(Integer areaId,

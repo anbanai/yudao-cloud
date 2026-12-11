@@ -1,0 +1,53 @@
+package cn.iocoder.yudao.module.trade.controller.admin.order;
+
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.member.api.user.MemberUserApi;
+import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderPageReqVO;
+import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderSubRespVO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
+import cn.iocoder.yudao.module.trade.service.logistics.LogisticsWaybillService;
+import cn.iocoder.yudao.module.trade.service.order.TradeOrderQueryService;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.List;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class TradeOrderPageTest {
+
+    @Mock
+    private TradeOrderQueryService orderQueryService;
+    @Mock
+    private LogisticsWaybillService logisticsWaybillService;
+    @Mock
+    private MemberUserApi memberUserApi;
+    @InjectMocks
+    private TradeOrderController controller;
+
+    @Test
+    void pageAssociatesMerchantRemarksWithTheirOwnParentOrder() {
+        TradeOrderPageReqVO request = new TradeOrderPageReqVO();
+        List<TradeOrderDO> orders = List.of(new TradeOrderDO().setId(8L).setUserId(16L),
+                new TradeOrderDO().setId(9L).setUserId(16L), new TradeOrderDO().setId(10L).setUserId(17L));
+        when(orderQueryService.getOrderPage(request)).thenReturn(new PageResult<>(orders, 3L));
+        when(orderQueryService.getOrderSubListByOrderIds(Set.of(8L, 9L, 10L))).thenReturn(List.of(
+                new TradeOrderSubDO().setOrderId(8L).setMerchantName("甲").setBuyerRemark("周一送"),
+                new TradeOrderSubDO().setOrderId(9L).setMerchantName("乙").setBuyerRemark("次日送"),
+                new TradeOrderSubDO().setOrderId(8L).setMerchantName("丙").setBuyerRemark("留言丙")));
+
+        var rows = controller.getOrderPage(request).getCheckedData().getList();
+        assertThat(rows.get(0).getSubOrders()).extracting(TradeOrderSubRespVO::getMerchantName,
+                TradeOrderSubRespVO::getBuyerRemark).containsExactly(tuple("甲", "周一送"), tuple("丙", "留言丙"));
+        assertThat(rows.get(1).getSubOrders()).extracting(TradeOrderSubRespVO::getBuyerRemark).containsExactly("次日送");
+        assertThat(rows.get(2).getSubOrders()).isEmpty();
+    }
+}

@@ -124,4 +124,6 @@ public interface CombinationActivityService {
      */
     CombinationActivityDO getMatchCombinationActivityBySpuId(Long spuId);
 
+    List<CombinationActivityDO> getOngoingCombinationActivities(Collection<Long> spuIds);
+
 }

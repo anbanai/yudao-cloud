@@ -6,6 +6,10 @@ import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.product.api.spu.ProductSpuApi;
+import cn.iocoder.yudao.module.product.api.spu.dto.ProductSpuRespDTO;
+import cn.iocoder.yudao.module.promotion.controller.app.activity.AppActivityController;
+import cn.iocoder.yudao.module.promotion.dal.dataobject.combination.CombinationProductDO;
+import cn.iocoder.yudao.module.promotion.dal.dataobject.seckill.SeckillProductDO;
 import cn.iocoder.yudao.module.promotion.controller.app.bargain.AppBargainActivityController;
 import cn.iocoder.yudao.module.promotion.controller.app.combination.AppCombinationActivityController;
 import cn.iocoder.yudao.module.promotion.controller.app.seckill.AppSeckillActivityController;
@@ -34,6 +38,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class PromotionMerchantVisibilityTest extends BaseMockitoUnitTest {
+    @InjectMocks private AppActivityController activityController;
     @InjectMocks private AppBargainActivityController bargainController;
     @InjectMocks private AppCombinationActivityController combinationController;
     @InjectMocks private AppSeckillActivityController seckillController;
@@ -45,6 +50,30 @@ class PromotionMerchantVisibilityTest extends BaseMockitoUnitTest {
     @Mock private SeckillActivityService seckillActivityService;
     @Mock private SeckillConfigService seckillConfigService;
     @Mock private PointActivityService pointActivityService;
+
+    @Test
+    void productOffersReportBothMinimumPricesForAvailableProductsOnly() {
+        var requested = List.of(80L, 82L);
+        var available = List.of(80L);
+        when(spuApi.getAvailableSpuList(requested)).thenReturn(CommonResult.success(List.of(new ProductSpuRespDTO().setId(80L))));
+        when(combinationActivityService.getOngoingCombinationActivities(available)).thenReturn(List.of(
+                new CombinationActivityDO().setId(3L).setSpuId(80L)));
+        when(combinationActivityService.getCombinationProductListByActivityIds(List.of(3L))).thenReturn(List.of(
+                new CombinationProductDO().setActivityId(3L).setCombinationPrice(155),
+                new CombinationProductDO().setActivityId(3L).setCombinationPrice(195)));
+        when(seckillActivityService.getOngoingSeckillActivities(available)).thenReturn(List.of(
+                new SeckillActivityDO().setId(3L).setSpuId(80L)));
+        when(seckillActivityService.getSeckillProductListByActivityIds(List.of(3L))).thenReturn(List.of(
+                new SeckillProductDO().setActivityId(3L).setSeckillPrice(120)));
+        assertThat(activityController.getProductOffers(requested).getCheckedData()).containsExactlyInAnyOrder(
+                new AppActivityController.ProductOffer(80L, 3L, 1, 120), new AppActivityController.ProductOffer(80L, 3L, 3, 155));
+    }
+
+    @Test
+    void productOffersOmitUnavailableProducts() {
+        when(spuApi.getAvailableSpuList(List.of(80L))).thenReturn(CommonResult.success(List.of()));
+        assertThat(activityController.getProductOffers(List.of(80L)).getCheckedData()).isEmpty();
+    }
 
     @Test
     void activityDetailsHideNonOperatingMerchantProducts() {

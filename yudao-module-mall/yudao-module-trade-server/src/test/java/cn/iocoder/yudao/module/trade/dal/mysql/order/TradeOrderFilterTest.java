@@ -3,11 +3,13 @@ package cn.iocoder.yudao.module.trade.dal.mysql.order;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderPageReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import javax.sql.DataSource;
+import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -16,6 +18,8 @@ class TradeOrderFilterTest extends BaseDbUnitTest {
 
     @Resource
     private TradeOrderMapper orderMapper;
+    @Resource
+    private TradeOrderSubMapper subOrderMapper;
     @Resource
     private DataSource dataSource;
 
@@ -38,5 +42,22 @@ class TradeOrderFilterTest extends BaseDbUnitTest {
         query.setReceiverMobile("13900000000");
         assertThat(orderMapper.selectPage(query, Set.of()).getTotal()).isZero();
         assertThat(orderMapper.selectOrderSummaryGroupByRefundStatus(query, Set.of())).isEmpty();
+    }
+
+    @Test
+    void listSubOrdersBySeveralOrderIdsReturnsOnlyMatchingOrders() {
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        jdbc.update("""
+                INSERT INTO trade_order_sub (id, order_id, no, user_id, merchant_id, merchant_name, buyer_remark, status, product_count)
+                VALUES (21, 1, 'SUB21', 1, 3, '茶行甲', '先送甲', 20, 1),
+                       (22, 2, 'SUB22', 1, 4, '茶行乙', '先送乙', 20, 1),
+                       (23, 1, 'SUB23', 1, 5, '茶行丙', '后送丙', 20, 1),
+                       (24, 3, 'SUB24', 1, 6, '茶行丁', '其他订单', 20, 1)
+                """);
+
+        List<TradeOrderSubDO> subOrders = subOrderMapper.selectListByOrderIds(List.of(1L, 2L));
+        assertThat(subOrders).extracting(TradeOrderSubDO::getId).containsExactly(21L, 22L, 23L);
+        assertThat(subOrders).extracting(TradeOrderSubDO::getBuyerRemark).containsExactly("先送甲", "先送乙", "后送丙");
+        assertThat(subOrderMapper.selectListByOrderIds(List.of())).isEmpty();
     }
 }

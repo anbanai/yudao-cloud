@@ -243,6 +243,11 @@ public class CombinationActivityServiceImpl implements CombinationActivityServic
     }
 
     @Override
+    public List<CombinationActivityDO> getOngoingCombinationActivities(Collection<Long> spuIds) {
+        return spuIds.isEmpty() ? List.of() : combinationActivityMapper.selectOngoingBySpuIds(spuIds, CommonStatusEnum.ENABLE.getStatus());
+    }
+
+    @Override
     public CombinationActivityDO getMatchCombinationActivityBySpuId(Long spuId) {
         if (productSpuApi.getAvailableSpuList(singletonList(spuId)).getCheckedData().isEmpty()) {
             return null;

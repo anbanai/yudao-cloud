@@ -171,6 +171,8 @@ public interface TradeOrderQueryService {
 
     List<TradeOrderSubDO> getOrderSubListByOrderId(Long orderId);
 
+    List<TradeOrderSubDO> getOrderSubListByOrderIds(Collection<Long> orderIds);
+
     /** 管理后台查询订单履约单，包括买家删除订单后被逻辑删除的履约单。 */
     List<TradeOrderSubDO> getOrderSubListByOrderIdIncludingDeleted(Long orderId);
 

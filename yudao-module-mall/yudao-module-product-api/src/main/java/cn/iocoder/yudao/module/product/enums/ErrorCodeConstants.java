@@ -41,6 +41,7 @@ public interface ErrorCodeConstants {
             "商品图片无效，仅支持 20MB 以内的 JPG、PNG、BMP、WebP 图片");
     ErrorCode SPU_MARKETING_CONFIG_INVALID = new ErrorCode(1_008_005_006, "商品营销规则无效：{} ");
     ErrorCode SPU_MERCHANT_CHANGE_FORBIDDEN = new ErrorCode(1_008_005_007, "商品所属商家已绑定，如需更换商家，请删除商品后重新创建");
+    ErrorCode SPU_STOCK_EXCEED = new ErrorCode(1_008_005_008, "商品总库存超过系统支持上限");
 
     // ========== 商品 SKU 1-008-006-000 ==========
     ErrorCode SKU_NOT_EXISTS = new ErrorCode(1_008_006_000, "商品 SKU 不存在");
@@ -48,6 +49,7 @@ public interface ErrorCodeConstants {
     ErrorCode SPU_ATTR_NUMBERS_MUST_BE_EQUALS = new ErrorCode(1_008_006_002, "一个 SPU 下的每个 SKU，其属性项必须一致");
     ErrorCode SPU_SKU_NOT_DUPLICATE = new ErrorCode(1_008_006_003, "一个 SPU 下的每个 SKU，必须不重复");
     ErrorCode SKU_STOCK_NOT_ENOUGH = new ErrorCode(1_008_006_004, "商品 SKU 库存不足");
+    ErrorCode SKU_STOCK_NEGATIVE = new ErrorCode(1_008_006_005, "商品 SKU 库存不能为负数");
 
     // ========== 商品 评价 1-008-007-000 ==========
     ErrorCode COMMENT_NOT_EXISTS = new ErrorCode(1_008_007_000, "商品评价不存在");

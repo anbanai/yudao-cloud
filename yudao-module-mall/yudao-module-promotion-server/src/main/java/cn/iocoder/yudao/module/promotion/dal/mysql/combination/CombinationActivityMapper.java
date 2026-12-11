@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.promotion.dal.dataobject.combination.CombinationA
 import org.apache.ibatis.annotations.Mapper;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -48,12 +49,18 @@ public interface CombinationActivityMapper extends BaseMapperX<CombinationActivi
     }
 
     default CombinationActivityDO selectBySpuIdAndStatusAndNow(Long spuId, Integer status) {
+        return selectOne(ongoingBySpuIdsQuery(List.of(spuId), status));
+    }
+
+    default List<CombinationActivityDO> selectOngoingBySpuIds(Collection<Long> spuIds, Integer status) {
+        return selectList(ongoingBySpuIdsQuery(spuIds, status).orderByAsc(CombinationActivityDO::getId));
+    }
+
+    default LambdaQueryWrapper<CombinationActivityDO> ongoingBySpuIdsQuery(Collection<Long> spuIds, Integer status) {
         LocalDateTime now = LocalDateTime.now();
-        return selectOne(new LambdaQueryWrapperX<CombinationActivityDO>()
-                .eq(CombinationActivityDO::getSpuId, spuId)
-                .eq(CombinationActivityDO::getStatus, status)
-                .lt(CombinationActivityDO::getStartTime, now)
-                .gt(CombinationActivityDO::getEndTime, now)); // 开始时间 < now < 结束时间，也就是说获取指定时间段的活动
+        return new LambdaQueryWrapperX<CombinationActivityDO>()
+                .in(CombinationActivityDO::getSpuId, spuIds).eq(CombinationActivityDO::getStatus, status)
+                .lt(CombinationActivityDO::getStartTime, now).gt(CombinationActivityDO::getEndTime, now);
     }
 
 }

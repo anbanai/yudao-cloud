@@ -123,6 +123,11 @@ class AfterSaleOrderStatusTest extends BaseDbUnitTest {
             assertThat(query.getOrderItemListByOrderId(List.of(1L)))
                     .extracting(TradeOrderItemDO::getId, TradeOrderItemDO::getSubOrderStatus)
                     .containsExactlyInAnyOrder(tuple(11L, null), tuple(12L, 20), tuple(13L, null));
+            assertThat(query.getOrderSubListByOrderIds(List.of(1L)))
+                    .singleElement().satisfies(sub -> {
+                        assertThat(sub.getId()).isEqualTo(91L);
+                        assertThat(sub.getBuyerRemark()).isNull();
+                    });
             assertThat(query.getOrderItem(1L, 12L).getSubOrderStatus()).isEqualTo(20);
         } finally {
             jdbc.execute("ALTER TABLE trade_order_sub RENAME COLUMN hidden_remark TO buyer_remark");

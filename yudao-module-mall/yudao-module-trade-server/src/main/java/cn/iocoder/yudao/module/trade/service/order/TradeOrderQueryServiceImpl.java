@@ -325,6 +325,11 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
     }
 
     @Override
+    public List<TradeOrderSubDO> getOrderSubListByOrderIds(Collection<Long> orderIds) {
+        return tradeOrderSubMapper.selectListByOrderIds(orderIds);
+    }
+
+    @Override
     public List<TradeOrderSubDO> getOrderSubListByOrderIdIncludingDeleted(Long orderId) {
         return tradeOrderSubMapper.selectListByOrderIdIncludingDeleted(orderId);
     }

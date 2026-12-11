@@ -14,6 +14,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -87,12 +88,18 @@ public interface SeckillActivityMapper extends BaseMapperX<SeckillActivityDO> {
     }
 
     default SeckillActivityDO selectBySpuIdAndStatusAndNow(Long spuId, Integer status) {
+        return selectOne(ongoingBySpuIdsQuery(List.of(spuId), status));
+    }
+
+    default List<SeckillActivityDO> selectOngoingBySpuIds(Collection<Long> spuIds, Integer status) {
+        return selectList(ongoingBySpuIdsQuery(spuIds, status).orderByAsc(SeckillActivityDO::getId));
+    }
+
+    default LambdaQueryWrapper<SeckillActivityDO> ongoingBySpuIdsQuery(Collection<Long> spuIds, Integer status) {
         LocalDateTime now = LocalDateTime.now();
-        return selectOne(new LambdaQueryWrapperX<SeckillActivityDO>()
-                .eq(SeckillActivityDO::getSpuId, spuId)
-                .eq(SeckillActivityDO::getStatus, status)
-                .lt(SeckillActivityDO::getStartTime, now)
-                .gt(SeckillActivityDO::getEndTime, now)); // 开始时间 < now < 结束时间，也就是说获取指定时间段的活动
+        return new LambdaQueryWrapperX<SeckillActivityDO>()
+                .in(SeckillActivityDO::getSpuId, spuIds).eq(SeckillActivityDO::getStatus, status)
+                .lt(SeckillActivityDO::getStartTime, now).gt(SeckillActivityDO::getEndTime, now);
     }
 
 }

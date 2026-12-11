@@ -81,15 +81,15 @@ public class TradeOrderController {
                 convertList(pageResult.getList(), TradeOrderDO::getBrokerageUserId, Objects::nonNull));
         Map<Long, MemberUserRespDTO> userMap = memberUserApi.getUserMap(userIds);
         // 查询订单项
-        List<TradeOrderItemDO> orderItems = tradeOrderQueryService.getOrderItemListByOrderId(
-                convertSet(pageResult.getList(), TradeOrderDO::getId));
+        Set<Long> orderIds = convertSet(pageResult.getList(), TradeOrderDO::getId);
+        List<TradeOrderItemDO> orderItems = tradeOrderQueryService.getOrderItemListByOrderId(orderIds);
         if (TradeOrderStatusEnum.isUndelivered(reqVO.getStatus())) {
             orderItems = orderItems.stream().filter(TradeOrderItemDO::isPendingShipmentItem).toList();
         }
         // 最终组合
-        PageResult<TradeOrderPageItemRespVO> result = TradeOrderConvert.INSTANCE.convertPage(pageResult, orderItems, userMap);
-        Set<Long> sfWaybillOrderIds = logisticsWaybillService.getOrderIdsWithSfWaybills(
-                convertSet(pageResult.getList(), TradeOrderDO::getId));
+        PageResult<TradeOrderPageItemRespVO> result = TradeOrderConvert.INSTANCE.convertPage(pageResult, orderItems,
+                tradeOrderQueryService.getOrderSubListByOrderIds(orderIds), userMap);
+        Set<Long> sfWaybillOrderIds = logisticsWaybillService.getOrderIdsWithSfWaybills(orderIds);
         result.getList().forEach(row -> row.setSfWaybillAvailable(sfWaybillOrderIds.contains(row.getId())));
         Map<Long, Integer> combinationStatuses = tradeOrderQueryService.getCombinationStatuses(pageResult.getList());
         result.getList().forEach(row -> row.setCombinationStatus(combinationStatuses.get(row.getId())));

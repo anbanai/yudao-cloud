@@ -343,8 +343,22 @@ public class ProductSpuServiceImpl implements ProductSpuService {
         // sku 单价最低的商品的成本价格
         spu.setCostPrice(skus.stream().map(ProductSkuSaveReqVO::getCostPrice)
                 .filter(Objects::nonNull).min(Integer::compareTo).orElse(null));
-        // skus 库存总数
-        spu.setStock(getSumValue(skus, ProductSkuSaveReqVO::getStock, Math::addExact));
+        // 汇总库存需同时满足 SKU 库存非负且 SPU 整数列可表示
+        long totalStock = 0;
+        for (ProductSkuSaveReqVO sku : skus) {
+            Integer stock = sku.getStock();
+            if (stock == null) {
+                continue;
+            }
+            if (stock < 0) {
+                throw exception(SKU_STOCK_NEGATIVE);
+            }
+            totalStock += stock;
+            if (totalStock > Integer.MAX_VALUE) {
+                throw exception(SPU_STOCK_EXCEED);
+            }
+        }
+        spu.setStock((int) totalStock);
         // 若是 spu 已有状态则不处理
         if (spu.getStatus() == null) {
             spu.setStatus(ProductSpuStatusEnum.ENABLE.getStatus()); // 默认状态为上架

@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.product.service.spu;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.infra.api.file.FileApi;
@@ -38,6 +39,7 @@ import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.SPU_IMAGE
 import static cn.iocoder.yudao.module.product.enums.ErrorCodeConstants.SPU_MERCHANT_CHANGE_FORBIDDEN;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anySet;
@@ -186,6 +188,50 @@ class ProductSpuServiceImplTest {
         verify(productSpuMapper).insert(saved.capture());
         assertEquals(150, saved.getValue().getMarketPrice());
         assertNull(saved.getValue().getCostPrice());
+    }
+
+    @Test
+    void testCreateSpuRejectsTotalStockAboveIntegerLimit() {
+        ProductSpuSaveReqVO request = new ProductSpuSaveReqVO().setCategoryId(9L).setBrandId(8L)
+                .setMerchantId(1L).setSpecType(true).setSkus(List.of(
+                        new ProductSkuSaveReqVO().setPrice(100).setStock(1_100_000_000),
+                        new ProductSkuSaveReqVO().setPrice(100).setStock(500_000_000),
+                        new ProductSkuSaveReqVO().setPrice(100).setStock(800_000_000)));
+        when(brandService.getBrand(8L)).thenReturn(new ProductBrandDO().setId(8L).setMerchantId(1L));
+
+        ServiceException exception = assertThrows(ServiceException.class, () -> productSpuService.createSpu(request));
+
+        assertEquals(1_008_005_008, exception.getCode());
+        assertEquals("商品总库存超过系统支持上限", exception.getMessage());
+        verify(productSpuMapper, never()).insert(any(ProductSpuDO.class));
+    }
+
+    @Test
+    void testCreateSpuRejectsNegativeSkuStock() {
+        ProductSpuSaveReqVO request = new ProductSpuSaveReqVO().setCategoryId(9L).setBrandId(8L)
+                .setMerchantId(1L).setSpecType(false).setSkus(List.of(
+                        new ProductSkuSaveReqVO().setPrice(100).setStock(-1)));
+        when(brandService.getBrand(8L)).thenReturn(new ProductBrandDO().setId(8L).setMerchantId(1L));
+
+        ServiceException exception = assertThrows(ServiceException.class, () -> productSpuService.createSpu(request));
+
+        assertEquals(1_008_006_005, exception.getCode());
+        assertEquals("商品 SKU 库存不能为负数", exception.getMessage());
+        verify(productSpuMapper, never()).insert(any(ProductSpuDO.class));
+    }
+
+    @Test
+    void testCreateSpuAcceptsTotalStockAtIntegerLimit() {
+        ProductSpuSaveReqVO request = new ProductSpuSaveReqVO().setCategoryId(9L).setBrandId(8L)
+                .setMerchantId(1L).setSpecType(false).setSkus(List.of(
+                        new ProductSkuSaveReqVO().setPrice(100).setStock(Integer.MAX_VALUE)));
+        when(brandService.getBrand(8L)).thenReturn(new ProductBrandDO().setId(8L).setMerchantId(1L));
+
+        productSpuService.createSpu(request);
+
+        ArgumentCaptor<ProductSpuDO> saved = ArgumentCaptor.forClass(ProductSpuDO.class);
+        verify(productSpuMapper).insert(saved.capture());
+        assertEquals(Integer.MAX_VALUE, saved.getValue().getStock());
     }
 
     @Test

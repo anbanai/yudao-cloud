@@ -342,6 +342,11 @@ public class SeckillActivityServiceImpl implements SeckillActivityService {
     }
 
     @Override
+    public List<SeckillActivityDO> getOngoingSeckillActivities(Collection<Long> spuIds) {
+        return spuIds.isEmpty() ? List.of() : seckillActivityMapper.selectOngoingBySpuIds(spuIds, CommonStatusEnum.ENABLE.getStatus());
+    }
+
+    @Override
     public SeckillActivityDO getMatchSeckillActivityBySpuId(Long spuId) {
         if (productSpuApi.getAvailableSpuList(singletonList(spuId)).getCheckedData().isEmpty()) {
             return null;
