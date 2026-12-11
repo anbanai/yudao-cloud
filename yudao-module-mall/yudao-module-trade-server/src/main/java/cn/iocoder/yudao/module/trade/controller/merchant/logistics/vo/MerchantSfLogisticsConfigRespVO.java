@@ -13,6 +13,7 @@ public class MerchantSfLogisticsConfigRespVO {
     private String monthlyCardMasked;
     private LocalDateTime updateTime;
     private boolean configured;
+    private boolean shippingSettingsConfigured;
     private List<String> supportedPaperSpecs;
     private String serviceCode;
     private Boolean delegateEnabled;

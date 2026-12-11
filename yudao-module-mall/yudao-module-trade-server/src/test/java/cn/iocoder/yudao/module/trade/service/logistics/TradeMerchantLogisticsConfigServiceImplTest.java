@@ -149,6 +149,42 @@ class TradeMerchantLogisticsConfigServiceImplTest {
     }
 
     @Test
+    void merchantCanSaveShippingDefaultsWithoutManagingMonthlyCardHere() {
+        when(configMapper.selectByMerchantIdForUpdate(12L)).thenReturn(null);
+
+        service.saveForMerchant(12L, new MerchantSfLogisticsConfigSaveReqVO().setServiceCode("2")
+                .setDefaultWeightKg(BigDecimal.ONE));
+
+        var config = org.mockito.ArgumentCaptor.forClass(TradeMerchantLogisticsConfigDO.class);
+        verify(configMapper).insert(config.capture());
+        assertThat(config.getValue().getMonthlyCard()).isEmpty();
+        assertThat(config.getValue().getServiceCode()).isEqualTo("2");
+    }
+
+    @Test
+    void merchantSettingsReadinessDoesNotDependOnMonthlyCard() {
+        when(configMapper.selectByMerchantId(12L)).thenReturn(new TradeMerchantLogisticsConfigDO()
+                .setServiceCode("2").setDefaultWeightKg(BigDecimal.ONE)
+                .setSenderName("仓库").setSenderPhone("13800138000").setSenderProvince("四川")
+                .setSenderCity("成都").setSenderAddress("一号")
+                .setPaperWidthMm(76).setPaperHeightMm(130).setDpi(203));
+
+        var result = service.getForMerchant(12L);
+
+        assertThat(result.isShippingSettingsConfigured()).isTrue();
+        assertThat(result.isConfigured()).isFalse();
+    }
+
+    @Test
+    void enablingDelegationRequiresItsOwnMonthlyCard() {
+        when(configMapper.selectByMerchantIdForUpdate(12L)).thenReturn(null);
+
+        assertThatThrownBy(() -> service.saveForMerchant(12L,
+                new MerchantSfLogisticsConfigSaveReqVO().setDelegateEnabled(true)))
+                .hasMessageContaining("月结卡");
+    }
+
+    @Test
     void merchantGetsAvailablePaperAndAdminGetsCompletionAndMaskedCard() {
         var config = new TradeMerchantLogisticsConfigDO().setMerchantId(12L).setMonthlyCard("SF123456")
                 .setServiceCode("1").setDefaultWeightKg(BigDecimal.ONE)

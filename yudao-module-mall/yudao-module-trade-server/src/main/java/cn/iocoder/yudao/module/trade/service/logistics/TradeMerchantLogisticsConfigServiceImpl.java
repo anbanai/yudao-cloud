@@ -73,6 +73,7 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
         return BeanUtils.toBean(config, MerchantSfLogisticsConfigRespVO.class)
                 .setReturnSameAsSender(!Boolean.FALSE.equals(config.getReturnSameAsSender()))
                 .setMonthlyCardMasked(mask(config.getMonthlyCard())).setConfigured(configured(config))
+                .setShippingSettingsConfigured(shippingSettingsConfigured(config))
                 .setSupportedPaperSpecs(templates.supportedPaperSpecs(accountMapper.selectDefaultEnabled()));
     }
 
@@ -86,14 +87,15 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
     public void saveForMerchant(Long merchantId, MerchantSfLogisticsConfigSaveReqVO request) {
         TradeMerchantLogisticsConfigDO config = configMapper.selectByMerchantIdForUpdate(merchantId);
         if (config == null) {
-            config = new TradeMerchantLogisticsConfigDO().setMerchantId(merchantId).setReturnSameAsSender(true);
+            config = new TradeMerchantLogisticsConfigDO().setMerchantId(merchantId)
+                    .setMonthlyCard("").setReturnSameAsSender(true);
         }
         BeanUtil.copyProperties(request, config, CopyOptions.create().setIgnoreNullValue(true)
                 .setIgnoreProperties("monthlyCard"));
         if (StrUtil.isNotBlank(request.getMonthlyCard())) {
             config.setMonthlyCard(request.getMonthlyCard().trim());
         }
-        if (StrUtil.isBlank(config.getMonthlyCard())) {
+        if (Boolean.TRUE.equals(config.getDelegateEnabled()) && StrUtil.isBlank(config.getMonthlyCard())) {
             throw exception(TRADE_MERCHANT_MONTHLY_CARD_NOT_CONFIGURED, merchantId);
         }
         if (request.getPaperWidthMm() != null || request.getPaperHeightMm() != null || request.getDpi() != null) {
@@ -209,7 +211,11 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
     }
 
     private static boolean configured(TradeMerchantLogisticsConfigDO config) {
-        return StrUtil.isNotBlank(config.getMonthlyCard()) && validProduct(config) && validWeight(config)
+        return StrUtil.isNotBlank(config.getMonthlyCard()) && shippingSettingsConfigured(config);
+    }
+
+    private static boolean shippingSettingsConfigured(TradeMerchantLogisticsConfigDO config) {
+        return validProduct(config) && validWeight(config)
                 && hasSender(config) && hasReturnAddress(config)
                 && SfLabelSpec.supports(config.getPaperWidthMm(), config.getPaperHeightMm(), config.getDpi());
     }
