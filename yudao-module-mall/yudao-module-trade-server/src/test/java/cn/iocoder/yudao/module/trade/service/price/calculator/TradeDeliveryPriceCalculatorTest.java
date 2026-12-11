@@ -148,14 +148,51 @@ class TradeDeliveryPriceCalculatorTest {
     }
 
     @Test
-    void unboundTemplateCannotSettleEvenWithFreeDeliveryAndWithoutAddress() {
+    void legacySharedTemplateUsesTheMerchantsOnlyShippingCard() {
         var calculator = new TradeDeliveryPriceCalculator();
         var templates = mock(DeliveryExpressTemplateService.class);
         when(templates.getDeliveryExpressTemplateList(anyCollection()))
                 .thenReturn(List.of(new DeliveryExpressTemplateDO().setId(10L)));
         ReflectionTestUtils.setField(calculator, "deliveryExpressTemplateService", templates);
-        assertThrows(ServiceException.class, () -> calculator.calculate(new TradePriceCalculateReqBO()
-                .setDeliveryType(DeliveryTypeEnum.EXPRESS.getType()), priceResult(10L).setFreeDelivery(true)));
+        var cards = mock(MerchantShippingCardService.class);
+        var card = new MerchantShippingCardDO().setId(3L).setMerchantId(1L).setStatus("PENDING");
+        when(cards.requireForUse(1L, null)).thenReturn(card);
+        ReflectionTestUtils.setField(calculator, "shippingCardService", cards);
+        var result = priceResult(10L);
+        calculator.calculate(new TradePriceCalculateReqBO().setDeliveryType(DeliveryTypeEnum.EXPRESS.getType()), result);
+        assertThat(result.getItems().get(0).getShippingCard()).isSameAs(card);
+    }
+
+    @Test
+    void sharedLegacyTemplateChargesEachMerchantAndKeepsItsOrigin() {
+        var rule = templateBO(new DeliveryExpressTemplateRespBO.Charge()
+                .setStartCount(1D).setStartPrice(500).setExtraCount(1D).setExtraPrice(100),
+                new DeliveryExpressTemplateRespBO.Free().setFreeCount(2).setFreePrice(0));
+        var calculator = newCalculator(650102, Map.of(10L, rule));
+        var templates = (DeliveryExpressTemplateService) ReflectionTestUtils.getField(calculator, "deliveryExpressTemplateService");
+        var cards = (MerchantShippingCardService) ReflectionTestUtils.getField(calculator, "shippingCardService");
+        when(templates.getDeliveryExpressTemplateList(anyCollection()))
+                .thenReturn(List.of(new DeliveryExpressTemplateDO().setId(10L)));
+        when(cards.requireForUse(1L, null)).thenReturn(new MerchantShippingCardDO().setId(3L));
+        when(cards.requireForUse(2L, null)).thenReturn(new MerchantShippingCardDO().setId(4L));
+        var result = priceResult(10L).setItems(List.of(orderItem(10L), orderItem(10L).setMerchantId(2L)));
+        calculator.calculate(new TradePriceCalculateReqBO().setUserId(2L).setAddressId(1L)
+                .setDeliveryType(DeliveryTypeEnum.EXPRESS.getType()), result);
+
+        assertThat(result.getItems()).extracting(TradePriceCalculateRespBO.OrderItem::getShippingOriginId)
+                .containsExactly(3L, 4L);
+        assertThat(result.getItems()).extracting(TradePriceCalculateRespBO.OrderItem::getDeliveryPrice)
+                .containsExactly(500, 500);
+        assertThat(result.getPrice().getDeliveryPrice()).isEqualTo(1000);
+    }
+
+    @Test
+    void missingTemplateReportsHowToRestoreCheckout() {
+        var calculator = new TradeDeliveryPriceCalculator();
+        ReflectionTestUtils.setField(calculator, "deliveryExpressTemplateService", mock(DeliveryExpressTemplateService.class));
+        var error = assertThrows(ServiceException.class, () -> calculator.calculate(new TradePriceCalculateReqBO()
+                .setDeliveryType(DeliveryTypeEnum.EXPRESS.getType()), priceResult(10L)));
+        assertThat(error).hasMessageContaining("在商品中选择运费模板");
     }
 
     @ParameterizedTest
@@ -202,7 +239,7 @@ class TradeDeliveryPriceCalculatorTest {
             return ids.stream().map(id -> new DeliveryExpressTemplateDO().setId(id).setMerchantId(1L).setBillingCardId(id)).toList();
         });
         var cards = mock(MerchantShippingCardService.class);
-        when(cards.requireEnabled(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong()))
+        when(cards.requireForUse(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong()))
                 .thenAnswer(invocation -> {
                     Long id = invocation.getArgument(1);
                     return new MerchantShippingCardDO().setId(id).setSenderCity(id == 10L ? "成都" : "上海");

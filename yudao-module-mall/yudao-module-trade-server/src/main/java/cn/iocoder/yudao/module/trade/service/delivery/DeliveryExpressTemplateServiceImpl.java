@@ -61,7 +61,7 @@ public class DeliveryExpressTemplateServiceImpl implements DeliveryExpressTempla
 
         // 插入
         DeliveryExpressTemplateDO template = INSTANCE.convert(createReqVO);
-        template.setSenderCity(shippingCards.confirmForSelection(createReqVO.getMerchantId(), createReqVO.getBillingCardId()).getSenderCity());
+        template.setSenderCity(shippingCards.getForTemplateSelection(createReqVO.getMerchantId(), createReqVO.getBillingCardId()).getSenderCity());
         expressTemplateMapper.insert(template);
         // 插入运费模板计费表
         if (CollUtil.isNotEmpty(createReqVO.getCharges())) {
@@ -84,7 +84,7 @@ public class DeliveryExpressTemplateServiceImpl implements DeliveryExpressTempla
     @Transactional(rollbackFor = Exception.class)
     public void updateDeliveryExpressTemplate(DeliveryExpressTemplateUpdateReqVO updateReqVO) {
         // 校验存在
-        String senderCity = shippingCards.confirmForSelection(updateReqVO.getMerchantId(), updateReqVO.getBillingCardId()).getSenderCity();
+        String senderCity = shippingCards.getForTemplateSelection(updateReqVO.getMerchantId(), updateReqVO.getBillingCardId()).getSenderCity();
         DeliveryExpressTemplateDO original = lockTemplate(updateReqVO.getId());
         if (original.getMerchantId() != null && !original.getMerchantId().equals(updateReqVO.getMerchantId())) {
             throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "不能变更模板所属商家");

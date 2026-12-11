@@ -29,8 +29,12 @@ class ProductShippingTemplateTest {
         db.execute("CREATE TABLE trade_delivery_express_template("
                 + "id BIGINT,tenant_id BIGINT,merchant_id BIGINT,deleted INT,charge_mode INT,billing_card_id BIGINT)");
         db.execute("CREATE TABLE trade_merchant_shipping_card("
-                + "id BIGINT,tenant_id BIGINT,merchant_id BIGINT,deleted INT,status VARCHAR(16))");
-        db.update("INSERT INTO trade_merchant_shipping_card VALUES"
+                + "id BIGINT,tenant_id BIGINT,merchant_id BIGINT,deleted INT,status VARCHAR(16), default_device_id BIGINT DEFAULT 1"
+                    + ", monthly_card VARCHAR(64) DEFAULT 'test', sender_name VARCHAR(64) DEFAULT 'test'"
+                    + ", sender_phone VARCHAR(64) DEFAULT 'test', sender_province VARCHAR(64) DEFAULT 'test'"
+                    + ", sender_city VARCHAR(64) DEFAULT 'test', sender_district VARCHAR(64) DEFAULT 'test'"
+                    + ", sender_address VARCHAR(64) DEFAULT 'test')");
+        db.update("INSERT INTO trade_merchant_shipping_card (id,tenant_id,merchant_id,deleted,status) VALUES"
                 + "(1,10,20,0,'VERIFIED'),(2,10,20,0,'PENDING'),(3,10,20,1,'VERIFIED'),"
                 + "(4,10,21,0,'VERIFIED'),(5,11,20,0,'VERIFIED')");
         db.update("INSERT INTO trade_delivery_express_template VALUES"
@@ -40,11 +44,18 @@ class ProductShippingTemplateTest {
     }
 
     @Test
-    void canAssign_requiresActiveTemplateAndVerifiedCardOwnedByMerchantAndTenant() {
+    void canAssign_requiresActiveTemplateOwnedByMerchantAndTenantWithoutRequiringVerification() {
         assertTrue(ProductShippingTemplate.canAssign(db, 10L, 20L, 101L));
-        for (long templateId : new long[]{102, 103, 104, 105, 106, 107, 108, 109}) {
+        assertTrue(ProductShippingTemplate.canAssign(db, 10L, 20L, 102L));
+        for (long templateId : new long[]{103, 104, 105, 106, 107, 108, 109}) {
             assertFalse(ProductShippingTemplate.canAssign(db, 10L, 20L, templateId), "template " + templateId);
         }
+    }
+
+    @Test
+    void incompleteSenderCannotBeAssignedEvenWithVerifiedStatus() {
+        db.update("UPDATE trade_merchant_shipping_card SET sender_address=' ' WHERE id=1");
+        assertFalse(ProductShippingTemplate.canAssign(db, 10L, 20L, 101L));
     }
 
     @Test

@@ -65,7 +65,6 @@ class LogisticsWaybillServiceImplTest {
     @Mock private TradeLogisticsPrintTaskMapper taskMapper;
     @Mock private TradeLogisticsTraceMapper traceMapper;
     @Mock private SfLogisticsClient sfClient;
-    @Mock private MerchantShippingCardService shippingCardService;
     @Mock private LogisticsLabelNormalizer labelNormalizer;
     @Mock private FileApi fileApi;
     @Mock private ProductSkuApi productSkuApi;
@@ -87,7 +86,6 @@ class LogisticsWaybillServiceImplTest {
         ReflectionTestUtils.setField(service, "taskMapper", taskMapper);
         ReflectionTestUtils.setField(service, "traceMapper", traceMapper);
         ReflectionTestUtils.setField(service, "sfClient", sfClient);
-        ReflectionTestUtils.setField(service, "shippingCardService", shippingCardService);
         ReflectionTestUtils.setField(service, "labelNormalizer", labelNormalizer);
         ReflectionTestUtils.setField(service, "fileApi", fileApi);
         ReflectionTestUtils.setField(service, "productSkuApi", productSkuApi);
@@ -204,8 +202,7 @@ class LogisticsWaybillServiceImplTest {
         var b = service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(21L));
         var a = service.createWaybill(requestA);
 
-        verify(shippingCardService).requireAuthorization(30L, 40L, account);
-        verify(shippingCardService).requireAuthorization(30L, 41L, account);
+        verify(sfClient, times(2)).createWaybill(eq(account), any());
         assertThat(b.getSenderCity()).isEqualTo("上海");
         assertThat(a.getSenderCity()).isEqualTo("成都");
         var waybills = ArgumentCaptor.forClass(TradeLogisticsWaybillDO.class);
@@ -218,7 +215,7 @@ class LogisticsWaybillServiceImplTest {
     }
 
     @Test
-    void revokedCardRejectsOnlyItsWaybillBeforeCarrierSubmission() {
+    void pendingCardDoesNotBlockWaybillSubmission() {
         var account = account();
         var parcel = originSubOrder(20L, 40L, 2L, "成都");
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(undeliveredOrder());
@@ -228,14 +225,14 @@ class LogisticsWaybillServiceImplTest {
         when(merchantLogisticsConfigService.getRequiredOriginShippingConfig(parcel, account)).thenReturn(
                 new TradeMerchantLogisticsConfigDO().setMonthlyCard("CARD-40").setServiceCode("2")
                         .setDefaultWeightKg(BigDecimal.ONE).setPaperWidthMm(76).setPaperHeightMm(130).setDpi(203));
-        doThrow(new cn.iocoder.yudao.framework.common.exception.ServiceException(500, "顺丰授权已撤销"))
-                .when(shippingCardService).requireAuthorization(30L, 40L, account);
+        when(sfClient.createWaybill(eq(account), any()))
+                .thenThrow(new SfApiException("TIMEOUT", "timeout", true, null));
         var result = service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(20L));
 
-        assertThat(result.getStatus()).isEqualTo("FAILED");
-        assertThat(result.getErrorMessage()).contains("授权已撤销");
+        assertThat(result.getStatus()).isEqualTo("UNKNOWN");
         assertThat(result.getShippingCardId()).isEqualTo(40L);
-        verifyNoInteractions(sfClient, taskMapper);
+        verify(sfClient).createWaybill(eq(account), any());
+        verifyNoInteractions(taskMapper);
     }
 
     private static TradeOrderSubDO originSubOrder(Long id, Long cardId, Long deviceId, String city) {
@@ -365,7 +362,7 @@ class LogisticsWaybillServiceImplTest {
     }
 
     @Test
-    void failedWaybillResubmitsStoredPayloadOnlyAfterCheckingCardOnOriginalAccount() {
+    void failedWaybillResubmitsStoredPayloadWithoutAuthorizationCheck() {
         var account = account();
         var waybill = pendingWaybill("FAILED").setCreationRejected(false);
         var originalRequest = JsonUtils.parseTree(waybill.getCreateRequestSnapshot());
@@ -380,14 +377,12 @@ class LogisticsWaybillServiceImplTest {
                 .setSubOrderId(20L).setAccountId(99L));
 
         assertThat(result.getStatus()).isEqualTo("UNKNOWN");
-        var inOrder = inOrder(shippingCardService, sfClient);
-        inOrder.verify(shippingCardService).requireAuthorization(30L, 40L, account);
-        inOrder.verify(sfClient).createWaybill(account, originalRequest);
+        verify(sfClient).createWaybill(account, originalRequest);
         verifyNoInteractions(merchantLogisticsConfigService);
     }
 
     @Test
-    void failedWaybillWithStoredPayloadStopsBeforeResubmissionWhenCardWasRevoked() {
+    void failedWaybillWithStoredPayloadSubmitsWithoutAuthorizationCheck() {
         var account = account();
         var waybill = pendingWaybill("FAILED").setCreationRejected(false);
         var originalSnapshot = waybill.getCreateRequestSnapshot();
@@ -396,15 +391,15 @@ class LogisticsWaybillServiceImplTest {
         when(waybillMapper.selectByOrderIdForUpdate(10L, 20L)).thenReturn(waybill);
         when(accountMapper.selectById(1L)).thenReturn(account);
         when(deviceMapper.selectByIdAndMerchantScope(2L, 30L)).thenReturn(readyDevice());
-        doThrow(new cn.iocoder.yudao.framework.common.exception.ServiceException(500, "顺丰授权已撤销"))
-                .when(shippingCardService).requireAuthorization(30L, 40L, account);
+        when(sfClient.createWaybill(eq(account), any()))
+                .thenThrow(new SfApiException("TIMEOUT", "timeout", true, null));
 
         var result = service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(20L));
 
-        assertThat(result.getStatus()).isEqualTo("FAILED");
-        assertThat(result.getErrorMessage()).contains("授权已撤销");
+        assertThat(result.getStatus()).isEqualTo("UNKNOWN");
         assertThat(waybill.getCreateRequestSnapshot()).isEqualTo(originalSnapshot);
-        verifyNoInteractions(sfClient, merchantLogisticsConfigService);
+        verify(sfClient).createWaybill(eq(account), any());
+        verifyNoInteractions(merchantLogisticsConfigService);
         verify(taskMapper, never()).insert(any(TradeLogisticsPrintTaskDO.class));
     }
 
@@ -428,7 +423,7 @@ class LogisticsWaybillServiceImplTest {
         assertThat(waybill.getCreateRequestSnapshot()).isEqualTo(originalSnapshot);
         verify(sfClient, times(2)).queryByProviderOrderNo(account, "original");
         verify(sfClient, never()).createWaybill(any(), any());
-        verifyNoInteractions(merchantLogisticsConfigService, deviceMapper, shippingCardService);
+        verifyNoInteractions(merchantLogisticsConfigService, deviceMapper);
     }
 
     @Test

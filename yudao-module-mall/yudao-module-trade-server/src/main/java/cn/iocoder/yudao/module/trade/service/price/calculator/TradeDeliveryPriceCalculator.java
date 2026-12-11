@@ -101,15 +101,16 @@ public class TradeDeliveryPriceCalculator implements TradePriceCalculator {
         Map<Origin, MerchantShippingCardDO> cards = new LinkedHashMap<>();
         for (OrderItem item : selectedItem) {
             DeliveryExpressTemplateDO template = templates.get(item.getDeliveryTemplateId());
-            if (template == null || template.getBillingCardId() == null) {
-                throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "商品运费模板未配置发货地");
+            if (template == null) {
+                throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "商品缺少有效运费模板，请在商品中选择运费模板");
             }
-            if (item.getMerchantId() == null || !item.getMerchantId().equals(template.getMerchantId())) {
+            boolean legacySharedTemplate = template.getMerchantId() == null && template.getBillingCardId() == null;
+            if (item.getMerchantId() == null || (!legacySharedTemplate && !item.getMerchantId().equals(template.getMerchantId()))) {
                 throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "商品运费模板与商家不匹配");
             }
             Origin origin = new Origin(item.getMerchantId(), template.getBillingCardId());
             item.setShippingCard(cards.computeIfAbsent(origin,
-                    key -> shippingCardService.requireEnabled(key.merchantId(), key.cardId())));
+                    key -> shippingCardService.requireForUse(key.merchantId(), key.cardId())));
         }
         // 0. 得到收件地址区域
         if (param.getAddressId() == null) {
@@ -160,11 +161,13 @@ public class TradeDeliveryPriceCalculator implements TradePriceCalculator {
     private void calculateDeliveryPrice(List<OrderItem> selectedSkus,
                                         Map<Long, DeliveryExpressTemplateRespBO> expressTemplateMap,
                                         TradePriceCalculateRespBO result) {
-        // 模板归属于唯一的商家和发货地，同一模板的商品一起计算首重和续重。
-        Map<Long, List<OrderItem>> itemsByTemplate = convertMultiMap(selectedSkus, OrderItem::getDeliveryTemplateId);
-        for (Map.Entry<Long, List<OrderItem>> entry : itemsByTemplate.entrySet()) {
+        // 旧模板可由多个商家共用，各商家独立计首费、续费和包邮门槛。
+        record MerchantTemplate(Long merchantId, Long templateId) {}
+        Map<MerchantTemplate, List<OrderItem>> itemsByTemplate = convertMultiMap(selectedSkus,
+                item -> new MerchantTemplate(item.getMerchantId(), item.getDeliveryTemplateId()));
+        for (var entry : itemsByTemplate.entrySet()) {
             List<OrderItem> orderItems = entry.getValue();
-            DeliveryExpressTemplateRespBO templateBO = expressTemplateMap.get(entry.getKey());
+            DeliveryExpressTemplateRespBO templateBO = expressTemplateMap.get(entry.getKey().templateId());
             // 1. 优先判断是否包邮。如果包邮不计算快递运费
             if (isExpressTemplateFree(orderItems, templateBO.getChargeMode(), templateBO.getFree())) {
                 continue;

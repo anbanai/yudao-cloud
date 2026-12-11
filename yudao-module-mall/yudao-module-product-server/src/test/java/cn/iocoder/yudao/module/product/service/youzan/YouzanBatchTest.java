@@ -48,8 +48,12 @@ class YouzanBatchTest {
         db.execute("CREATE TABLE product_spu(id BIGINT,merchant_id BIGINT,tenant_id BIGINT,deleted INT)");
         db.execute("CREATE TABLE product_sku(id BIGINT,spu_id BIGINT,tenant_id BIGINT,price INT,stock INT,deleted INT)");
         db.execute("CREATE TABLE trade_delivery_express_template(id BIGINT,tenant_id BIGINT,charge_mode INT,deleted INT,merchant_id BIGINT,billing_card_id BIGINT)");
-        db.execute("CREATE TABLE trade_merchant_shipping_card(id BIGINT,tenant_id BIGINT,merchant_id BIGINT,deleted INT,status VARCHAR)");
-        db.update("INSERT INTO trade_merchant_shipping_card VALUES(1,1,2,0,'VERIFIED'),(2,1,3,0,'VERIFIED'),"
+        db.execute("CREATE TABLE trade_merchant_shipping_card(id BIGINT,tenant_id BIGINT,merchant_id BIGINT,deleted INT,status VARCHAR, default_device_id BIGINT DEFAULT 1"
+                    + ", monthly_card VARCHAR(64) DEFAULT 'test', sender_name VARCHAR(64) DEFAULT 'test'"
+                    + ", sender_phone VARCHAR(64) DEFAULT 'test', sender_province VARCHAR(64) DEFAULT 'test'"
+                    + ", sender_city VARCHAR(64) DEFAULT 'test', sender_district VARCHAR(64) DEFAULT 'test'"
+                    + ", sender_address VARCHAR(64) DEFAULT 'test')");
+        db.update("INSERT INTO trade_merchant_shipping_card (id,tenant_id,merchant_id,deleted,status) VALUES(1,1,2,0,'VERIFIED'),(2,1,3,0,'VERIFIED'),"
                 + "(3,1,2,0,'PENDING'),(4,1,2,1,'VERIFIED'),(5,5,2,0,'VERIFIED')");
         db.update("INSERT INTO trade_delivery_express_template VALUES(10,1,1,0,2,1),(11,5,1,0,2,1),(12,1,1,1,2,1),(13,1,9,0,2,1),(14,1,1,0,3,2),"
                 + "(15,1,1,0,2,2),(16,1,1,0,2,3),(17,1,1,0,2,4),(18,1,1,0,2,5),(19,1,1,0,2,NULL)");
@@ -227,14 +231,14 @@ class YouzanBatchTest {
             assertThrows(ServiceException.class, () -> bind(id, form));
         }
         form.setDeliveryTypes(List.of(1, 2));
-        for (Long invalid : Arrays.asList(null, -1L, 999L, 11L, 12L, 13L, 14L, 15L, 16L, 17L, 18L, 19L)) {
+        for (Long invalid : Arrays.asList(null, -1L, 999L, 11L, 12L, 13L, 14L, 15L, 17L, 18L, 19L)) {
             form.setDeliveryTemplateId(invalid);
             assertThrows(ServiceException.class, () -> bind(id, form));
         }
         assertEquals("UNBOUND", service.result(2L, id).lines().get(0).bindingState());
         assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM product_spu", Integer.class));
         assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM product_sku", Integer.class));
-        form.setDeliveryTemplateId(10L);
+        form.setDeliveryTemplateId(16L); // 完整的待核验卡可用于快递商品
         tx.executeWithoutResult(status -> {
             assertEquals(201L, bind(id, form));
             status.setRollbackOnly();

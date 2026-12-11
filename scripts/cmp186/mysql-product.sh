@@ -62,8 +62,12 @@ CREATE TABLE product_merchant(id BIGINT,tenant_id BIGINT,deleted INT,name VARCHA
 CREATE TABLE product_spu(id BIGINT PRIMARY KEY,merchant_id BIGINT,tenant_id BIGINT,deleted INT);
 CREATE TABLE product_sku(id BIGINT PRIMARY KEY,spu_id BIGINT,tenant_id BIGINT,price INT,stock INT,deleted INT);
 INSERT INTO product_merchant VALUES(2,1,0,'Synthetic',NULL,20,NULL);
-CREATE TABLE trade_merchant_shipping_card(id BIGINT PRIMARY KEY,tenant_id BIGINT,merchant_id BIGINT,deleted INT,status VARCHAR(16));
-INSERT INTO trade_merchant_shipping_card VALUES(1,1,2,0,'VERIFIED'),(2,1,3,0,'VERIFIED'),(3,1,2,0,'PENDING'),(4,1,2,1,'VERIFIED'),(5,5,2,0,'VERIFIED');
+CREATE TABLE trade_merchant_shipping_card(id BIGINT PRIMARY KEY,tenant_id BIGINT,merchant_id BIGINT,deleted INT,status VARCHAR(16), default_device_id BIGINT DEFAULT 1
+    , monthly_card VARCHAR(64) DEFAULT 'test', sender_name VARCHAR(64) DEFAULT 'test'
+    , sender_phone VARCHAR(64) DEFAULT 'test', sender_province VARCHAR(64) DEFAULT 'test'
+    , sender_city VARCHAR(64) DEFAULT 'test', sender_district VARCHAR(64) DEFAULT 'test'
+    , sender_address VARCHAR(64) DEFAULT 'test');
+INSERT INTO trade_merchant_shipping_card (id,tenant_id,merchant_id,deleted,status) VALUES(1,1,2,0,'VERIFIED'),(2,1,3,0,'VERIFIED'),(3,1,2,0,'PENDING'),(4,1,2,1,'VERIFIED'),(5,5,2,0,'VERIFIED');
 INSERT INTO trade_delivery_express_template(id,name,sort,charge_mode,tenant_id,deleted,merchant_id,billing_card_id)
 VALUES(10,'Synthetic',0,1,1,0,2,1),(11,'Other tenant',0,1,5,0,2,1),(12,'Deleted',0,1,1,1,2,1),
       (13,'Unsupported',0,9,1,0,2,1),(14,'Other merchant',0,1,1,0,3,2),(15,'Other merchant card',0,1,1,0,2,2),

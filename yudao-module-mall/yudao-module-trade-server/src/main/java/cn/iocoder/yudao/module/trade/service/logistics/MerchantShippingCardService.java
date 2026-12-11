@@ -12,15 +12,13 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.dao.DuplicateKeyException;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.trade.controller.merchant.logistics.vo.ShippingCardUpdateReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.delivery.DeliveryExpressTemplateDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.delivery.DeliveryExpressTemplateMapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
-import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import java.util.List;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.TRADE_MERCHANT_SF_CONFIG_INVALID;
@@ -38,20 +36,21 @@ public class MerchantShippingCardService {
     private String channelCode;
 
     public List<ShippingCardRespVO> list(Long merchantId) {
-        return mapper.selectList(MerchantShippingCardDO::getMerchantId, merchantId).stream()
+        return mapper.selectByMerchantId(merchantId).stream()
                 .map(MerchantShippingCardService::view).toList();
     }
 
     public ShippingCardRespVO create(Long merchantId, ShippingCardCreateReqVO request) {
         validateDevice(merchantId, request.getDefaultDeviceId());
         var card = BeanUtils.toBean(request, MerchantShippingCardDO.class);
-        card.setMerchantId(merchantId).setStatus("PENDING");
+        card.setMerchantId(merchantId).setStatus("PENDING")
+                .setVerificationMessage("尚未核验，可在月结卡列表手动核验。未核验状态不影响使用。");
         try {
             mapper.insert(card);
         } catch (DuplicateKeyException ex) {
-            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "此月结卡已登记，请在列表中核验");
+            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "此月结卡已登记，请在列表中选用或编辑");
         }
-        return view(refresh(card));
+        return view(card);
     }
 
     private void validateDevice(Long merchantId, Long deviceId) {
@@ -65,31 +64,49 @@ public class MerchantShippingCardService {
     public ShippingCardRespVO update(Long merchantId, Long id, ShippingCardUpdateReqVO request) {
         MerchantShippingCardDO card = get(merchantId, id);
         validateDevice(merchantId, request.getDefaultDeviceId());
+        mapper.updateById(BeanUtils.toBean(request, MerchantShippingCardDO.class).setId(id));
         BeanUtils.copyProperties(request, card);
-        mapper.updateById(card);
         templates.update(null, new LambdaUpdateWrapper<DeliveryExpressTemplateDO>()
                 .eq(DeliveryExpressTemplateDO::getMerchantId, merchantId)
                 .eq(DeliveryExpressTemplateDO::getBillingCardId, id)
                 .set(DeliveryExpressTemplateDO::getSenderCity, card.getSenderCity()));
-        return view(refresh(card));
+        return view(card);
     }
 
     public ShippingCardRespVO confirm(Long merchantId, Long id) {
         return view(refresh(get(merchantId, id)));
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = ServiceException.class)
-    public MerchantShippingCardDO confirmForSelection(Long merchantId, Long id) {
-        return check(refresh(get(merchantId, id)));
+    public MerchantShippingCardDO getForTemplateSelection(Long merchantId, Long id) {
+        return requireShippingDetails(get(merchantId, id));
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = ServiceException.class)
-    public void requireAuthorization(Long merchantId, Long id, TradeLogisticsAccountDO account) {
-        check(refresh(get(merchantId, id), account));
+    public MerchantShippingCardDO requireForUse(Long merchantId, Long id) {
+        if (merchantId == null) {
+            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "商品缺少所属商家");
+        }
+        if (id == null) {
+            List<MerchantShippingCardDO> cards = mapper.selectByMerchantId(merchantId);
+            if (cards.size() == 1) {
+                return requireShippingDetails(cards.get(0));
+            }
+            String message = cards.isEmpty() ? "商家未登记顺丰月结卡" : "运费模板未绑定月结卡，请在模板中选择发货卡";
+            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, message);
+        }
+        return requireShippingDetails(get(merchantId, id));
     }
 
-    public MerchantShippingCardDO requireEnabled(Long merchantId, Long id) {
-        return check(get(merchantId, id));
+    private static MerchantShippingCardDO requireShippingDetails(MerchantShippingCardDO card) {
+        if (!hasShippingDetails(card)) {
+            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "请补全月结卡的寄件资料和默认工作站");
+        }
+        return card;
+    }
+
+    private static boolean hasShippingDetails(MerchantShippingCardDO card) {
+        return card.getDefaultDeviceId() != null && !StrUtil.hasBlank(card.getMonthlyCard(), card.getSenderName(),
+                card.getSenderPhone(), card.getSenderProvince(), card.getSenderCity(), card.getSenderDistrict(),
+                card.getSenderAddress());
     }
 
     private MerchantShippingCardDO get(Long merchantId, Long id) {
@@ -100,19 +117,8 @@ public class MerchantShippingCardService {
         return card;
     }
 
-    private static MerchantShippingCardDO check(MerchantShippingCardDO card) {
-        if (!"VERIFIED".equals(card.getStatus())) {
-            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, card.getVerificationMessage() == null
-                    ? "请先核验该卡的顺丰授权" : card.getVerificationMessage());
-        }
-        return card;
-    }
-
     private MerchantShippingCardDO refresh(MerchantShippingCardDO card) {
-        return refresh(card, accounts.selectDefaultEnabled());
-    }
-
-    private MerchantShippingCardDO refresh(MerchantShippingCardDO card, TradeLogisticsAccountDO account) {
+        TradeLogisticsAccountDO account = accounts.selectDefaultEnabled();
         boolean verified = false;
         String message = "请配置顺丰渠道编码及默认开放平台账号后重试";
         if (account != null && channelCode != null && !channelCode.isBlank()) {
@@ -127,11 +133,6 @@ public class MerchantShippingCardService {
                 message = "顺丰授权核验失败，请检查渠道权限后重试";
             }
         }
-        if (verified && (card.getDefaultDeviceId() == null || StrUtil.hasBlank(card.getSenderName(),
-                card.getSenderPhone(), card.getSenderProvince(), card.getSenderCity(), card.getSenderDistrict(), card.getSenderAddress()))) {
-            verified = false;
-            message = "顺丰已确认认证，请补全本卡的发件地址和默认工作站";
-        }
         card.setStatus(verified ? "VERIFIED" : "PENDING").setVerificationMessage(message);
         mapper.updateById(new MerchantShippingCardDO().setId(card.getId()).setStatus(card.getStatus())
                 .setVerificationMessage(message));
@@ -141,6 +142,7 @@ public class MerchantShippingCardService {
     private static ShippingCardRespVO view(MerchantShippingCardDO card) {
         String number = card.getMonthlyCard();
         return BeanUtils.toBean(card, ShippingCardRespVO.class)
+                .setShippingDetailsComplete(hasShippingDetails(card))
                 .setMaskedMonthlyCard(number == null ? "" : "****" + number.substring(Math.max(0, number.length() - 4)));
     }
 }
