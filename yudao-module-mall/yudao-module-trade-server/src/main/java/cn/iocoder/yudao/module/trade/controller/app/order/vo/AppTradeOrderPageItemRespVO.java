@@ -30,6 +30,9 @@ public class AppTradeOrderPageItemRespVO {
     @Schema(description = "订单状态", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     private Integer status;
 
+    @Schema(description = "用户备注", example = "请工作日送达")
+    private String userRemark;
+
     @Schema(description = "购买的商品数量", requiredMode = Schema.RequiredMode.REQUIRED, example = "10")
     private Integer productCount;
 

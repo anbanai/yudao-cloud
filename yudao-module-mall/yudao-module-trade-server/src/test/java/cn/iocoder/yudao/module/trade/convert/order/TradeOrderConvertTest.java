@@ -18,7 +18,8 @@ class TradeOrderConvertTest {
     @Test
     void testConvertPage02_onlyUnpaidOrderIncludesConfiguredDeadline() {
         LocalDateTime created = LocalDateTime.of(2026, 12, 11, 8, 15);
-        TradeOrderDO unpaid = new TradeOrderDO().setId(1L).setStatus(TradeOrderStatusEnum.UNPAID.getStatus());
+        TradeOrderDO unpaid = new TradeOrderDO().setId(1L).setStatus(TradeOrderStatusEnum.UNPAID.getStatus())
+                .setUserRemark("请工作日送达");
         unpaid.setCreateTime(created);
         TradeOrderDO paid = new TradeOrderDO().setId(2L).setStatus(TradeOrderStatusEnum.UNDELIVERED.getStatus());
         paid.setCreateTime(created);
@@ -30,5 +31,7 @@ class TradeOrderConvertTest {
 
         assertThat(page.getList()).extracting(AppTradeOrderPageItemRespVO::getPayExpireTime)
                 .containsExactly(created.plusMinutes(17), null);
+        assertThat(page.getList()).extracting(AppTradeOrderPageItemRespVO::getUserRemark)
+                .containsExactly("请工作日送达", null);
     }
 }
