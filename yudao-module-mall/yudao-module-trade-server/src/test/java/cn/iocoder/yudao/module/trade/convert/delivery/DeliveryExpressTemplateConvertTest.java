@@ -13,6 +13,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 class DeliveryExpressTemplateConvertTest {
 
     @Test
+    void testSimpleTemplateIncludesSelectionDetails() {
+        var template = template(15L).setName("江浙快递").setSenderCity("杭州").setChargeMode(2);
+        assertThat(DeliveryExpressTemplateConvert.INSTANCE.convertList1(List.of(template)).get(0))
+                .extracting("name", "senderCity", "chargeMode").containsExactly("江浙快递", "杭州", 2);
+    }
+
+    @Test
     void testConvertMap_provinceChargeMatchesDistrictAndOverridesCountryFree() {
         DeliveryExpressTemplateRespBO result = convert(650102,
                 charge(1L, List.of(650000), 1200),

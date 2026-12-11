@@ -21,4 +21,7 @@ public class DeliveryExpressTemplateSimpleRespVO {
     private Long billingCardId;
     private String senderCity;
 
+    @Schema(description = "配送计费方式 1:按件 2:按重量 3:按体积")
+    private Integer chargeMode;
+
 }

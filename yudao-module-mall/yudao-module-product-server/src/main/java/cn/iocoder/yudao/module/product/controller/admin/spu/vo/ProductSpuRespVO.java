@@ -111,6 +111,9 @@ public class ProductSpuRespVO {
     @ExcelProperty("物流配置模板编号")
     private Long deliveryTemplateId;
 
+    @Schema(description = "商品详情中已绑定的运费模板摘要")
+    private ProductSpuDeliveryTemplateRespVO deliveryTemplate;
+
     // ========== 营销相关字段 =========
 
     @Schema(description = "赠送积分", requiredMode = Schema.RequiredMode.REQUIRED, example = "111")

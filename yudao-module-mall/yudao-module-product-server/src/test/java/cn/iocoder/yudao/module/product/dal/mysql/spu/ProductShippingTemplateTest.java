@@ -44,6 +44,17 @@ class ProductShippingTemplateTest {
     }
 
     @Test
+    void summaryShowsOnlyTheLinkedTenantsDisplayFieldsEvenAfterDeletion() {
+        db.execute("ALTER TABLE trade_delivery_express_template ADD name VARCHAR(64)");
+        db.execute("ALTER TABLE trade_delivery_express_template ADD sender_city VARCHAR(64)");
+        db.update("UPDATE trade_delivery_express_template SET name='江浙快递',sender_city='杭州' WHERE id=107");
+        var summary = ProductShippingTemplate.getSummary(db, 10L, 107L);
+        org.assertj.core.api.Assertions.assertThat(summary)
+                .extracting("id", "name", "senderCity", "chargeMode").containsExactly(107L, "江浙快递", "杭州", 1);
+        org.assertj.core.api.Assertions.assertThat(ProductShippingTemplate.getSummary(db, 11L, 107L)).isNull();
+    }
+
+    @Test
     void canAssign_requiresActiveTemplateOwnedByMerchantAndTenantWithoutRequiringVerification() {
         assertTrue(ProductShippingTemplate.canAssign(db, 10L, 20L, 101L));
         assertTrue(ProductShippingTemplate.canAssign(db, 10L, 20L, 102L));

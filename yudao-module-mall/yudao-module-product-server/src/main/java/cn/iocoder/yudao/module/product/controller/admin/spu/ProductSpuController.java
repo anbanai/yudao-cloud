@@ -96,6 +96,7 @@ public class ProductSpuController {
         List<ProductSkuDO> skus = productSkuService.getSkuListBySpuId(spu.getId());
         ProductSpuRespVO respVO = ProductSpuConvert.INSTANCE.convert(spu, skus);
         respVO.setGroupIds(productGroupService.getGroupIdsBySpuId(spu.getId()));
+        respVO.setDeliveryTemplate(productSpuService.getSavedDeliveryTemplate(spu.getDeliveryTemplateId()));
         fillMerchantName(respVO);
         return success(respVO);
     }

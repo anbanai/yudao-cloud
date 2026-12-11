@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.product.service.spu;
 
+import cn.iocoder.yudao.module.product.controller.admin.spu.vo.ProductSpuDeliveryTemplateRespVO;
 import cn.iocoder.yudao.module.trade.enums.delivery.DeliveryTypeEnum;
 import cn.iocoder.yudao.module.product.dal.mysql.spu.ProductShippingTemplate;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
@@ -525,6 +526,12 @@ public class ProductSpuServiceImpl implements ProductSpuService {
             throw exception(SPU_NOT_EXISTS);
         }
         return spuDO;
+    }
+
+    @Override
+    public ProductSpuDeliveryTemplateRespVO getSavedDeliveryTemplate(Long templateId) {
+        return templateId == null ? null : ProductShippingTemplate.getSummary(
+                jdbcTemplate, TenantContextHolder.getRequiredTenantId(), templateId);
     }
 
     @Override

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.product.service.spu;
 
+import cn.iocoder.yudao.module.product.controller.admin.spu.vo.ProductSpuDeliveryTemplateRespVO;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.collection.CollectionUtils;
 import cn.iocoder.yudao.module.product.controller.admin.spu.vo.ProductSpuPageReqVO;
@@ -53,6 +54,8 @@ public interface ProductSpuService {
      * @return 商品 SPU
      */
     ProductSpuDO getSpu(Long id);
+
+    ProductSpuDeliveryTemplateRespVO getSavedDeliveryTemplate(Long templateId);
 
     ProductSpuAccessRespDTO checkAccess(Long id, Long userId, Integer count);
 
