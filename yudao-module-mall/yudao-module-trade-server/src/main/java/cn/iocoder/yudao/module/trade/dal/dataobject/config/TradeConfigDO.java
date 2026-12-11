@@ -118,6 +118,11 @@ public class TradeConfigDO extends BaseDO {
     // ========== 客服相关 ==========
 
     /**
+     * 客服展示类型：1-通用聊天客服，2-图片弹框客服
+     */
+    private Integer kefuType;
+
+    /**
      * 企微客服二维码图片地址
      */
     private String kefuWechatQrCodeUrl;

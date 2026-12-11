@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.validation.InEnum;
 import cn.iocoder.yudao.module.trade.enums.brokerage.BrokerageBindModeEnum;
 import cn.iocoder.yudao.module.trade.enums.brokerage.BrokerageEnabledConditionEnum;
 import cn.iocoder.yudao.module.trade.enums.brokerage.BrokerageWithdrawTypeEnum;
+import cn.iocoder.yudao.module.trade.enums.kefu.TradeKefuTypeEnum;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import org.hibernate.validator.constraints.Range;
@@ -98,6 +99,10 @@ public class TradeConfigBaseVO {
     private List<Integer> brokerageWithdrawTypes;
 
     // ========== 客服相关 ==========
+
+    @Schema(description = "客服展示类型：1-通用聊天客服，2-图片弹框客服", example = "1")
+    @InEnum(value = TradeKefuTypeEnum.class, message = "客服展示类型必须是 {value}")
+    private Integer kefuType;
 
     @Schema(description = "企微客服二维码图片地址", example = "https://www.iocoder.cn/yudao-kefu.jpg")
     private String kefuWechatQrCodeUrl;
