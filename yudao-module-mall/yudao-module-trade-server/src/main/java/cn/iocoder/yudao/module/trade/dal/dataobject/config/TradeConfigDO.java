@@ -64,6 +64,11 @@ public class TradeConfigDO extends BaseDO {
      */
     private Boolean deliveryPickUpEnabled;
 
+    /**
+     * 结算页运费提醒
+     */
+    private String deliveryShippingNotice;
+
     // ========== 分销相关 ==========
 
     /**

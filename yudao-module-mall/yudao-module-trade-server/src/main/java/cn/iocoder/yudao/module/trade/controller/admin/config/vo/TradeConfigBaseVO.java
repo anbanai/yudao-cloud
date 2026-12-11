@@ -12,6 +12,7 @@ import org.hibernate.validator.constraints.Range;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
 import java.util.List;
 
 /**
@@ -48,6 +49,10 @@ public class TradeConfigBaseVO {
     @Schema(description = "是否开启自提", requiredMode = Schema.RequiredMode.REQUIRED, example = "true")
     @NotNull(message = "是否开启自提不能为空")
     private Boolean deliveryPickUpEnabled;
+
+    @Schema(description = "结算页运费提醒", example = "若多收取了运费，请联系小助理退还多余的运费。")
+    @Size(max = 1000, message = "运费提醒不能超过 1000 个字符")
+    private String deliveryShippingNotice;
 
     // ========== 分销相关 ==========
 

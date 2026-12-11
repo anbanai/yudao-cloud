@@ -19,6 +19,9 @@ public class AppTradeConfigRespVO {
     @NotNull(message = "是否开启自提不能为空")
     private Boolean deliveryPickUpEnabled;
 
+    @Schema(description = "结算页运费提醒，空值表示不显示")
+    private String deliveryShippingNotice;
+
     // ========== 售后相关 ==========
 
     @Schema(description = "售后的退款理由", requiredMode = Schema.RequiredMode.REQUIRED)
