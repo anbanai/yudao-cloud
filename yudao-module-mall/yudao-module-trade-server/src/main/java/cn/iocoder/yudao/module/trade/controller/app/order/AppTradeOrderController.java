@@ -156,7 +156,8 @@ public class AppTradeOrderController {
             orderItems = orderItems.stream().filter(TradeOrderItemDO::isPendingShipmentItem).toList();
         }
         // 最终组合
-        PageResult<AppTradeOrderPageItemRespVO> result = TradeOrderConvert.INSTANCE.convertPage02(pageResult, orderItems);
+        PageResult<AppTradeOrderPageItemRespVO> result = TradeOrderConvert.INSTANCE.convertPage02(
+                pageResult, orderItems, tradeOrderProperties);
         Map<Long, Integer> combinationStatuses = tradeOrderQueryService.getCombinationStatuses(pageResult.getList());
         result.getList().forEach(row -> row.setCombinationStatus(combinationStatuses.get(row.getId())));
         Map<Long, TradeWechatShippingService.Receipt> receipts = tradeWechatShippingService.getReceipts(pageResult.getList());

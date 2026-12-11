@@ -8,6 +8,7 @@ import org.springframework.validation.annotation.Validated;
 import jakarta.validation.constraints.NotNull;
 
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.Map;
 
 /**
@@ -36,6 +37,10 @@ public class TradeOrderProperties {
      */
     @NotNull(message = "支付超时时间不能为空")
     private Duration payExpireTime;
+
+    public LocalDateTime calculatePayExpireTime(LocalDateTime createTime) {
+        return createTime.plus(payExpireTime);
+    }
 
     /**
      * 收货超时时间
