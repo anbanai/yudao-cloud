@@ -340,7 +340,7 @@ JVM 参数建议按容器内存比例设置，避免固定堆大小与 ACS 配�
 - 管理页面只允许办公网、VPN 或堡垒机访问，不挂到公共 API 域名。
 - NetworkPolicy 允许它访问 `yudao-server` Pod 的 `9999`，同时禁止其他命名空间访问该端口。
 
-`yudao-xxl-job/Deployment.yml` 包含 XXL-Job Admin 的 Deployment 和 ClusterIP Service，`yudao-server/Deployment.yml` 通过环境变量让应用注册到调度中心。渲染清单前必须提供 `${xxl_job_image_repo}`，其值应为已同步到 ACR 的 `2.4.0` 镜像完整地址。
+`yudao-xxl-job/Deployment.yml` 包含 XXL-Job Admin 的 Deployment 和 ClusterIP Service，`yudao-server/Deployment.yml` 从挂载的服务端 ConfigMap 读取 XXL-Job 配置，并通过环境变量注入执行器的 Pod IP。渲染清单前必须提供 `${xxl_job_image_repo}`，其值应为已同步到 ACR 的 `2.4.0` 镜像完整地址。
 
 在目标 Namespace 中预先创建 `xxl-job-secret`，包含以下键；Secret 值通过云效变量、ACS Secret 管理或密钥管理服务注入，不提交到代码仓库：
 
