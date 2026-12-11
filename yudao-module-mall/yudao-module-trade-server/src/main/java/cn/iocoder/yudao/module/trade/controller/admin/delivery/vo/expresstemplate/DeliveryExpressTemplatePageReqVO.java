@@ -19,6 +19,7 @@ public class DeliveryExpressTemplatePageReqVO extends PageParam {
 
     @Schema(description = "模板名称", example = "王五")
     private String name;
+    private Long merchantId;
 
     @Schema(description = "配送计费方式 1:按件 2:按重量 3:按体积")
     private Integer chargeMode;

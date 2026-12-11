@@ -24,9 +24,10 @@ final class TradeOrderSubOrderAssembler {
     }
 
     static List<Group> assemble(TradeOrderDO order, List<TradeOrderItemDO> items, Map<Long, String> merchantRemarks) {
-        Map<Long, List<TradeOrderItemDO>> grouped = new LinkedHashMap<>();
+        Map<Origin, List<TradeOrderItemDO>> grouped = new LinkedHashMap<>();
         for (TradeOrderItemDO item : items) {
-            grouped.computeIfAbsent(item.getMerchantId(), ignored -> new ArrayList<>()).add(item);
+            Long cardId = item.getShippingCard() == null ? null : item.getShippingCard().getId();
+            grouped.computeIfAbsent(new Origin(item.getMerchantId(), cardId), ignored -> new ArrayList<>()).add(item);
         }
         List<Group> result = new ArrayList<>(grouped.size());
         for (List<TradeOrderItemDO> merchantItems : grouped.values()) {
@@ -50,6 +51,14 @@ final class TradeOrderSubOrderAssembler {
                     .setDeliveryType(order.getDeliveryType())
                     .setRefundStatus(0)
                     .setAfterSaleStatus(0);
+            var card = first.getShippingCard();
+            if (card != null) {
+                subOrder.setShippingCardId(card.getId()).setShippingCardName(card.getName())
+                        .setMonthlyCard(card.getMonthlyCard()).setDefaultDeviceId(card.getDefaultDeviceId())
+                        .setSenderName(card.getSenderName()).setSenderPhone(card.getSenderPhone())
+                        .setSenderProvince(card.getSenderProvince()).setSenderCity(card.getSenderCity())
+                        .setSenderDistrict(card.getSenderDistrict()).setSenderAddress(card.getSenderAddress());
+            }
             result.add(new Group(subOrder, merchantItems));
         }
         return result;
@@ -111,6 +120,9 @@ final class TradeOrderSubOrderAssembler {
 
     private static int value(Integer value) {
         return value == null ? 0 : value;
+    }
+
+    private record Origin(Long merchantId, Long cardId) {
     }
 
     record Group(TradeOrderSubDO subOrder, List<TradeOrderItemDO> items) {

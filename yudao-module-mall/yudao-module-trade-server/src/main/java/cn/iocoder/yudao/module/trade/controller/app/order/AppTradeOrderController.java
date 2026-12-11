@@ -34,6 +34,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
@@ -132,9 +134,11 @@ public class AppTradeOrderController {
     @GetMapping("/get-express-track-list")
     @Operation(summary = "获得交易订单的物流轨迹")
     @Parameter(name = "id", description = "交易订单编号")
-    public CommonResult<List<AppOrderExpressTrackRespDTO>> getOrderExpressTrackList(@RequestParam("id") Long id) {
+    public CommonResult<List<AppOrderExpressTrackRespDTO>> getOrderExpressTrackList(@RequestParam("id") Long id,
+            @RequestParam(value = "subOrderId", required = false) Long subOrderId) {
         return success(TradeOrderConvert.INSTANCE.convertList02(
-                tradeOrderQueryService.getExpressTrackList(id, getLoginUserId())));
+                subOrderId == null ? tradeOrderQueryService.getExpressTrackList(id, getLoginUserId())
+                        : tradeOrderQueryService.getPackageTrackList(id, getLoginUserId(), subOrderId)));
     }
 
     @PostMapping("/ensure-wechat-waybill-token")
@@ -158,6 +162,16 @@ public class AppTradeOrderController {
         // 最终组合
         PageResult<AppTradeOrderPageItemRespVO> result = TradeOrderConvert.INSTANCE.convertPage02(
                 pageResult, orderItems, tradeOrderProperties);
+        var parcels = tradeOrderQueryService.getOrderSubListByOrderIds(convertSet(pageResult.getList(), TradeOrderDO::getId))
+                .stream().collect(Collectors.groupingBy(TradeOrderSubDO::getOrderId));
+        for (var row : result.getList()) {
+            var visible = parcels.getOrDefault(row.getId(), List.of());
+            if (TradeOrderStatusEnum.isUndelivered(reqVO.getStatus())) {
+                var visibleIds = convertSet(row.getItems(), AppTradeOrderItemRespVO::getSubOrderId);
+                visible = visible.stream().filter(parcel -> visibleIds.contains(parcel.getId())).toList();
+            }
+            row.setSubOrders(BeanUtils.toBean(visible, AppTradeOrderSubRespVO.class));
+        }
         Map<Long, Integer> combinationStatuses = tradeOrderQueryService.getCombinationStatuses(pageResult.getList());
         result.getList().forEach(row -> row.setCombinationStatus(combinationStatuses.get(row.getId())));
         Map<Long, TradeWechatShippingService.Receipt> receipts = tradeWechatShippingService.getReceipts(pageResult.getList());

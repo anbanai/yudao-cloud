@@ -47,8 +47,12 @@ class YouzanBatchTest {
         db.execute("CREATE TABLE product_merchant(id BIGINT,tenant_id BIGINT,deleted INT,name VARCHAR,store_name VARCHAR,status INT,owner_account_id BIGINT)");
         db.execute("CREATE TABLE product_spu(id BIGINT,merchant_id BIGINT,tenant_id BIGINT,deleted INT)");
         db.execute("CREATE TABLE product_sku(id BIGINT,spu_id BIGINT,tenant_id BIGINT,price INT,stock INT,deleted INT)");
-        db.execute("CREATE TABLE trade_delivery_express_template(id BIGINT,tenant_id BIGINT,charge_mode INT,deleted INT)");
-        db.update("INSERT INTO trade_delivery_express_template VALUES(10,1,1,0),(11,5,1,0),(12,1,1,1),(13,1,9,0)");
+        db.execute("CREATE TABLE trade_delivery_express_template(id BIGINT,tenant_id BIGINT,charge_mode INT,deleted INT,merchant_id BIGINT,billing_card_id BIGINT)");
+        db.execute("CREATE TABLE trade_merchant_shipping_card(id BIGINT,tenant_id BIGINT,merchant_id BIGINT,deleted INT,status VARCHAR)");
+        db.update("INSERT INTO trade_merchant_shipping_card VALUES(1,1,2,0,'VERIFIED'),(2,1,3,0,'VERIFIED'),"
+                + "(3,1,2,0,'PENDING'),(4,1,2,1,'VERIFIED'),(5,5,2,0,'VERIFIED')");
+        db.update("INSERT INTO trade_delivery_express_template VALUES(10,1,1,0,2,1),(11,5,1,0,2,1),(12,1,1,1,2,1),(13,1,9,0,2,1),(14,1,1,0,3,2),"
+                + "(15,1,1,0,2,2),(16,1,1,0,2,3),(17,1,1,0,2,4),(18,1,1,0,2,5),(19,1,1,0,2,NULL)");
         db.execute("CREATE TABLE product_yz_import_batch(batch_id VARCHAR PRIMARY KEY,tenant_id BIGINT, merchant_id BIGINT,operator_id BIGINT,confirmed BOOLEAN DEFAULT FALSE,all_products_published BOOLEAN DEFAULT FALSE,expires_at TIMESTAMP,confirmed_at TIMESTAMP,row_count INT,draft_count INT,payload BLOB)");
         db.execute("CREATE TABLE product_yz_migration_job(batch_id VARCHAR PRIMARY KEY,tenant_id BIGINT,operator_id BIGINT,merchant_id BIGINT,options_json VARCHAR)");
         db.execute("CREATE TABLE product_yz_migration_task(batch_id VARCHAR,product_key VARCHAR,name VARCHAR,ordinal_no INT,state VARCHAR,image_count INT DEFAULT 0,issues VARCHAR,merchant_id BIGINT,brand_id BIGINT,manually_edited BOOLEAN DEFAULT FALSE,attempt VARCHAR,lease_until TIMESTAMP,PRIMARY KEY(batch_id,product_key))");
@@ -223,7 +227,7 @@ class YouzanBatchTest {
             assertThrows(ServiceException.class, () -> bind(id, form));
         }
         form.setDeliveryTypes(List.of(1, 2));
-        for (Long invalid : Arrays.asList(null, -1L, 999L, 11L, 12L, 13L)) {
+        for (Long invalid : Arrays.asList(null, -1L, 999L, 11L, 12L, 13L, 14L, 15L, 16L, 17L, 18L, 19L)) {
             form.setDeliveryTemplateId(invalid);
             assertThrows(ServiceException.class, () -> bind(id, form));
         }
@@ -346,7 +350,7 @@ class YouzanBatchTest {
             Map.of("000", new YouzanMigrationService.ProductOptions(2L, 4L),
                     "Second", new YouzanMigrationService.ProductOptions(3L, 5L)),
             Map.of("2", new YouzanMigrationService.MerchantOptions(List.of(2), null),
-                    "3", new YouzanMigrationService.MerchantOptions(List.of(1), 10L)),
+                    "3", new YouzanMigrationService.MerchantOptions(List.of(1), 14L)),
             Map.of(), null, null, List.of(), null, Map.of());
     private final YouzanMediaService media = mock(YouzanMediaService.class);
     private final YouzanCatalogService catalog = mock(YouzanCatalogService.class);
@@ -421,7 +425,7 @@ class YouzanBatchTest {
         verify(media, times(3)).fetch(anyString(), anyString(), anySet());
         verify(spus, times(2)).createUnlistedSpu(any());
         verify(spus).createUnlistedSpu(argThat(form -> form.getMerchantId() == 3L && form.getBrandId() == 5L
-                && form.getDeliveryTypes().equals(List.of(1)) && Objects.equals(form.getDeliveryTemplateId(), 10L)));
+                && form.getDeliveryTypes().equals(List.of(1)) && Objects.equals(form.getDeliveryTemplateId(), 14L)));
         verify(spus, never()).createSpu(any());
     }
 
@@ -466,7 +470,7 @@ class YouzanBatchTest {
         UUID batch = newMigrationBatch();
         migration.start(batch, migrationOptions);
         when(media.fetch(eq("000"), anyString(), anySet())).thenAnswer(call -> {
-            var manual = singleSkuForm().setMerchantId(null).setName("人工核对名称");
+            var manual = singleSkuForm().setDeliveryTemplateId(14L).setMerchantId(null).setName("人工核对名称");
             service.saveDraft(batch, "000", manual, Map.of("", "000"));
             return images;
         });

@@ -126,6 +126,7 @@ yudao:
   trade:
     logistics:
       sf:
+        channel-code: ${SF_LOGISTICS_CHANNEL_CODE:} # 顺丰为平台分配的渠道编码
         return-shipment-enabled: ${SF_RETURN_SHIPMENT_ENABLED:false}
         return-shipment-api-service-code: ${SF_RETURN_SHIPMENT_API_SERVICE_CODE:EXP_RECE_CREATE_ORDER}
         return-shipment-express-type-id: ${SF_RETURN_SHIPMENT_EXPRESS_TYPE_ID:}

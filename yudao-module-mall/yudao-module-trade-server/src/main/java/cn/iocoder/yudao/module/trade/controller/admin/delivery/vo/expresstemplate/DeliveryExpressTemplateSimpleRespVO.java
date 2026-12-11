@@ -17,5 +17,8 @@ public class DeliveryExpressTemplateSimpleRespVO {
 
     @Schema(description = "模板名称", requiredMode = Schema.RequiredMode.REQUIRED, example = "测试模版")
     private String name;
+    private Long merchantId;
+    private Long billingCardId;
+    private String senderCity;
 
 }

@@ -188,6 +188,11 @@ CREATE TABLE IF NOT EXISTS `product_merchant_data_quality_issue` (
     KEY `idx_product_merchant_data_quality_issue_status` (`status`, `issue_type`)
 ) COMMENT='多商家数据治理问题台账';
 
+-- 发货地升级后同一商家允许有多个履约子单，重跑旧脚本时不能按商家合并。
+SET @legacy_sub_order_grouping = NOT EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
+      AND table_name = 'trade_order_sub' AND column_name = 'shipping_card_id'
+);
 -- 先处理历史重复子单，再建立唯一约束，避免脏数据阻断升级。
 DROP TEMPORARY TABLE IF EXISTS `tmp_trade_order_sub_duplicate`;
 CREATE TEMPORARY TABLE `tmp_trade_order_sub_duplicate` (
@@ -199,6 +204,7 @@ CREATE TEMPORARY TABLE `tmp_trade_order_sub_duplicate` (
 INSERT INTO `tmp_trade_order_sub_duplicate` (`order_id`, `merchant_id`, `keep_id`)
 SELECT `order_id`, `merchant_id`, MIN(`id`)
 FROM `trade_order_sub`
+WHERE @legacy_sub_order_grouping
 GROUP BY `order_id`, `merchant_id`
 HAVING COUNT(*) > 1;
 INSERT IGNORE INTO `product_merchant_data_quality_issue`
@@ -290,7 +296,7 @@ WHERE s.`id` <> d.`keep_id`;
 DROP TEMPORARY TABLE `tmp_trade_order_sub_duplicate`;
 
 SET @add_trade_sub_unique_index = (
-    SELECT IF(COUNT(*) = 0,
+    SELECT IF(@legacy_sub_order_grouping AND COUNT(*) = 0,
               'ALTER TABLE `trade_order_sub` ADD UNIQUE KEY `uk_trade_order_sub_order_merchant` (`order_id`, `merchant_id`)',
               'SELECT 1')
     FROM information_schema.statistics
@@ -325,7 +331,7 @@ FROM `trade_order_item` i
 JOIN `trade_order` o ON o.`id` = i.`order_id`
 LEFT JOIN `trade_order_sub` existing ON existing.`order_id` = i.`order_id`
                                     AND existing.`merchant_id` = i.`merchant_id`
-WHERE i.`merchant_id` IS NOT NULL
+WHERE @legacy_sub_order_grouping AND i.`merchant_id` IS NOT NULL
   AND existing.`id` IS NULL
 GROUP BY i.`order_id`, i.`merchant_id`, o.`no`, o.`user_id`, o.`status`, o.`delivery_type`,
          o.`logistics_id`, o.`logistics_no`, o.`delivery_time`, o.`receive_time`, o.`refund_status`, o.`tenant_id`;
@@ -333,7 +339,7 @@ GROUP BY i.`order_id`, i.`merchant_id`, o.`no`, o.`user_id`, o.`status`, o.`deli
 UPDATE `trade_order_item` i
 JOIN `trade_order_sub` s ON s.`order_id` = i.`order_id` AND s.`merchant_id` = i.`merchant_id`
 SET i.`sub_order_id` = s.`id`
-WHERE i.`sub_order_id` IS NULL;
+WHERE @legacy_sub_order_grouping AND i.`sub_order_id` IS NULL;
 
 -- 多商家商城管理菜单（超级管理员可直接使用，其他角色可在权限管理中授权）
 -- 移除旧版允许平台直接创建商家的权限，商家必须通过自助申请和审核流程。
@@ -853,8 +859,8 @@ LEFT JOIN `trade_order_sub` current_sub ON current_sub.`id` = i.`sub_order_id`
 LEFT JOIN `trade_order_sub` target_sub ON target_sub.`order_id` = i.`order_id`
     AND target_sub.`merchant_id` = i.`merchant_id`
 SET i.`sub_order_id` = target_sub.`id`
-WHERE i.`sub_order_id` IS NULL OR current_sub.`id` IS NULL
-   OR current_sub.`merchant_id` <> i.`merchant_id`;
+WHERE @legacy_sub_order_grouping AND (i.`sub_order_id` IS NULL OR current_sub.`id` IS NULL
+   OR current_sub.`merchant_id` <> i.`merchant_id`);
 
 UPDATE `trade_order_sub` s
 JOIN `product_merchant` m ON m.`id` = s.`merchant_id`

@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.product.enums.merchant.ProductMerchantStatusEnum;
 import cn.iocoder.yudao.module.product.controller.admin.spu.vo.ProductSpuSaveReqVO;
 import cn.iocoder.yudao.module.product.service.spu.ProductSpuService;
 import cn.iocoder.yudao.module.product.service.sku.ProductSkuService;
+import cn.iocoder.yudao.module.product.dal.mysql.spu.ProductShippingTemplate;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
@@ -475,10 +476,8 @@ public class YouzanImportService {
         }
         if (types.contains(1)) {
             Long template = form.getDeliveryTemplateId();
-            if (template == null || template <= 0 || db.queryForList(
-                    "SELECT id FROM trade_delivery_express_template WHERE id=? AND tenant_id=? AND deleted=0 AND charge_mode IN (1,2,3) FOR UPDATE",
-                    Long.class, template, scope.tenant).isEmpty()) {
-                throw invalid("快递配送需要本租户有效的运费模板");
+            if (template == null || template <= 0 || !ProductShippingTemplate.canAssign(db, scope.tenant, scope.merchant, template)) {
+                throw invalid("快递配送需要本商家有效的运费模板");
             }
         } else {
             form.setDeliveryTemplateId(null);

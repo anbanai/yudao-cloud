@@ -14,6 +14,9 @@ import java.util.List;
 @Data
 public class DeliveryExpressTemplateFreeBaseVO {
 
+    @Schema(description = "已保存的包邮规则编号")
+    private Long id;
+
     @Schema(description = "区域编号列表", requiredMode = Schema.RequiredMode.REQUIRED, example = "[1,120000]")
     @NotEmpty(message = "区域编号列表不能为空")
     private List<Integer> areaIds;

@@ -4,6 +4,7 @@ import cn.iocoder.yudao.module.infra.api.file.FileApi;
 import cn.iocoder.yudao.module.member.api.address.MemberAddressApi;
 import cn.iocoder.yudao.module.member.api.config.MemberConfigApi;
 import cn.iocoder.yudao.module.member.api.user.MemberUserApi;
+import cn.iocoder.yudao.module.member.api.level.MemberLevelApi;
 import cn.iocoder.yudao.module.pay.api.order.PayOrderApi;
 import cn.iocoder.yudao.module.pay.api.refund.PayRefundApi;
 import cn.iocoder.yudao.module.product.api.comment.ProductCommentApi;
@@ -25,6 +26,7 @@ import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressService;
 import cn.iocoder.yudao.module.trade.service.delivery.DeliveryPickUpStoreService;
 import cn.iocoder.yudao.module.trade.service.logistics.LogisticsLabelNormalizer;
 import cn.iocoder.yudao.module.trade.service.logistics.LogisticsWaybillService;
+import cn.iocoder.yudao.module.trade.service.logistics.MerchantShippingCardService;
 import cn.iocoder.yudao.module.trade.service.logistics.LogisticsWaybillServiceImpl;
 import cn.iocoder.yudao.module.trade.service.logistics.SfLabelTemplateResolver;
 import cn.iocoder.yudao.module.trade.service.logistics.TradeMerchantLogisticsConfigService;
@@ -58,11 +60,12 @@ class TradeOrderServiceStartupTest {
                     TradePurchaseLockMapper.class, TradeNoRedisDAO.class, MemberConfigApi.class,
                     TradeWechatShippingService.class, CartService.class, TradePriceService.class,
                     DeliveryExpressService.class, TradeMessageService.class, DeliveryPickUpStoreService.class,
-                    PayOrderApi.class, MemberAddressApi.class, ProductCommentApi.class, SocialClientApi.class,
+                    PayOrderApi.class, MemberAddressApi.class, MemberLevelApi.class, ProductCommentApi.class, SocialClientApi.class,
                     PayRefundApi.class, CombinationRecordApi.class, TradeOrderProperties.class,
                     ExpressClientFactory.class, MemberUserApi.class, TradeLogisticsWaybillMapper.class,
                     TradeLogisticsAccountMapper.class, TradeMerchantLogisticsConfigService.class,
                     TradeWechatLogisticsWaybillMapper.class, TradeLogisticsPrintDeviceMapper.class,
+                    MerchantShippingCardService.class,
                     TradeLogisticsPrintTaskMapper.class, TradeLogisticsTraceMapper.class, SfLogisticsClient.class,
                     SfLabelTemplateResolver.class, LogisticsLabelNormalizer.class, FileApi.class, ProductSkuApi.class,
                     PlatformTransactionManager.class)) {

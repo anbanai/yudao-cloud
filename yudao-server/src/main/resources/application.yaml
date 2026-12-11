@@ -315,6 +315,7 @@ yudao:
   http-log:
     enabled: false # 开启后，每个普通 API 请求打印一条 HTTP 诊断日志
     exclude-paths: # 文件下载、SSE 等需绕过 HTTP 日志 Filter 的接口
+      - /admin-api/trade/merchant/logistics/shipping-card/create
       - /admin-api/system/tenant/export-excel
       - /admin-api/system/login-log/export-excel
       - /admin-api/system/operate-log/export-excel
@@ -421,6 +422,7 @@ yudao:
   trade:
     logistics:
       sf:
+        channel-code: ${SF_LOGISTICS_CHANNEL_CODE:} # 顺丰为平台分配的渠道编码
         return-shipment-enabled: ${SF_RETURN_SHIPMENT_ENABLED:false}
         return-shipment-api-service-code: ${SF_RETURN_SHIPMENT_API_SERVICE_CODE:EXP_RECE_CREATE_ORDER}
         return-shipment-express-type-id: ${SF_RETURN_SHIPMENT_EXPRESS_TYPE_ID:}

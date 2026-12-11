@@ -22,10 +22,15 @@ import java.util.Map;
 public class SfOpenApiClient {
 
     public static final String PRODUCTION_ENDPOINT = "https://bspgw.sf-express.com/std/service";
+    public static final String CARD_AUTHORIZATION_QUERY = "COM_RECE_PLATFORM_CUSTOMERNO_QUERY_AUDIT_RESP";
+    private static final String CARD_AUTHORIZATION_ENDPOINT = "https://sfapi.sf-express.com/std/service";
     static final int MAX_RESPONSE_BYTES = 15 * 1024 * 1024;
 
     @Value("${yudao.trade.logistics.sf.endpoint:" + PRODUCTION_ENDPOINT + "}")
     private String endpoint = PRODUCTION_ENDPOINT;
+
+    @Value("${yudao.trade.logistics.sf.card-authorization-endpoint:" + CARD_AUTHORIZATION_ENDPOINT + "}")
+    private String cardAuthorizationEndpoint = CARD_AUTHORIZATION_ENDPOINT;
 
     public JsonNode invoke(TradeLogisticsAccountDO account, String serviceCode, JsonNode message) {
         long timestamp = Instant.now().toEpochMilli();
@@ -39,7 +44,8 @@ public class SfOpenApiClient {
                 .put("msgDigest", SfOpenApiSigner.sign(msgData, timestamp, account.getCheckWord(),
                         account.getSigningMode()))
                 .build();
-        try (HttpResponse response = HttpRequest.post(endpoint).form(form)
+        String gateway = CARD_AUTHORIZATION_QUERY.equals(serviceCode) ? cardAuthorizationEndpoint : endpoint;
+        try (HttpResponse response = HttpRequest.post(gateway).form(form)
                 .timeout(20_000).executeAsync()) {
             if (!response.isOk()) {
                 // The carrier may have accepted the order before returning an HTTP

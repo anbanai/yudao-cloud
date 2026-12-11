@@ -65,6 +65,7 @@ class LogisticsWaybillServiceImplTest {
     @Mock private TradeLogisticsPrintTaskMapper taskMapper;
     @Mock private TradeLogisticsTraceMapper traceMapper;
     @Mock private SfLogisticsClient sfClient;
+    @Mock private MerchantShippingCardService shippingCardService;
     @Mock private LogisticsLabelNormalizer labelNormalizer;
     @Mock private FileApi fileApi;
     @Mock private ProductSkuApi productSkuApi;
@@ -86,6 +87,7 @@ class LogisticsWaybillServiceImplTest {
         ReflectionTestUtils.setField(service, "taskMapper", taskMapper);
         ReflectionTestUtils.setField(service, "traceMapper", traceMapper);
         ReflectionTestUtils.setField(service, "sfClient", sfClient);
+        ReflectionTestUtils.setField(service, "shippingCardService", shippingCardService);
         ReflectionTestUtils.setField(service, "labelNormalizer", labelNormalizer);
         ReflectionTestUtils.setField(service, "fileApi", fileApi);
         ReflectionTestUtils.setField(service, "productSkuApi", productSkuApi);
@@ -172,6 +174,73 @@ class LogisticsWaybillServiceImplTest {
         verify(waybillMapper).insert(argThat((TradeLogisticsWaybillDO waybill) -> waybill.getMerchantId().equals(30L)));
         verify(taskMapper, never()).insert(any(TradeLogisticsPrintTaskDO.class));
         verify(sfClient, never()).getLabel(any(), anyString(), any());
+    }
+
+    @Test
+    void originPackagesRouteToEachSnapshotPrinterAndRetryOnlyTheOfflinePackage() {
+        var order = undeliveredOrder();
+        var account = account();
+        when(orderMapper.selectByIdForUpdate(10L)).thenReturn(order);
+        when(accountMapper.selectDefaultEnabled()).thenReturn(account);
+        var first = originSubOrder(20L, 40L, 2L, "成都");
+        var second = originSubOrder(21L, 41L, 6L, "上海");
+        when(orderSubMapper.selectById(20L)).thenReturn(first);
+        when(orderSubMapper.selectById(21L)).thenReturn(second);
+        when(merchantLogisticsConfigService.getRequiredOriginShippingConfig(any(), eq(account)))
+                .thenAnswer(call -> {
+                    TradeOrderSubDO sub = call.getArgument(0);
+                    return new TradeMerchantLogisticsConfigDO().setMonthlyCard(sub.getMonthlyCard())
+                            .setServiceCode("2").setSenderName(sub.getSenderCity()).setDefaultWeightKg(BigDecimal.ONE)
+                            .setPaperWidthMm(76).setPaperHeightMm(130).setDpi(203);
+                });
+        when(deviceMapper.selectByIdAndMerchantScope(2L, 30L))
+                .thenReturn(readyDevice().setLastPollTime(LocalDateTime.now().minusHours(1)), readyDevice());
+        when(deviceMapper.selectByIdAndMerchantScope(6L, 30L)).thenReturn(readyDevice().setId(6L));
+        when(sfClient.createWaybill(eq(account), any())).thenThrow(new SfApiException("TIMEOUT", "timeout", true, null));
+        var requestA = new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(20L);
+        assertThatThrownBy(() -> service.createWaybill(requestA))
+                .isInstanceOf(cn.iocoder.yudao.framework.common.exception.ServiceException.class);
+        verifyNoInteractions(sfClient);
+        var b = service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(21L));
+        var a = service.createWaybill(requestA);
+
+        verify(shippingCardService).requireAuthorization(30L, 40L, account);
+        verify(shippingCardService).requireAuthorization(30L, 41L, account);
+        assertThat(b.getSenderCity()).isEqualTo("上海");
+        assertThat(a.getSenderCity()).isEqualTo("成都");
+        var waybills = ArgumentCaptor.forClass(TradeLogisticsWaybillDO.class);
+        verify(waybillMapper, times(2)).insert(waybills.capture());
+        assertThat(waybills.getAllValues()).extracting("subOrderId", "requestedDeviceId").containsExactly(
+                org.assertj.core.groups.Tuple.tuple(21L, 6L), org.assertj.core.groups.Tuple.tuple(20L, 2L));
+        assertThat(waybills.getAllValues()).extracting(w -> JsonUtils.parseTree(w.getCreateRequestSnapshot())
+                .path("monthlyCard").asText()).containsExactly("CARD-41", "CARD-40");
+        verify(deviceMapper, never()).selectOnlineEnabled(any(), any());
+    }
+
+    @Test
+    void revokedCardRejectsOnlyItsWaybillBeforeCarrierSubmission() {
+        var account = account();
+        var parcel = originSubOrder(20L, 40L, 2L, "成都");
+        when(orderMapper.selectByIdForUpdate(10L)).thenReturn(undeliveredOrder());
+        when(orderSubMapper.selectById(20L)).thenReturn(parcel);
+        when(accountMapper.selectDefaultEnabled()).thenReturn(account);
+        when(deviceMapper.selectByIdAndMerchantScope(2L, 30L)).thenReturn(readyDevice());
+        when(merchantLogisticsConfigService.getRequiredOriginShippingConfig(parcel, account)).thenReturn(
+                new TradeMerchantLogisticsConfigDO().setMonthlyCard("CARD-40").setServiceCode("2")
+                        .setDefaultWeightKg(BigDecimal.ONE).setPaperWidthMm(76).setPaperHeightMm(130).setDpi(203));
+        doThrow(new cn.iocoder.yudao.framework.common.exception.ServiceException(500, "顺丰授权已撤销"))
+                .when(shippingCardService).requireAuthorization(30L, 40L, account);
+        var result = service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(20L));
+
+        assertThat(result.getStatus()).isEqualTo("FAILED");
+        assertThat(result.getErrorMessage()).contains("授权已撤销");
+        assertThat(result.getShippingCardId()).isEqualTo(40L);
+        verifyNoInteractions(sfClient, taskMapper);
+    }
+
+    private static TradeOrderSubDO originSubOrder(Long id, Long cardId, Long deviceId, String city) {
+        return TradeOrderSubDO.builder().id(id).orderId(10L).merchantId(30L).status(10).refundStatus(0)
+                .shippingCardId(cardId).monthlyCard("CARD-" + cardId).defaultDeviceId(deviceId).senderCity(city).build();
     }
 
     @Test
@@ -296,7 +365,52 @@ class LogisticsWaybillServiceImplTest {
     }
 
     @Test
+    void failedWaybillResubmitsStoredPayloadOnlyAfterCheckingCardOnOriginalAccount() {
+        var account = account();
+        var waybill = pendingWaybill("FAILED").setCreationRejected(false);
+        var originalRequest = JsonUtils.parseTree(waybill.getCreateRequestSnapshot());
+        when(orderMapper.selectByIdForUpdate(10L)).thenReturn(undeliveredOrder());
+        when(orderSubMapper.selectById(20L)).thenReturn(originSubOrder(20L, 40L, 2L, "成都"));
+        when(waybillMapper.selectByOrderIdForUpdate(10L, 20L)).thenReturn(waybill);
+        when(accountMapper.selectById(1L)).thenReturn(account);
+        when(deviceMapper.selectByIdAndMerchantScope(2L, 30L)).thenReturn(readyDevice());
+        when(sfClient.createWaybill(account, originalRequest)).thenThrow(new SfApiException("TIMEOUT", "timeout", true, null));
+
+        var result = service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L)
+                .setSubOrderId(20L).setAccountId(99L));
+
+        assertThat(result.getStatus()).isEqualTo("UNKNOWN");
+        var inOrder = inOrder(shippingCardService, sfClient);
+        inOrder.verify(shippingCardService).requireAuthorization(30L, 40L, account);
+        inOrder.verify(sfClient).createWaybill(account, originalRequest);
+        verifyNoInteractions(merchantLogisticsConfigService);
+    }
+
+    @Test
+    void failedWaybillWithStoredPayloadStopsBeforeResubmissionWhenCardWasRevoked() {
+        var account = account();
+        var waybill = pendingWaybill("FAILED").setCreationRejected(false);
+        var originalSnapshot = waybill.getCreateRequestSnapshot();
+        when(orderMapper.selectByIdForUpdate(10L)).thenReturn(undeliveredOrder());
+        when(orderSubMapper.selectById(20L)).thenReturn(originSubOrder(20L, 40L, 2L, "成都"));
+        when(waybillMapper.selectByOrderIdForUpdate(10L, 20L)).thenReturn(waybill);
+        when(accountMapper.selectById(1L)).thenReturn(account);
+        when(deviceMapper.selectByIdAndMerchantScope(2L, 30L)).thenReturn(readyDevice());
+        doThrow(new cn.iocoder.yudao.framework.common.exception.ServiceException(500, "顺丰授权已撤销"))
+                .when(shippingCardService).requireAuthorization(30L, 40L, account);
+
+        var result = service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(20L));
+
+        assertThat(result.getStatus()).isEqualTo("FAILED");
+        assertThat(result.getErrorMessage()).contains("授权已撤销");
+        assertThat(waybill.getCreateRequestSnapshot()).isEqualTo(originalSnapshot);
+        verifyNoInteractions(sfClient, merchantLogisticsConfigService);
+        verify(taskMapper, never()).insert(any(TradeLogisticsPrintTaskDO.class));
+    }
+
+    @Test
     void createWaybill_lookupFailureWithoutPrinterKeepsOriginalRequestAndNeverCreatesAgain() {
+        when(orderSubMapper.selectById(20L)).thenReturn(originSubOrder(20L, 40L, 2L, "成都"));
         var waybill = pendingWaybill("UNKNOWN");
         var originalSnapshot = waybill.getCreateRequestSnapshot();
         when(waybillMapper.selectByOrderIdForUpdate(10L, 20L)).thenReturn(waybill);
@@ -314,7 +428,7 @@ class LogisticsWaybillServiceImplTest {
         assertThat(waybill.getCreateRequestSnapshot()).isEqualTo(originalSnapshot);
         verify(sfClient, times(2)).queryByProviderOrderNo(account, "original");
         verify(sfClient, never()).createWaybill(any(), any());
-        verifyNoInteractions(merchantLogisticsConfigService, deviceMapper);
+        verifyNoInteractions(merchantLogisticsConfigService, deviceMapper, shippingCardService);
     }
 
     @Test

@@ -67,7 +67,8 @@ public class MerchantAfterSaleController {
         Long merchantId = merchantSecurityService.requireOperatingMerchantId();
         AfterSaleDO afterSale = requireOwnedAfterSale(id, merchantId);
         TradeOrderItemDO orderItem = orderQueryService.getOrderItem(afterSale.getOrderItemId());
-        TradeOrderSubDO subOrder = orderSubMapper.selectByOrderIdAndMerchantId(afterSale.getOrderId(), merchantId);
+        TradeOrderSubDO subOrder = orderItem.getSubOrderId() == null ? null
+                : orderSubMapper.selectByIdAndMerchantId(orderItem.getSubOrderId(), merchantId);
         MerchantAfterSaleDetailRespVO result = new MerchantAfterSaleDetailRespVO();
         result.setId(afterSale.getId());
         result.setAfterSale(AfterSaleConvert.INSTANCE.convert02(afterSale));

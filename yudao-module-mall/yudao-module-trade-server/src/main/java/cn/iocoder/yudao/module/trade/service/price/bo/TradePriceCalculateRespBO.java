@@ -3,7 +3,10 @@ package cn.iocoder.yudao.module.trade.service.price.bo;
 import cn.iocoder.yudao.module.product.api.property.dto.ProductPropertyValueDetailRespDTO;
 import cn.iocoder.yudao.module.promotion.enums.common.PromotionTypeEnum;
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderTypeEnum;
+import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.MerchantShippingCardDO;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
+import lombok.ToString;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -176,6 +179,17 @@ public class TradePriceCalculateRespBO {
         private Long spuId;
         private Long merchantId;
         private String merchantName;
+        @JsonIgnore
+        @ToString.Exclude
+        private MerchantShippingCardDO shippingCard;
+
+        public Long getShippingOriginId() {
+            return shippingCard == null ? null : shippingCard.getId();
+        }
+
+        public String getSenderCity() {
+            return shippingCard == null ? null : shippingCard.getSenderCity();
+        }
         /**
          * SKU 编号
          */

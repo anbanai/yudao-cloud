@@ -72,9 +72,9 @@ public class DeliveryExpressTemplateController {
 
     @GetMapping("/list-all-simple")
     @Operation(summary = "获取快递模版精简信息列表", description = "主要用于前端的下拉选项")
-    public CommonResult<List<DeliveryExpressTemplateSimpleRespVO>> getSimpleTemplateList() {
+    public CommonResult<List<DeliveryExpressTemplateSimpleRespVO>> getSimpleTemplateList(@RequestParam Long merchantId) {
         // 获取运费模版列表，只要开启状态的
-        List<DeliveryExpressTemplateDO> list = deliveryExpressTemplateService.getDeliveryExpressTemplateList();
+        List<DeliveryExpressTemplateDO> list = deliveryExpressTemplateService.listByMerchant(merchantId);
         // 排序后，返回给前端
         return success(DeliveryExpressTemplateConvert.INSTANCE.convertList1(list));
     }
@@ -83,8 +83,7 @@ public class DeliveryExpressTemplateController {
     @Operation(summary = "获得快递运费模板分页")
     @PreAuthorize("@ss.hasPermission('trade:delivery:express-template:query')")
     public CommonResult<PageResult<DeliveryExpressTemplateRespVO>> getDeliveryExpressTemplatePage(@Valid DeliveryExpressTemplatePageReqVO pageVO) {
-        PageResult<DeliveryExpressTemplateDO> pageResult = deliveryExpressTemplateService.getDeliveryExpressTemplatePage(pageVO);
-        return success(DeliveryExpressTemplateConvert.INSTANCE.convertPage(pageResult));
+        return success(deliveryExpressTemplateService.getDeliveryExpressTemplatePage(pageVO));
     }
 
 }

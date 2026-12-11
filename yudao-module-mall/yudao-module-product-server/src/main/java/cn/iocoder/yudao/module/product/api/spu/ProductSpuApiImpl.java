@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.product.api.spu;
 
+import cn.iocoder.yudao.module.product.dal.mysql.spu.ProductSpuMapper;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.product.api.spu.dto.ProductSpuRespDTO;
@@ -28,6 +29,19 @@ public class ProductSpuApiImpl implements ProductSpuApi {
 
     @Resource
     private ProductSpuService spuService;
+    @Resource
+    private ProductSpuMapper spuMapper;
+
+    @Override
+    public CommonResult<java.util.Map<Long, Long>> getTemplateUsage(Collection<Long> templateIds) {
+        var counts = new java.util.HashMap<Long, Long>();
+        if (!templateIds.isEmpty()) {
+            spuMapper.countByTemplateIds(templateIds).forEach(row ->
+                    counts.put(row.getTemplateId(), row.getCount()));
+        }
+        return success(counts);
+    }
+
 
     @Resource
     private ProductMerchantService merchantService;

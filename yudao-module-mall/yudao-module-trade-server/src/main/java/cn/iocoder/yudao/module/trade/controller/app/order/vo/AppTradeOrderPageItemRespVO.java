@@ -66,6 +66,8 @@ public class AppTradeOrderPageItemRespVO {
      */
     private List<AppTradeOrderItemRespVO> items;
 
+    private List<AppTradeOrderSubRespVO> subOrders;
+
     // ========== 营销基本信息 ==========
 
     @Schema(description = "拼团记录编号", example = "100")

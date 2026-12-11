@@ -26,6 +26,9 @@ public class DeliveryExpressTemplateDO extends BaseDO {
     /**
      * 模板名称
      */
+    private Long merchantId;
+    private Long billingCardId;
+    private String senderCity;
     private String name;
 
     /**

@@ -15,6 +15,10 @@ public class LogisticsWaybillRespVO {
     private Long sfDelegateMerchantId;
     private Long merchantId;
     private String merchantName;
+    private Long shippingCardId;
+    private String shippingCardName;
+    private String senderCity;
+    private Long defaultDeviceId;
     private String merchantMonthlyCardMasked;
     private String orderNo;
     private String providerOrderNo;

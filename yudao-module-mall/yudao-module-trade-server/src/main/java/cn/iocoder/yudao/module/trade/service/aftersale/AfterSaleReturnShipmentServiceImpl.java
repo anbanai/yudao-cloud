@@ -23,6 +23,7 @@ import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnTra
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsAccountDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleReturnShipmentMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleReturnTraceMapper;
@@ -89,9 +90,12 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
         if (shipment == null) {
             TradeOrderItemDO item = orderItemMapper.selectById(afterSale.getOrderItemId());
             if (item == null || !afterSale.getOrderId().equals(item.getOrderId())) return null;
-            Long merchantId = item.getSubOrderId() == null ? item.getMerchantId() : findSubOrderMerchantId(item);
+            TradeOrderSubDO origin = findSubOrder(item);
+            Long merchantId = item.getSubOrderId() == null ? item.getMerchantId() : origin == null ? null : origin.getMerchantId();
             if (merchantId == null) return null;
-            TradeMerchantLogisticsConfigDO config = merchantLogisticsConfigService.getReturnAddressConfig(merchantId);
+            TradeMerchantLogisticsConfigDO config = origin != null && origin.getShippingCardId() != null
+                    ? merchantLogisticsConfigService.getOriginConfig(origin, null)
+                    : merchantLogisticsConfigService.getReturnAddressConfig(merchantId);
             if (config == null) return null;
             shipment = applyReturnSettings(new AfterSaleReturnShipmentDO(), config);
         }
@@ -108,8 +112,11 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
         if (existing != null) return existing;
         TradeLogisticsAccountDO account = accountMapper.selectDefaultEnabled();
         if (account == null) throw exception(LOGISTICS_ACCOUNT_NOT_EXISTS);
-        Long merchantId = resolveMerchantId(afterSale);
-        TradeMerchantLogisticsConfigDO config = merchantLogisticsConfigService.getRequiredReturnConfig(merchantId);
+        TradeOrderSubDO origin = requireSubOrder(afterSale);
+        Long merchantId = origin.getMerchantId();
+        TradeMerchantLogisticsConfigDO config = origin.getShippingCardId() != null
+                ? merchantLogisticsConfigService.getRequiredOriginReturnConfig(origin, account)
+                : merchantLogisticsConfigService.getRequiredReturnConfig(merchantId);
         MemberAddressRespDTO address = memberAddressApi.getDefaultAddress(userId).getCheckedData();
         String pickupName = address == null ? null : address.getName();
         String pickupMobile = address == null ? null : address.getMobile();
@@ -169,8 +176,11 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
         }
         TradeLogisticsAccountDO account = accountMapper.selectDefaultEnabled();
         if (account == null) throw exception(LOGISTICS_ACCOUNT_NOT_EXISTS);
-        Long merchantId = resolveMerchantId(afterSale);
-        TradeMerchantLogisticsConfigDO config = merchantLogisticsConfigService.getRequiredReturnConfig(merchantId);
+        TradeOrderSubDO origin = requireSubOrder(afterSale);
+        Long merchantId = origin.getMerchantId();
+        TradeMerchantLogisticsConfigDO config = origin.getShippingCardId() != null
+                ? merchantLogisticsConfigService.getRequiredOriginReturnConfig(origin, account)
+                : merchantLogisticsConfigService.getRequiredReturnConfig(merchantId);
         if (request.getPackageWeight().compareTo(new java.math.BigDecimal("50")) > 0) {
             throw exception(RETURN_SHIPMENT_WEIGHT_INVALID);
         }
@@ -597,16 +607,16 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
         return returnShipmentFeePolicy.resolve(afterSale);
     }
 
-    private Long resolveMerchantId(AfterSaleDO afterSale) {
+    private TradeOrderSubDO requireSubOrder(AfterSaleDO afterSale) {
         TradeOrderItemDO item = afterSale.getOrderItemId() == null ? null : orderItemMapper.selectById(afterSale.getOrderItemId());
-        Long merchantId = item != null && afterSale.getOrderId().equals(item.getOrderId()) ? findSubOrderMerchantId(item) : null;
-        if (merchantId == null) throw exception(TRADE_MERCHANT_LOGISTICS_CONFIG_NOT_EXISTS, afterSale.getId());
-        return merchantId;
+        TradeOrderSubDO origin = item != null && afterSale.getOrderId().equals(item.getOrderId()) ? findSubOrder(item) : null;
+        if (origin == null || origin.getMerchantId() == null) throw exception(TRADE_MERCHANT_LOGISTICS_CONFIG_NOT_EXISTS, afterSale.getId());
+        return origin;
     }
 
-    private Long findSubOrderMerchantId(TradeOrderItemDO item) {
+    private TradeOrderSubDO findSubOrder(TradeOrderItemDO item) {
         var subOrder = item.getSubOrderId() == null ? null : orderSubMapper.selectById(item.getSubOrderId());
-        return subOrder != null && item.getOrderId().equals(subOrder.getOrderId()) ? subOrder.getMerchantId() : null;
+        return subOrder != null && item.getOrderId().equals(subOrder.getOrderId()) ? subOrder : null;
     }
 
     static AfterSaleReturnShipmentDO applyReturnSettings(AfterSaleReturnShipmentDO shipment,

@@ -1,5 +1,9 @@
 package cn.iocoder.yudao.module.product.service.spu;
 
+import cn.iocoder.yudao.module.trade.enums.delivery.DeliveryTypeEnum;
+import cn.iocoder.yudao.module.product.dal.mysql.spu.ProductShippingTemplate;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import org.springframework.jdbc.core.JdbcTemplate;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjectUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
@@ -70,6 +74,8 @@ public class ProductSpuServiceImpl implements ProductSpuService {
 
     @Resource
     private ProductMerchantService merchantService;
+    @Resource
+    private JdbcTemplate jdbcTemplate;
 
     @Resource
     private FileApi fileApi;
@@ -96,6 +102,7 @@ public class ProductSpuServiceImpl implements ProductSpuService {
         categoryService.validateCategory(createReqVO.getCategoryId());
         brandService.validateProductBrand(createReqVO.getBrandId());
         validateMerchantAndBrand(createReqVO.getMerchantId(), createReqVO.getBrandId());
+        createReqVO.setDeliveryTemplateId(validateDeliveryTemplate(createReqVO.getMerchantId(), createReqVO.getDeliveryTypes(), createReqVO.getDeliveryTemplateId()));
         validateProductRules(createReqVO, null);
         // 校验 SKU
         List<ProductSkuSaveReqVO> skuSaveReqList = createReqVO.getSkus();
@@ -128,6 +135,7 @@ public class ProductSpuServiceImpl implements ProductSpuService {
         categoryService.validateCategory(categoryId);
         brandService.validateProductBrand(updateReqVO.getBrandId());
         validateMerchantAndBrand(updateReqVO.getMerchantId(), updateReqVO.getBrandId());
+        updateReqVO.setDeliveryTemplateId(validateDeliveryTemplate(updateReqVO.getMerchantId(), updateReqVO.getDeliveryTypes(), updateReqVO.getDeliveryTemplateId()));
         validateProductRules(updateReqVO, spu.getBuyLimitLevel());
         if (updateReqVO.getMemberShopEnabled() == null) {
             updateReqVO.setMemberShopEnabled(Boolean.TRUE.equals(spu.getMemberShopEnabled()));
@@ -173,6 +181,19 @@ public class ProductSpuServiceImpl implements ProductSpuService {
         if (spu.getPointDiscountRate() == null) spu.setPointDiscountRate(BigDecimal.ZERO);
         if (spu.getMemberShopEnabled() == null) spu.setMemberShopEnabled(false);
         if (spu.getMemberPriceEnabled() == null) spu.setMemberPriceEnabled(false);
+    }
+
+    private Long validateDeliveryTemplate(Long merchantId, List<Integer> types, Long templateId) {
+        if (types == null || !types.contains(DeliveryTypeEnum.EXPRESS.getType())) {
+            return null;
+        }
+        if (templateId == null || merchantId == null) {
+            throw exception(SPU_DELIVERY_TEMPLATE_INVALID);
+        }
+        if (!ProductShippingTemplate.canAssign(jdbcTemplate, TenantContextHolder.getRequiredTenantId(), merchantId, templateId)) {
+            throw exception(SPU_DELIVERY_TEMPLATE_INVALID);
+        }
+        return templateId;
     }
 
     private void validateProductRules(ProductSpuSaveReqVO req, String previousLevel) {
@@ -652,10 +673,13 @@ public class ProductSpuServiceImpl implements ProductSpuService {
         ProductSpuDO spu = validateSpuExists(updateReqVO.getId());
         // 状态更新同样属于经营操作，避免管理员在商家冻结或资料复审期间重新上架商品。
         merchantService.validateSelectableMerchant(spu.getMerchantId());
+        if (ProductSpuStatusEnum.isEnable(updateReqVO.getStatus())) {
+            validateDeliveryTemplate(spu.getMerchantId(), spu.getDeliveryTypes(), spu.getDeliveryTemplateId());
+        }
         // TODO 芋艿：【可选】参与活动中的商品，不允许下架？？？
 
         // 更新状态
-        ProductSpuDO productSpuDO = spu.setStatus(updateReqVO.getStatus());
+        ProductSpuDO productSpuDO = new ProductSpuDO().setId(spu.getId()).setStatus(updateReqVO.getStatus());
         productSpuMapper.updateById(productSpuDO);
     }
 

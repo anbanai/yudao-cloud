@@ -27,10 +27,6 @@ public interface TradeOrderSubMapper extends BaseMapperX<TradeOrderSubDO> {
         return selectOne(TradeOrderSubDO::getId, id, TradeOrderSubDO::getMerchantId, merchantId);
     }
 
-    default TradeOrderSubDO selectByOrderIdAndMerchantId(Long orderId, Long merchantId) {
-        return selectOne(TradeOrderSubDO::getOrderId, orderId, TradeOrderSubDO::getMerchantId, merchantId);
-    }
-
     default List<TradeOrderSubDO> selectListByOrderId(Long orderId) {
         return selectList(TradeOrderSubDO::getOrderId, orderId);
     }

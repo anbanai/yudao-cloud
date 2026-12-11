@@ -1,6 +1,10 @@
 package cn.iocoder.yudao.module.trade.service.delivery;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.product.api.spu.ProductSpuApi;
+import cn.iocoder.yudao.module.trade.service.logistics.MerchantShippingCardService;
+import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.TRADE_MERCHANT_SF_CONFIG_INVALID;
 import cn.hutool.core.lang.Assert;
 import cn.hutool.core.util.ObjectUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
@@ -38,6 +42,10 @@ import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.EXPRESS_TEM
 public class DeliveryExpressTemplateServiceImpl implements DeliveryExpressTemplateService {
 
     @Resource
+    private MerchantShippingCardService shippingCards;
+    @Resource
+    private ProductSpuApi productSpuApi;
+    @Resource
     private DeliveryExpressTemplateMapper expressTemplateMapper;
     @Resource
     private DeliveryExpressTemplateChargeMapper expressTemplateChargeMapper;
@@ -48,20 +56,23 @@ public class DeliveryExpressTemplateServiceImpl implements DeliveryExpressTempla
     @Transactional(rollbackFor = Exception.class)
     public Long createDeliveryExpressTemplate(DeliveryExpressTemplateCreateReqVO createReqVO) {
         // 校验模板名是否唯一
-        validateTemplateNameUnique(createReqVO.getName(), null);
+        validateTemplateNameUnique(createReqVO.getMerchantId(), createReqVO.getName(), null);
         validateRules(createReqVO.getCharges(), createReqVO.getFrees());
 
         // 插入
         DeliveryExpressTemplateDO template = INSTANCE.convert(createReqVO);
+        template.setSenderCity(shippingCards.confirmForSelection(createReqVO.getMerchantId(), createReqVO.getBillingCardId()).getSenderCity());
         expressTemplateMapper.insert(template);
         // 插入运费模板计费表
         if (CollUtil.isNotEmpty(createReqVO.getCharges())) {
+            rejectSuppliedRuleIds(createReqVO.getCharges().stream().map(DeliveryExpressTemplateChargeBaseVO::getId).toList());
             expressTemplateChargeMapper.insertBatch(
                     INSTANCE.convertTemplateChargeList(template.getId(), createReqVO.getChargeMode(), createReqVO.getCharges())
             );
         }
         // 插入运费模板包邮表
         if (CollUtil.isNotEmpty(createReqVO.getFrees())) {
+            rejectSuppliedRuleIds(createReqVO.getFrees().stream().map(DeliveryExpressTemplateFreeBaseVO::getId).toList());
             expressTemplateFreeMapper.insertBatch(
                     INSTANCE.convertTemplateFreeList(template.getId(), createReqVO.getFrees())
             );
@@ -73,9 +84,13 @@ public class DeliveryExpressTemplateServiceImpl implements DeliveryExpressTempla
     @Transactional(rollbackFor = Exception.class)
     public void updateDeliveryExpressTemplate(DeliveryExpressTemplateUpdateReqVO updateReqVO) {
         // 校验存在
-        validateDeliveryExpressTemplateExists(updateReqVO.getId());
+        String senderCity = shippingCards.confirmForSelection(updateReqVO.getMerchantId(), updateReqVO.getBillingCardId()).getSenderCity();
+        DeliveryExpressTemplateDO original = lockTemplate(updateReqVO.getId());
+        if (original.getMerchantId() != null && !original.getMerchantId().equals(updateReqVO.getMerchantId())) {
+            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "不能变更模板所属商家");
+        }
         // 校验模板名是否唯一
-        validateTemplateNameUnique(updateReqVO.getName(), updateReqVO.getId());
+        validateTemplateNameUnique(updateReqVO.getMerchantId(), updateReqVO.getName(), updateReqVO.getId());
         validateRules(updateReqVO.getCharges(), updateReqVO.getFrees());
 
         // 更新运费从表
@@ -84,6 +99,7 @@ public class DeliveryExpressTemplateServiceImpl implements DeliveryExpressTempla
         updateExpressTemplateFree(updateReqVO.getId(), updateReqVO.getFrees());
         // 更新模板主表
         DeliveryExpressTemplateDO updateObj = INSTANCE.convert(updateReqVO);
+        updateObj.setSenderCity(senderCity);
         expressTemplateMapper.updateById(updateObj);
     }
 
@@ -96,6 +112,12 @@ public class DeliveryExpressTemplateServiceImpl implements DeliveryExpressTempla
         }
         if (CollUtil.isNotEmpty(frees)) {
             validateDistinctAreas(frees.stream().map(DeliveryExpressTemplateFreeBaseVO::getAreaIds).toList());
+        }
+    }
+
+    private static void rejectSuppliedRuleIds(List<Long> ids) {
+        if (ids.stream().anyMatch(Objects::nonNull)) {
+            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "新增运费规则不能指定已有规则编号");
         }
     }
 
@@ -119,6 +141,7 @@ public class DeliveryExpressTemplateServiceImpl implements DeliveryExpressTempla
 
         // 第二步，批量添加、修改、删除
         if (CollUtil.isNotEmpty(diffList.get(0))) {
+            rejectSuppliedRuleIds(diffList.get(0).stream().map(DeliveryExpressTemplateFreeDO::getId).toList());
             expressTemplateFreeMapper.insertBatch(diffList.get(0));
         }
         if (CollUtil.isNotEmpty(diffList.get(1))) {
@@ -143,6 +166,7 @@ public class DeliveryExpressTemplateServiceImpl implements DeliveryExpressTempla
 
         // 第二步，批量添加、修改、删除
         if (CollUtil.isNotEmpty(diffList.get(0))) {
+            rejectSuppliedRuleIds(diffList.get(0).stream().map(DeliveryExpressTemplateChargeDO::getId).toList());
             expressTemplateChargeMapper.insertBatch(diffList.get(0));
         }
         if (CollUtil.isNotEmpty(diffList.get(1))) {
@@ -157,7 +181,10 @@ public class DeliveryExpressTemplateServiceImpl implements DeliveryExpressTempla
     @Transactional(rollbackFor = Exception.class)
     public void deleteDeliveryExpressTemplate(Long id) {
         // 校验存在
-        validateDeliveryExpressTemplateExists(id);
+        lockTemplate(id);
+        if (productSpuApi.getTemplateUsage(List.of(id)).getCheckedData().getOrDefault(id, 0L) > 0) {
+            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "该模板仍有关联商品，请先更换商品模板");
+        }
 
         // 删除主表
         expressTemplateMapper.deleteById(id);
@@ -173,8 +200,8 @@ public class DeliveryExpressTemplateServiceImpl implements DeliveryExpressTempla
      * @param name 模板名称
      * @param id   运费模板编号,可以为 null
      */
-    private void validateTemplateNameUnique(String name, Long id) {
-        DeliveryExpressTemplateDO template = expressTemplateMapper.selectByName(name);
+    private void validateTemplateNameUnique(Long merchantId, String name, Long id) {
+        DeliveryExpressTemplateDO template = expressTemplateMapper.selectByName(merchantId, name);
         if (template == null) {
             return;
         }
@@ -187,17 +214,24 @@ public class DeliveryExpressTemplateServiceImpl implements DeliveryExpressTempla
         }
     }
 
-    private void validateDeliveryExpressTemplateExists(Long id) {
-        if (expressTemplateMapper.selectById(id) == null) {
+    @Override
+    public List<DeliveryExpressTemplateDO> listByMerchant(Long merchantId) {
+        return expressTemplateMapper.selectAssignableByMerchant(TenantContextHolder.getRequiredTenantId(), merchantId);
+    }
+
+    private DeliveryExpressTemplateDO lockTemplate(Long id) {
+        DeliveryExpressTemplateDO template = expressTemplateMapper.lockById(id);
+        if (template == null) {
             throw exception(EXPRESS_TEMPLATE_NOT_EXISTS);
         }
+        return template;
     }
 
     @Override
     public DeliveryExpressTemplateDetailRespVO getDeliveryExpressTemplate(Long id) {
         List<DeliveryExpressTemplateChargeDO> chargeList = expressTemplateChargeMapper.selectListByTemplateId(id);
         List<DeliveryExpressTemplateFreeDO> freeList = expressTemplateFreeMapper.selectListByTemplateId(id);
-        DeliveryExpressTemplateDO template = expressTemplateMapper.selectById(id);
+        DeliveryExpressTemplateDO template = validateDeliveryExpressTemplate(id);
         return INSTANCE.convert(template, chargeList, freeList);
     }
 
@@ -212,8 +246,14 @@ public class DeliveryExpressTemplateServiceImpl implements DeliveryExpressTempla
     }
 
     @Override
-    public PageResult<DeliveryExpressTemplateDO> getDeliveryExpressTemplatePage(DeliveryExpressTemplatePageReqVO pageReqVO) {
-        return expressTemplateMapper.selectPage(pageReqVO);
+    public PageResult<DeliveryExpressTemplateRespVO> getDeliveryExpressTemplatePage(DeliveryExpressTemplatePageReqVO pageReqVO) {
+        PageResult<DeliveryExpressTemplateDO> pageResult = expressTemplateMapper.selectPage(pageReqVO);
+        var page = INSTANCE.convertPage(pageResult);
+        if (!page.getList().isEmpty()) {
+            var counts = productSpuApi.getTemplateUsage(page.getList().stream().map(DeliveryExpressTemplateRespVO::getId).toList()).getCheckedData();
+            page.getList().forEach(row -> row.setProductCount(counts.getOrDefault(row.getId(), 0L)));
+        }
+        return page;
     }
 
     @Override

@@ -62,11 +62,17 @@ CREATE TABLE product_merchant(id BIGINT,tenant_id BIGINT,deleted INT,name VARCHA
 CREATE TABLE product_spu(id BIGINT PRIMARY KEY,merchant_id BIGINT,tenant_id BIGINT,deleted INT);
 CREATE TABLE product_sku(id BIGINT PRIMARY KEY,spu_id BIGINT,tenant_id BIGINT,price INT,stock INT,deleted INT);
 INSERT INTO product_merchant VALUES(2,1,0,'Synthetic',NULL,20,NULL);
-INSERT INTO trade_delivery_express_template(id,name,sort,charge_mode,tenant_id,deleted) VALUES(10,'Synthetic',0,1,1,0),(11,'Other tenant',0,1,5,0),(12,'Deleted',0,1,1,1),(13,'Unsupported',0,9,1,0);
+CREATE TABLE trade_merchant_shipping_card(id BIGINT PRIMARY KEY,tenant_id BIGINT,merchant_id BIGINT,deleted INT,status VARCHAR(16));
+INSERT INTO trade_merchant_shipping_card VALUES(1,1,2,0,'VERIFIED'),(2,1,3,0,'VERIFIED'),(3,1,2,0,'PENDING'),(4,1,2,1,'VERIFIED'),(5,5,2,0,'VERIFIED');
+INSERT INTO trade_delivery_express_template(id,name,sort,charge_mode,tenant_id,deleted,merchant_id,billing_card_id)
+VALUES(10,'Synthetic',0,1,1,0,2,1),(11,'Other tenant',0,1,5,0,2,1),(12,'Deleted',0,1,1,1,2,1),
+      (13,'Unsupported',0,9,1,0,2,1),(14,'Other merchant',0,1,1,0,3,2),(15,'Other merchant card',0,1,1,0,2,2),
+      (16,'Pending card',0,1,1,0,2,3),(17,'Deleted card',0,1,1,0,2,4),(18,'Other tenant card',0,1,1,0,2,5),
+      (19,'No card',0,1,1,0,2,NULL);
 CREATE USER 'product_fixture'@'%' IDENTIFIED BY '$CMP186_PRODUCT_PASSWORD';
 GRANT LOCK TABLES ON cmp186_ephemeral.* TO 'product_fixture'@'%';
 SQL
-for table in product_merchant trade_delivery_express_template; do root -e "GRANT SELECT ON cmp186_ephemeral.$table TO 'product_fixture'@'%'"; done
+for table in product_merchant trade_delivery_express_template trade_merchant_shipping_card; do root -e "GRANT SELECT ON cmp186_ephemeral.$table TO 'product_fixture'@'%'"; done
 for table in product_yz_import_batch product_yz_import_draft product_yz_import_item product_yz_migration_job product_yz_migration_task product_yz_migration_catalog_lock product_spu product_sku; do root -e "GRANT SELECT,INSERT,UPDATE ON cmp186_ephemeral.$table TO 'product_fixture'@'%'"; done
 if app -e 'UPDATE trade_delivery_express_template SET name=name WHERE id=10' > "$work/denied" 2>&1; then exit 1; fi
 grep -q 'ERROR 1142' "$work/denied"

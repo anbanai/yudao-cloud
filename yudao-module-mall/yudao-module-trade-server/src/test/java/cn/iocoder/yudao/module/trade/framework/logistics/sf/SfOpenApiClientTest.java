@@ -61,6 +61,33 @@ class SfOpenApiClientTest {
     }
 
     @Test
+    void authorizationQueryUsesItsOwnGatewayAndPreservesAuditResult() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/authorization", exchange -> {
+            byte[] response = "{\"apiResultCode\":\"A1000\",\"apiResultData\":{\"success\":true,\"obj\":true}}"
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, response.length);
+            try (var out = exchange.getResponseBody()) {
+                out.write(response);
+            }
+        });
+        server.start();
+        try {
+            SfOpenApiClient client = new SfOpenApiClient();
+            assertThat(ReflectionTestUtils.getField(client, "cardAuthorizationEndpoint"))
+                    .isEqualTo("https://sfapi.sf-express.com/std/service");
+            String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            ReflectionTestUtils.setField(client, "endpoint", base + "/order");
+            ReflectionTestUtils.setField(client, "cardAuthorizationEndpoint", base + "/authorization");
+            var result = client.invoke(new TradeLogisticsAccountDO().setPartnerId("partner").setCheckWord("check"),
+                    SfOpenApiClient.CARD_AUTHORIZATION_QUERY, JsonNodeFactory.instance.objectNode());
+            assertThat(result.path("obj").booleanValue()).isTrue();
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void invokeRejectsOversizedChunkedResponseWithoutUnboundedBuffering() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
         server.createContext("/sf", exchange -> {

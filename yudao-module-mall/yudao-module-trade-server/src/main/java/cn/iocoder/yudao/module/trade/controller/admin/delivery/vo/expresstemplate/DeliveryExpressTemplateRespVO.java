@@ -15,6 +15,7 @@ public class DeliveryExpressTemplateRespVO extends DeliveryExpressTemplateBaseVO
 
     @Schema(description = "编号，自增", requiredMode = Schema.RequiredMode.REQUIRED, example = "371")
     private Long id;
+    private Long productCount;
 
     @Schema(description = "创建时间", requiredMode = Schema.RequiredMode.REQUIRED)
     private LocalDateTime createTime;

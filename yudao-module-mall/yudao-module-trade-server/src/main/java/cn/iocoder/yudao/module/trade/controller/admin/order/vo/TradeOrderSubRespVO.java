@@ -15,6 +15,10 @@ public class TradeOrderSubRespVO {
     private String no;
     private Long merchantId;
     private String merchantName;
+    private Long shippingCardId;
+    private String shippingCardName;
+    private String senderCity;
+    private Long defaultDeviceId;
     private String buyerRemark;
     private Integer status;
     private Integer productCount;

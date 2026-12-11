@@ -8,6 +8,8 @@ import cn.iocoder.yudao.framework.common.util.collection.CollectionUtils;
 import cn.iocoder.yudao.module.member.api.address.MemberAddressApi;
 import cn.iocoder.yudao.module.member.api.address.dto.MemberAddressRespDTO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.config.TradeConfigDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.delivery.DeliveryExpressTemplateDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.MerchantShippingCardDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.delivery.DeliveryPickUpStoreDO;
 import cn.iocoder.yudao.module.trade.enums.delivery.DeliveryExpressChargeModeEnum;
 import cn.iocoder.yudao.module.trade.enums.delivery.DeliveryTypeEnum;
@@ -15,6 +17,7 @@ import cn.iocoder.yudao.module.trade.service.config.TradeConfigService;
 import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressTemplateService;
 import cn.iocoder.yudao.module.trade.service.delivery.DeliveryPickUpStoreService;
 import cn.iocoder.yudao.module.trade.service.delivery.bo.DeliveryExpressTemplateRespBO;
+import cn.iocoder.yudao.module.trade.service.logistics.MerchantShippingCardService;
 import cn.iocoder.yudao.module.trade.service.price.bo.TradePriceCalculateReqBO;
 import cn.iocoder.yudao.module.trade.service.price.bo.TradePriceCalculateRespBO;
 import cn.iocoder.yudao.module.trade.service.price.bo.TradePriceCalculateRespBO.OrderItem;
@@ -53,6 +56,8 @@ public class TradeDeliveryPriceCalculator implements TradePriceCalculator {
     private DeliveryExpressTemplateService deliveryExpressTemplateService;
     @Resource
     private TradeConfigService tradeConfigService;
+    @Resource
+    private MerchantShippingCardService shippingCardService;
 
     @Override
     public void calculate(TradePriceCalculateReqBO param, TradePriceCalculateRespBO result) {
@@ -85,6 +90,27 @@ public class TradeDeliveryPriceCalculator implements TradePriceCalculator {
     // ========= 快递发货 ==========
 
     private void calculateExpress(TradePriceCalculateReqBO param, TradePriceCalculateRespBO result) {
+        List<OrderItem> selectedItem = filterList(result.getItems(), OrderItem::getSelected);
+        if (selectedItem.isEmpty()) {
+            return;
+        }
+        Set<Long> deliveryTemplateIds = convertSet(selectedItem, OrderItem::getDeliveryTemplateId);
+        // 未选择收货地址、活动包邮也需要知道实际发货地。
+        Map<Long, DeliveryExpressTemplateDO> templates = convertMap(
+                deliveryExpressTemplateService.getDeliveryExpressTemplateList(deliveryTemplateIds), DeliveryExpressTemplateDO::getId);
+        Map<Origin, MerchantShippingCardDO> cards = new LinkedHashMap<>();
+        for (OrderItem item : selectedItem) {
+            DeliveryExpressTemplateDO template = templates.get(item.getDeliveryTemplateId());
+            if (template == null || template.getBillingCardId() == null) {
+                throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "商品运费模板未配置发货地");
+            }
+            if (item.getMerchantId() == null || !item.getMerchantId().equals(template.getMerchantId())) {
+                throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "商品运费模板与商家不匹配");
+            }
+            Origin origin = new Origin(item.getMerchantId(), template.getBillingCardId());
+            item.setShippingCard(cards.computeIfAbsent(origin,
+                    key -> shippingCardService.requireEnabled(key.merchantId(), key.cardId())));
+        }
         // 0. 得到收件地址区域
         if (param.getAddressId() == null) {
             // 价格计算时，如果为空就不算~最终下单，会校验该字段不允许空
@@ -93,19 +119,6 @@ public class TradeDeliveryPriceCalculator implements TradePriceCalculator {
         MemberAddressRespDTO address = addressApi.getAddress(param.getAddressId(), param.getUserId()).getCheckedData();
         Assert.notNull(address, "收件人({})的地址，不能为空", param.getUserId());
 
-        // 情况二：活动包邮
-        if (Boolean.TRUE.equals(result.getFreeDelivery())) {
-            return;
-        }
-
-        // 情况三：快递模版
-        // 2.1 过滤出已选中的商品 SKU
-        List<OrderItem> selectedItem = filterList(result.getItems(), OrderItem::getSelected);
-        // 多商家订单按商家商品金额判断全局包邮，避免商家之间互相凑单。
-        if (isGlobalExpressFree(selectedItem)) {
-            return;
-        }
-        Set<Long> deliveryTemplateIds = convertSet(selectedItem, OrderItem::getDeliveryTemplateId);
         Map<Long, DeliveryExpressTemplateRespBO> expressTemplateMap =
                 deliveryExpressTemplateService.getExpressTemplateMapByIdsAndArea(deliveryTemplateIds, address.getAreaId());
         // 2.2 计算配送费用
@@ -114,50 +127,44 @@ public class TradeDeliveryPriceCalculator implements TradePriceCalculator {
             log.error("[calculate][找不到商品 templateIds {} areaId{} 对应的运费模板]", deliveryTemplateIds, address.getAreaId());
             throw exception(PRICE_CALCULATE_DELIVERY_PRICE_TEMPLATE_NOT_FOUND);
         }
-        calculateDeliveryPrice(selectedItem, expressTemplateMap, result);
+        // 先确认每个发货地都能送到收货地址，再应用活动或包裹包邮。
+        if (Boolean.TRUE.equals(result.getFreeDelivery())) {
+            return;
+        }
+        List<OrderItem> chargeableItems = getChargeableItems(selectedItem);
+        if (chargeableItems.isEmpty()) {
+            return;
+        }
+        calculateDeliveryPrice(chargeableItems, expressTemplateMap, result);
     }
 
-    /**
-     * 是否全局包邮
-     *
-     * @param result 计算结果
-     * @return 是否包邮
-     */
-    private boolean isGlobalExpressFree(List<OrderItem> items) {
+    private record Origin(Long merchantId, Long cardId) {
+        static Origin of(OrderItem item) {
+            return new Origin(item.getMerchantId(), item.getShippingOriginId());
+        }
+    }
+
+    /** 全局包邮门槛按各发货包裹独立判断。 */
+    private List<OrderItem> getChargeableItems(List<OrderItem> items) {
         TradeConfigDO config = tradeConfigService.getTradeConfig();
-        // 情况一：交易中心配置不存在默认不包邮
-        if (config == null) {
-            return false;
+        if (config == null || !Boolean.TRUE.equals(config.getDeliveryExpressFreeEnabled())) {
+            return items;
         }
-        // 情况二：开启了全局包邮 && 满足包邮金额
-        if (!Boolean.TRUE.equals(config.getDeliveryExpressFreeEnabled()) || items.isEmpty()) {
-            return false;
-        }
-        Map<Long, Integer> merchantPayPrices = new LinkedHashMap<>();
+        Map<Origin, Integer> totals = new LinkedHashMap<>();
         for (OrderItem item : items) {
-            merchantPayPrices.merge(item.getMerchantId(), item.getPayPrice(), Integer::sum);
+            totals.merge(Origin.of(item), item.getPayPrice(), Integer::sum);
         }
-        return merchantPayPrices.values().stream()
-                .allMatch(price -> price >= config.getDeliveryExpressFreePrice());
+        return items.stream().filter(item -> totals.get(Origin.of(item)) < config.getDeliveryExpressFreePrice()).toList();
     }
 
     private void calculateDeliveryPrice(List<OrderItem> selectedSkus,
                                         Map<Long, DeliveryExpressTemplateRespBO> expressTemplateMap,
                                         TradePriceCalculateRespBO result) {
-        // 按商家再按商品运费模板计算，避免不同商家共用模板时错误合并首重或包邮门槛。
-        Map<String, List<OrderItem>> merchantTemplate2ItemMap = new LinkedHashMap<>();
-        for (OrderItem item : selectedSkus) {
-            String key = String.valueOf(item.getMerchantId()) + "#" + item.getDeliveryTemplateId();
-            merchantTemplate2ItemMap.computeIfAbsent(key, ignored -> new java.util.ArrayList<>()).add(item);
-        }
-        // 依次计算快递运费
-        for (List<OrderItem> orderItems : merchantTemplate2ItemMap.values()) {
-            Long templateId = orderItems.get(0).getDeliveryTemplateId();
-            DeliveryExpressTemplateRespBO templateBO = expressTemplateMap.get(templateId);
-            if (templateBO == null) {
-                log.error("[calculateDeliveryPrice][不能计算快递运费，找不到 templateId({}) 对应的运费模板配置]", templateId);
-                continue;
-            }
+        // 模板归属于唯一的商家和发货地，同一模板的商品一起计算首重和续重。
+        Map<Long, List<OrderItem>> itemsByTemplate = convertMultiMap(selectedSkus, OrderItem::getDeliveryTemplateId);
+        for (Map.Entry<Long, List<OrderItem>> entry : itemsByTemplate.entrySet()) {
+            List<OrderItem> orderItems = entry.getValue();
+            DeliveryExpressTemplateRespBO templateBO = expressTemplateMap.get(entry.getKey());
             // 1. 优先判断是否包邮。如果包邮不计算快递运费
             if (isExpressTemplateFree(orderItems, templateBO.getChargeMode(), templateBO.getFree())) {
                 continue;
@@ -178,8 +185,7 @@ public class TradeDeliveryPriceCalculator implements TradePriceCalculator {
     private void calculateExpressFeeByChargeMode(List<OrderItem> orderItems, Integer chargeMode,
                                                  DeliveryExpressTemplateRespBO.Charge templateCharge) {
         if (templateCharge == null) {
-            log.error("[calculateExpressFeeByChargeMode][计算快递运费时，找不到 SKU({}) 对应的运费模版]", orderItems);
-            return;
+            throw exception(PRICE_CALCULATE_DELIVERY_PRICE_TEMPLATE_NOT_FOUND);
         }
         BigDecimal totalChargeValue = getTotalChargeValue(orderItems, chargeMode);
         // 1. 计算 SKU 商品快递费用

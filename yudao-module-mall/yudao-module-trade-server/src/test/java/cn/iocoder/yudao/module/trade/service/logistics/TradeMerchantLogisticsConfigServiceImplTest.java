@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.trade.service.logistics;
 import cn.iocoder.yudao.module.product.api.merchant.ProductMerchantApi;
 import cn.iocoder.yudao.module.trade.controller.merchant.logistics.vo.MerchantSfLogisticsConfigSaveReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsAccountDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeMerchantLogisticsConfigDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsAccountMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeMerchantLogisticsConfigMapper;
@@ -38,6 +39,23 @@ class TradeMerchantLogisticsConfigServiceImplTest {
     @BeforeEach
     void setUp() {
         service = new TradeMerchantLogisticsConfigServiceImpl(configMapper, accountMapper, templates, productMerchantApi);
+    }
+
+    @Test
+    void originFulfilmentUsesSnapshotsWithCarrierDefaultsForMerchantWithoutLegacyConfig() {
+        var origin = new TradeOrderSubDO().setMerchantId(12L).setShippingCardId(4L).setMonthlyCard("SF-4")
+                .setSenderName("四号仓").setSenderPhone("12345678").setSenderProvince("四川")
+                .setSenderCity("成都").setSenderAddress("四号路");
+        var account = new TradeLogisticsAccountDO().setServiceCode("2").setDefaultWeightKg(BigDecimal.ONE)
+                .setPaperWidthMm(76).setPaperHeightMm(130).setDpi(203);
+        assertThat(service.getRequiredOriginShippingConfig(origin, account).getMonthlyCard()).isEqualTo("SF-4");
+        var returns = service.getRequiredOriginReturnConfig(origin, account);
+        assertThat(returns.getSenderAddress()).isEqualTo("四号路");
+        assertThat(returns.getServiceCode()).isEqualTo("2");
+        when(configMapper.selectByMerchantId(12L)).thenReturn(new TradeMerchantLogisticsConfigDO()
+                .setReturnSameAsSender(false).setReturnName("退货仓").setReturnPhone("87654321")
+                .setReturnProvince("上海").setReturnCity("上海").setReturnAddress("五号路"));
+        assertThat(service.getRequiredOriginReturnConfig(origin, account).getReturnAddress()).isEqualTo("五号路");
     }
 
     @Test

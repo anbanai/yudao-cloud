@@ -41,6 +41,7 @@ public interface ErrorCodeConstants {
             "商品图片无效，仅支持 20MB 以内的 JPG、PNG、BMP、WebP 图片");
     ErrorCode SPU_MARKETING_CONFIG_INVALID = new ErrorCode(1_008_005_006, "商品营销规则无效：{} ");
     ErrorCode SPU_MERCHANT_CHANGE_FORBIDDEN = new ErrorCode(1_008_005_007, "商品所属商家已绑定，如需更换商家，请删除商品后重新创建");
+    ErrorCode SPU_DELIVERY_TEMPLATE_INVALID = new ErrorCode(1_008_005_009, "请选择该商家已配置发货地址和月结卡的运费模板");
     ErrorCode SPU_STOCK_EXCEED = new ErrorCode(1_008_005_008, "商品总库存超过系统支持上限");
 
     // ========== 商品 SKU 1-008-006-000 ==========

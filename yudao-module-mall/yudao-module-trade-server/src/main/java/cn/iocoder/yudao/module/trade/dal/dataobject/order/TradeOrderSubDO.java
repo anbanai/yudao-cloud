@@ -6,12 +6,15 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderItemAfterSaleStatusEnum;
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderRefundStatusEnum;
+import cn.iocoder.yudao.framework.mybatis.core.type.EncryptTypeHandler;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.*;
 
 import java.time.LocalDateTime;
 
 /** 商家履约订单。一个平台主订单按商家拆分出一条或多条记录。 */
-@TableName("trade_order_sub")
+@TableName(value = "trade_order_sub", autoResultMap = true)
 @KeySequence("trade_order_sub_seq")
 @Data
 @EqualsAndHashCode(callSuper = true)
@@ -28,6 +31,19 @@ public class TradeOrderSubDO extends BaseDO {
     private Long userId;
     private Long merchantId;
     private String merchantName;
+    private Long shippingCardId;
+    private String shippingCardName;
+    @TableField(typeHandler = EncryptTypeHandler.class)
+    @ToString.Exclude
+    @JsonIgnore
+    private String monthlyCard;
+    private String senderName;
+    private String senderPhone;
+    private String senderProvince;
+    private String senderCity;
+    private String senderDistrict;
+    private String senderAddress;
+    private Long defaultDeviceId;
     private String buyerRemark;
     private Integer status;
     private Integer productCount;

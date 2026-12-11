@@ -9,7 +9,10 @@ import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
+import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.MerchantShippingCardDO;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
+import lombok.ToString;
 
 import java.io.Serializable;
 import java.util.List;
@@ -70,6 +73,11 @@ public class TradeOrderItemDO extends BaseDO {
     /** 商家编号及名称快照 */
     private Long merchantId;
     private String merchantName;
+    /** 下单时从运费模板解析，仅在建立子单快照时使用。 */
+    @TableField(exist = false)
+    @JsonIgnore
+    @ToString.Exclude
+    private MerchantShippingCardDO shippingCard;
     /**
      * 商品 SPU 名称
      *

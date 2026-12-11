@@ -112,6 +112,8 @@ public interface TradeOrderQueryService {
      */
     List<ExpressTrackRespDTO> getExpressTrackList(Long id, Long userId);
 
+    List<ExpressTrackRespDTO> getPackageTrackList(Long orderId, Long userId, Long subOrderId);
+
     /**
      * 【后台】获得订单的物流轨迹
      *

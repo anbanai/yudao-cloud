@@ -328,12 +328,12 @@ public class PayFundServiceImpl implements PayFundService {
         if (plans.size() > max) {
             throw exception(PAY_ORDER_DIVIDE_PLAN_INVALID);
         }
-        Set<Long> merchantIds = new HashSet<>();
+        Set<Long> subOrderIds = new HashSet<>();
         long total = 0;
         for (PayOrderDividePlanDTO plan : plans) {
             if (plan == null || plan.getMerchantId() == null || !PayFundAmountValidator.isPositive(plan.getAmount())
                     || plan.getTradeOrderId() == null || plan.getTradeOrderSubId() == null
-                    || !merchantIds.add(plan.getMerchantId())) {
+                    || !subOrderIds.add(plan.getTradeOrderSubId())) {
                 throw exception(PAY_ORDER_DIVIDE_PLAN_INVALID);
             }
             total += plan.getAmount();

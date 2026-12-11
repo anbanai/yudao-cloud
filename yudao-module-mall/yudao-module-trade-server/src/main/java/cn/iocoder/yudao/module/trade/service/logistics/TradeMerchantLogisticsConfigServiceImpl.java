@@ -9,6 +9,8 @@ import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.TradeMerchant
 import cn.iocoder.yudao.module.trade.controller.merchant.logistics.vo.MerchantSfLogisticsConfigRespVO;
 import cn.iocoder.yudao.module.trade.controller.merchant.logistics.vo.MerchantSfLogisticsConfigSaveReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeMerchantLogisticsConfigDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsAccountDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsAccountMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeMerchantLogisticsConfigMapper;
 import cn.iocoder.yudao.module.trade.enums.logistics.SfLabelSpec;
@@ -113,6 +115,39 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
         return validateShipping(requireBilledConfig(merchantId));
     }
 
+    @Override
+    public TradeMerchantLogisticsConfigDO getOriginConfig(TradeOrderSubDO origin, TradeLogisticsAccountDO account) {
+        TradeMerchantLogisticsConfigDO config = BeanUtil.copyProperties(forDisplay(origin.getMerchantId()), TradeMerchantLogisticsConfigDO.class);
+        // 月结卡与寄件人固定在成交时；商家独立退货地址、产品、纸张等仍按原设置。
+        config.setMonthlyCard(origin.getMonthlyCard()).setSenderName(origin.getSenderName())
+                .setSenderPhone(origin.getSenderPhone()).setSenderProvince(origin.getSenderProvince())
+                .setSenderCity(origin.getSenderCity()).setSenderDistrict(origin.getSenderDistrict())
+                .setSenderAddress(origin.getSenderAddress());
+        if (account != null) {
+            if (config.getServiceCode() == null) config.setServiceCode(account.getServiceCode());
+            if (config.getDefaultWeightKg() == null) config.setDefaultWeightKg(account.getDefaultWeightKg());
+            if (config.getPaperWidthMm() == null) {
+                config.setPaperWidthMm(account.getPaperWidthMm()).setPaperHeightMm(account.getPaperHeightMm())
+                        .setDpi(account.getDpi());
+            }
+        }
+        return config;
+    }
+
+    @Override
+    public TradeMerchantLogisticsConfigDO getRequiredOriginShippingConfig(TradeOrderSubDO origin, TradeLogisticsAccountDO account) {
+        TradeMerchantLogisticsConfigDO config = getOriginConfig(origin, account);
+        if (StrUtil.isBlank(config.getMonthlyCard())) throw exception(TRADE_MERCHANT_MONTHLY_CARD_NOT_CONFIGURED, origin.getMerchantId());
+        return validateShipping(config);
+    }
+
+    @Override
+    public TradeMerchantLogisticsConfigDO getRequiredOriginReturnConfig(TradeOrderSubDO origin, TradeLogisticsAccountDO account) {
+        TradeMerchantLogisticsConfigDO config = getOriginConfig(origin, account);
+        if (StrUtil.isBlank(config.getMonthlyCard())) throw exception(TRADE_MERCHANT_MONTHLY_CARD_NOT_CONFIGURED, origin.getMerchantId());
+        return validateReturn(config);
+    }
+
     private TradeMerchantLogisticsConfigDO validateShipping(TradeMerchantLogisticsConfigDO config) {
         requireProduct(config);
         requireWeight(config);
@@ -133,7 +168,10 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
 
     @Override
     public TradeMerchantLogisticsConfigDO getRequiredReturnConfig(Long merchantId) {
-        TradeMerchantLogisticsConfigDO config = requireBilledConfig(merchantId);
+        return validateReturn(requireBilledConfig(merchantId));
+    }
+
+    private static TradeMerchantLogisticsConfigDO validateReturn(TradeMerchantLogisticsConfigDO config) {
         requireProduct(config);
         requireWeight(config);
         if (!hasReturnAddress(config)) {

@@ -24,11 +24,24 @@ import java.util.Set;
 @Mapper
 public interface ProductSpuMapper extends BaseMapperX<ProductSpuDO> {
 
+    @lombok.Data
+    class TemplateUsage {
+        private Long templateId;
+        private Long count;
+    }
+
+    @Select({"<script>SELECT delivery_template_id AS templateId, COUNT(*) AS count FROM product_spu",
+            "WHERE deleted = 0 AND delivery_template_id IN",
+            "<foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach>",
+            "GROUP BY delivery_template_id</script>"})
+    java.util.List<TemplateUsage> countByTemplateIds(@Param("ids") java.util.Collection<Long> ids);
+
     /** 保存商品表单，可清空选填价格。首次绑定商家时校验归属。 */
     default int updateProduct(ProductSpuDO spu, boolean requireUnboundMerchant) {
         return update(spu, new LambdaUpdateWrapper<ProductSpuDO>()
                 .eq(ProductSpuDO::getId, spu.getId())
                 .isNull(requireUnboundMerchant, ProductSpuDO::getMerchantId)
+                .set(spu.getDeliveryTemplateId() == null, ProductSpuDO::getDeliveryTemplateId, null)
                 .set(spu.getMarketPrice() == null, ProductSpuDO::getMarketPrice, null)
                 .set(spu.getCostPrice() == null, ProductSpuDO::getCostPrice, null));
     }
@@ -57,6 +70,7 @@ public interface ProductSpuMapper extends BaseMapperX<ProductSpuDO> {
         LambdaQueryWrapperX<ProductSpuDO> queryWrapper = new LambdaQueryWrapperX<ProductSpuDO>()
                 .likeIfPresent(ProductSpuDO::getName, reqVO.getName())
                 .eqIfPresent(ProductSpuDO::getMerchantId, reqVO.getMerchantId())
+                .eqIfPresent(ProductSpuDO::getDeliveryTemplateId, reqVO.getDeliveryTemplateId())
                 .eqIfPresent(ProductSpuDO::getMemberShopEnabled, reqVO.getMemberShopEnabled())
                 .inIfPresent(ProductSpuDO::getCategoryId, categoryIds)
                 .betweenIfPresent(ProductSpuDO::getCreateTime, reqVO.getCreateTime());
@@ -265,6 +279,7 @@ public interface ProductSpuMapper extends BaseMapperX<ProductSpuDO> {
         LambdaQueryWrapperX<ProductSpuDO> queryWrapper = new LambdaQueryWrapperX<ProductSpuDO>()
                 .likeIfPresent(ProductSpuDO::getName, reqVO.getName())
                 .eqIfPresent(ProductSpuDO::getMerchantId, reqVO.getMerchantId())
+                .eqIfPresent(ProductSpuDO::getDeliveryTemplateId, reqVO.getDeliveryTemplateId())
                 .inIfPresent(ProductSpuDO::getCategoryId, categoryIds)
                 .betweenIfPresent(ProductSpuDO::getCreateTime, reqVO.getCreateTime());
         appendGroupQuery(queryWrapper, reqVO.getGroupIds(), reqVO.getUngrouped());

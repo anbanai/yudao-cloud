@@ -62,6 +62,10 @@ public class AppTradeOrderSettlementRespVO {
         private Long merchantId;
         @Schema(description = "商家名称")
         private String merchantName;
+        private Long shippingOriginId;
+        private String senderCity;
+        /** 本商品分摊的运费（分）。 */
+        private Integer deliveryPrice;
 
         // ========== SPU 信息 ==========
 

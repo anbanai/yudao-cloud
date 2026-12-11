@@ -335,6 +335,15 @@ class PayFundStatusAndAmountTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void validateDividePlan_allowsOneMerchantAcrossTwoFulfilmentOrders() {
+        var plans = dividePlans(2);
+        plans.get(1).setMerchantId(plans.get(0).getMerchantId());
+        assertEquals(2, fundService.validateDividePlan(2, plans, 30).size());
+        plans.get(1).setTradeOrderSubId(plans.get(0).getTradeOrderSubId());
+        assertThrows(RuntimeException.class, () -> fundService.validateDividePlan(2, plans, 30));
+    }
+
+    @Test
     void validateDividePlan_allowsThirtyMerchantChildren() {
         assertEquals(30, fundService.validateDividePlan(30, dividePlans(30), 30).size());
     }

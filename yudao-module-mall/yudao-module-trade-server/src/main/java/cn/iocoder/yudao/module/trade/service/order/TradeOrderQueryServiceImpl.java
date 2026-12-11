@@ -208,6 +208,22 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
     }
 
     @Override
+    public List<ExpressTrackRespDTO> getPackageTrackList(Long orderId, Long userId, Long subOrderId) {
+        TradeOrderDO order = tradeOrderMapper.selectByIdAndUserId(orderId, userId);
+        if (order == null) {
+            throw exception(ORDER_NOT_FOUND);
+        }
+        TradeOrderSubDO parcel = tradeOrderSubMapper.selectById(subOrderId);
+        if (parcel == null || !orderId.equals(parcel.getOrderId())) {
+            throw exception(ORDER_NOT_FOUND);
+        }
+        if (StrUtil.isBlank(parcel.getLogisticsNo())) {
+            return List.of();
+        }
+        return getExpressTrackList(orderId, parcel.getLogisticsId(), parcel.getLogisticsNo(), order.getReceiverMobile());
+    }
+
+    @Override
     public List<ExpressTrackRespDTO> getExpressTrackList(Long id) {
         // 查询订单
         TradeOrderDO order = tradeOrderMapper.selectById(id);
@@ -237,29 +253,33 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
      * @return 物流轨迹
      */
     private List<ExpressTrackRespDTO> getExpressTrackList(TradeOrderDO order) {
-        if (order.getLogisticsId() == null) {
+        return getExpressTrackList(order.getId(), order.getLogisticsId(), order.getLogisticsNo(), order.getReceiverMobile());
+    }
+
+    private List<ExpressTrackRespDTO> getExpressTrackList(Long orderId, Long logisticsId, String logisticsNo, String receiverMobile) {
+        if (logisticsId == null) {
             return Collections.emptyList();
         }
         // 查询物流公司
-        DeliveryExpressDO express = deliveryExpressService.getDeliveryExpress(order.getLogisticsId());
+        DeliveryExpressDO express = deliveryExpressService.getDeliveryExpress(logisticsId);
         if (express == null) {
             throw exception(EXPRESS_NOT_EXISTS);
         }
         if ("SF".equalsIgnoreCase(express.getCode())) {
-            if (StrUtil.isBlank(order.getLogisticsNo())) {
+            if (StrUtil.isBlank(logisticsNo)) {
                 return Collections.emptyList();
             }
             TradeLogisticsWaybillDO waybill = tradeLogisticsWaybillMapper
-                    .selectCreatedByOrderIdAndWaybillNo(order.getId(), order.getLogisticsNo());
+                    .selectCreatedByOrderIdAndWaybillNo(orderId, logisticsNo);
             if (waybill != null) {
                 return logisticsWaybillService.syncTrace(waybill.getId()).stream()
                         .map(TradeOrderQueryServiceImpl::convertSfTrace).toList();
             }
-            return logisticsWaybillService.queryTrace(order.getLogisticsNo()).stream()
+            return logisticsWaybillService.queryTrace(logisticsNo).stream()
                     .map(TradeOrderQueryServiceImpl::convertSfTrace).toList();
         }
         // 查询物流轨迹
-        return getSelf().getExpressTrackList(express.getCode(), order.getLogisticsNo(), order.getReceiverMobile());
+        return getSelf().getExpressTrackList(express.getCode(), logisticsNo, receiverMobile);
     }
 
     private static ExpressTrackRespDTO convertSfTrace(LogisticsTraceRespVO trace) {

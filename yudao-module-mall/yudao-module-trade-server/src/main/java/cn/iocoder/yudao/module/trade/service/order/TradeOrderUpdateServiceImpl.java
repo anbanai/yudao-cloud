@@ -1002,15 +1002,16 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
         if (subOrders.isEmpty()) {
             return subOrders;
         }
-        Map<Long, TradeOrderSubDO> subOrderMap = new java.util.HashMap<>();
-        subOrders.forEach(subOrder -> subOrderMap.put(subOrder.getMerchantId(), subOrder));
+        Map<Long, List<TradeOrderItemDO>> itemsBySubOrder = new java.util.HashMap<>();
+        orderItems.forEach(item -> itemsBySubOrder.computeIfAbsent(item.getSubOrderId(),
+                ignored -> new ArrayList<>()).add(item));
         TradeOrderDO order = new TradeOrderDO().setId(orderId);
-        for (TradeOrderSubOrderAssembler.Group group : TradeOrderSubOrderAssembler.assemble(order, orderItems)) {
-            TradeOrderSubDO existing = subOrderMap.get(group.subOrder().getMerchantId());
-            if (existing == null) {
+        for (TradeOrderSubDO existing : subOrders) {
+            List<TradeOrderItemDO> items = itemsBySubOrder.get(existing.getId());
+            if (items == null) {
                 continue;
             }
-            TradeOrderSubDO calculated = group.subOrder();
+            TradeOrderSubDO calculated = TradeOrderSubOrderAssembler.assemble(order, items).get(0).subOrder();
             existing.setPayPrice(calculated.getPayPrice());
             tradeOrderSubMapper.updateById(new TradeOrderSubDO().setId(existing.getId())
                     .setProductCount(calculated.getProductCount()).setTotalPrice(calculated.getTotalPrice())

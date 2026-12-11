@@ -12,6 +12,12 @@ import jakarta.validation.constraints.NotNull;
 @Data
 public class DeliveryExpressTemplateBaseVO {
 
+    @NotNull
+    private Long merchantId;
+    @NotNull
+    private Long billingCardId;
+    private String senderCity;
+
     @Schema(description = "模板名称", requiredMode = Schema.RequiredMode.REQUIRED, example = "王五")
     @NotNull(message = "模板名称不能为空")
     private String name;

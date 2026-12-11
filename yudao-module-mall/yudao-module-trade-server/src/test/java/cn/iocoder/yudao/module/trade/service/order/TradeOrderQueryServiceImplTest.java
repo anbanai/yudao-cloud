@@ -27,6 +27,7 @@ class TradeOrderQueryServiceImplTest {
 
     private TradeOrderQueryServiceImpl service;
     private TradeOrderMapper orderMapper;
+    private cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderSubMapper parcels;
     private TradeLogisticsWaybillMapper waybillMapper;
     private LogisticsWaybillService waybillService;
     private DeliveryExpressService deliveryExpressService;
@@ -34,6 +35,8 @@ class TradeOrderQueryServiceImplTest {
     @BeforeEach
     void setUp() {
         service = new TradeOrderQueryServiceImpl();
+        parcels = mock(cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderSubMapper.class);
+        ReflectionTestUtils.setField(service, "tradeOrderSubMapper", parcels);
         orderMapper = mock(TradeOrderMapper.class);
         waybillMapper = mock(TradeLogisticsWaybillMapper.class);
         waybillService = mock(LogisticsWaybillService.class);
@@ -103,6 +106,30 @@ class TradeOrderQueryServiceImplTest {
         assertThat(service.getExpressTrackList(11L)).isEmpty();
 
         org.mockito.Mockito.verifyNoInteractions(waybillMapper, waybillService);
+    }
+
+    @Test
+    void packageTrackRequiresBothBuyerAndOrderOwnership() {
+        org.junit.jupiter.api.Assertions.assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.getPackageTrackList(11L, 8L, 33L));
+        org.mockito.Mockito.verifyNoInteractions(parcels);
+        when(orderMapper.selectByIdAndUserId(11L, 8L)).thenReturn(order(11L, "main"));
+        when(parcels.selectById(33L)).thenReturn(new cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO().setOrderId(12L));
+        org.junit.jupiter.api.Assertions.assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.getPackageTrackList(11L, 8L, 33L));
+        org.mockito.Mockito.verifyNoInteractions(waybillService);
+    }
+
+    @Test
+    void packageTrackUsesOnlySelectedPackageWaybill() {
+        when(orderMapper.selectByIdAndUserId(11L, 8L)).thenReturn(order(11L, "main"));
+        var parcel = new cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO().setOrderId(11L).setLogisticsId(2L);
+        when(parcels.selectById(33L)).thenReturn(parcel);
+        assertThat(service.getPackageTrackList(11L, 8L, 33L)).isEmpty();
+        parcel.setLogisticsNo("SF888");
+        when(deliveryExpressService.getDeliveryExpress(2L)).thenReturn(new DeliveryExpressDO().setCode("SF"));
+        service.getPackageTrackList(11L, 8L, 33L);
+        verify(waybillService).queryTrace("SF888");
     }
 
     private static TradeOrderDO order(Long id, String trackingNo) {

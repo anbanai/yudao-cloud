@@ -68,6 +68,8 @@ public class ProductSpuPageReqVO extends PageParam {
     @Schema(description = "商品销售商家编号")
     private Long merchantId;
 
+    private Long deliveryTemplateId;
+
     private List<Long> groupIds;
     private Boolean ungrouped;
 

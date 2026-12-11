@@ -31,6 +31,7 @@ import cn.iocoder.yudao.module.trade.enums.order.TradeOrderRefundStatusEnum;
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderItemAfterSaleStatusEnum;
 import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfApiException;
 import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfLogisticsClient;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderUpdateService;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.Resource;
@@ -61,11 +62,15 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
     private static final String SF_DUPLICATE_ORDER = "8016";
     private static final long DEVICE_ONLINE_TIMEOUT_SECONDS = 60;
 
+    @org.springframework.beans.factory.annotation.Value("${yudao.trade.logistics.sf.channel-code:}")
+    private String channelCode;
+
     @Resource private TradeOrderMapper orderMapper;
     @Resource private TradeOrderItemMapper orderItemMapper;
     @Resource private TradeOrderSubMapper orderSubMapper;
     @Resource private TradeLogisticsAccountMapper accountMapper;
     @Resource private TradeMerchantLogisticsConfigService merchantLogisticsConfigService;
+    @Resource private MerchantShippingCardService shippingCardService;
     @Resource private TradeLogisticsWaybillMapper waybillMapper;
     @Resource private TradeWechatLogisticsWaybillMapper wechatWaybillMapper;
     @Resource private TradeLogisticsPrintDeviceMapper deviceMapper;
@@ -104,7 +109,7 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
         }
         TradeLogisticsAccountDO account = preparation.account();
         if (preparation.submitToCarrier()) {
-            createRemoteWaybill(waybill, account);
+            createRemoteWaybill(waybill, account, preparation.shippingCardId());
         } else if (isAwaitingCarrierResult(waybill)) {
             queryRemoteWaybill(waybill, account);
         }
@@ -112,7 +117,7 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
             return toResp(waybill, null);
         }
         TradeLogisticsPrintDeviceDO device = preparation.device() == null
-                ? getDevice(preparation.merchantId(), request.getDeviceId()) : preparation.device();
+                ? getDevice(preparation.merchantId(), preparation.deviceId()) : preparation.device();
         return createLabelAndTask(waybill, account, device);
     }
 
@@ -126,6 +131,10 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
             throw exception(ORDER_DELIVERY_FAIL_REFUND_STATUS_NOT_NONE);
         }
         Long merchantId = subOrder.getMerchantId();
+        if (subOrder.getShippingCardId() != null && request.getSfDelegateMerchantId() != null) {
+            throw exception(LOGISTICS_CONFIGURATION_INVALID, "该履约单已绑定发货地，不能更换代发商家");
+        }
+        Long deviceId = resolveDeviceId(subOrder, request.getDeviceId());
         TradeWechatLogisticsWaybillDO wechatWaybill = wechatWaybillMapper.selectByOrderIdForUpdate(order.getId());
         if (wechatWaybill != null && List.of("CREATING", "CREATED", "UNKNOWN")
                 .contains(wechatWaybill.getStatus())) {
@@ -145,9 +154,13 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
         }
         Long shippingMerchantId = delegate == null ? merchantId : delegate;
         if (newRecord) {
-            TradeMerchantLogisticsConfigDO config = getShippingConfig(merchantId, delegate);
+            TradeMerchantLogisticsConfigDO config = subOrder.getShippingCardId() == null
+                    ? getShippingConfig(subOrder, null, delegate) : null;
             TradeLogisticsAccountDO account = getAccount(request.getAccountId());
-            TradeLogisticsPrintDeviceDO device = getDevice(shippingMerchantId, request.getDeviceId());
+            if (config == null) {
+                config = merchantLogisticsConfigService.getRequiredOriginShippingConfig(subOrder, account);
+            }
+            TradeLogisticsPrintDeviceDO device = getDevice(shippingMerchantId, deviceId);
             String providerOrderNo = "YD-" + TenantContextHolder.getTenantId() + "-" + order.getId() + "-"
                     + (waybill == null ? subOrder.getId().toString() : IdUtil.fastSimpleUUID());
             waybill = new TradeLogisticsWaybillDO().setOrderId(order.getId()).setSubOrderId(subOrder.getId())
@@ -158,32 +171,32 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
                     .setPaperHeightMm(config.getPaperHeightMm()).setDpi(config.getDpi())
                     .setTemplateCode(templateResolver.requireTemplate(account, config.getPaperWidthMm(),
                             config.getPaperHeightMm(), config.getDpi()))
-                    .setCreateRequestSnapshot(buildCreateSnapshot(config, providerOrderNo, order, subOrder.getId()));
+                    .setCreateRequestSnapshot(buildCreateSnapshot(config, providerOrderNo, order, subOrder));
             waybillMapper.insert(waybill);
-            return new CreationPreparation(account, device, waybill, null, true, false, shippingMerchantId);
+            return new CreationPreparation(account, device, waybill, null, true, false, shippingMerchantId, deviceId, subOrder.getShippingCardId());
         }
 
         TradeLogisticsPrintTaskDO task = taskMapper.selectLatestByWaybillIdForUpdate(waybill.getId());
         if (task != null && !LogisticsPrintTaskStatusEnum.FAILED.name().equals(task.getStatus())) {
-            return new CreationPreparation(null, null, waybill, task, false, true, shippingMerchantId);
+            return new CreationPreparation(null, null, waybill, task, false, true, shippingMerchantId, deviceId, subOrder.getShippingCardId());
         }
         if (task != null) {
-            TradeLogisticsPrintDeviceDO device = getDevice(shippingMerchantId, request.getDeviceId());
+            TradeLogisticsPrintDeviceDO device = getDevice(shippingMerchantId, deviceId);
             TradeLogisticsPrintTaskDO retryTask = newTask(waybill, device);
             taskMapper.insert(retryTask);
-            return new CreationPreparation(null, device, waybill, retryTask, false, false, shippingMerchantId);
+            return new CreationPreparation(null, device, waybill, retryTask, false, false, shippingMerchantId, deviceId, subOrder.getShippingCardId());
         }
         TradeLogisticsAccountDO account = getAccount(waybill.getAccountId());
         if (LogisticsWaybillStatusEnum.FAILED.name().equals(waybill.getStatus())) {
-            TradeLogisticsPrintDeviceDO device = getDevice(shippingMerchantId, request.getDeviceId());
+            TradeLogisticsPrintDeviceDO device = getDevice(shippingMerchantId, deviceId);
             // 老记录的 FAILED 也可能来自查询失败。有快照时按原请求重试，直到确认顺丰明确拒绝。
             if (Boolean.TRUE.equals(waybill.getCreationRejected()) || waybill.getCreateRequestSnapshot() == null) {
-                TradeMerchantLogisticsConfigDO config = getShippingConfig(merchantId, delegate);
+                TradeMerchantLogisticsConfigDO config = getShippingConfig(subOrder, account, delegate);
                 if (!Objects.equals(delegate, waybill.getSfDelegateMerchantId())) {
                     waybillMapper.updateDelegateMerchant(waybill.getId(), delegate);
                     waybill.setSfDelegateMerchantId(delegate);
                 }
-                waybill.setCreateRequestSnapshot(buildCreateSnapshot(config, waybill.getProviderOrderNo(), order, subOrder.getId()))
+                waybill.setCreateRequestSnapshot(buildCreateSnapshot(config, waybill.getProviderOrderNo(), order, subOrder))
                         .setPaperWidthMm(config.getPaperWidthMm()).setPaperHeightMm(config.getPaperHeightMm())
                         .setDpi(config.getDpi()).setTemplateCode(templateResolver.requireTemplate(account,
                                 config.getPaperWidthMm(), config.getPaperHeightMm(), config.getDpi()));
@@ -193,7 +206,8 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
             }
             waybillMapper.updateById(waybill.setRequestedDeviceId(device.getId())
                     .setCreationRejected(false).setStatus(LogisticsWaybillStatusEnum.CREATING.name()));
-            return new CreationPreparation(account, device, waybill, null, true, false, shippingMerchantId);
+            return new CreationPreparation(account, device, waybill, null, true, false, shippingMerchantId, deviceId,
+                    subOrder.getShippingCardId());
         }
         // 旧版本在面单生成成功后才保存纸张。只为已存在的运单补齐其原接入账号上的规格。
         if (waybill.getPaperWidthMm() == null) {
@@ -202,11 +216,25 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
             waybillMapper.updateById(waybill);
         }
         // 查询顺丰前无需绑定打印机。查询成功后才解析本次打印设备。
-        return new CreationPreparation(account, null, waybill, null, false, false, shippingMerchantId);
+        return new CreationPreparation(account, null, waybill, null, false, false, shippingMerchantId, deviceId, subOrder.getShippingCardId());
     }
 
-    private TradeMerchantLogisticsConfigDO getShippingConfig(Long owner, Long delegate) {
-        return delegate == null ? merchantLogisticsConfigService.getRequiredShippingConfig(owner)
+    private static Long resolveDeviceId(TradeOrderSubDO subOrder, Long requested) {
+        if (subOrder == null || subOrder.getShippingCardId() == null) return requested;
+        if (subOrder.getDefaultDeviceId() == null) {
+            throw exception(LOGISTICS_CONFIGURATION_INVALID, "履约单的发货地未配置打印工作站");
+        }
+        if (requested != null && !requested.equals(subOrder.getDefaultDeviceId())) {
+            throw exception(LOGISTICS_CONFIGURATION_INVALID, "打印工作站与履约单的发货地不匹配");
+        }
+        return subOrder.getDefaultDeviceId();
+    }
+
+    private TradeMerchantLogisticsConfigDO getShippingConfig(TradeOrderSubDO subOrder, TradeLogisticsAccountDO account, Long delegate) {
+        if (subOrder.getShippingCardId() != null) {
+            return merchantLogisticsConfigService.getRequiredOriginShippingConfig(subOrder, account);
+        }
+        return delegate == null ? merchantLogisticsConfigService.getRequiredShippingConfig(subOrder.getMerchantId())
                 : merchantLogisticsConfigService.getRequiredDelegateShippingConfig(delegate);
     }
 
@@ -216,16 +244,28 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
     }
 
     private String buildCreateSnapshot(TradeMerchantLogisticsConfigDO config, String providerOrderNo,
-                                       TradeOrderDO order, Long subOrderId) {
-        List<TradeOrderItemDO> items = orderItemMapper.selectListBySubOrderId(subOrderId).stream()
+                                       TradeOrderDO order, TradeOrderSubDO parcel) {
+        List<TradeOrderItemDO> items = orderItemMapper.selectListBySubOrderId(parcel.getId()).stream()
                 .filter(item -> item.getAfterSaleStatus() == null || TradeOrderItemAfterSaleStatusEnum.isNone(item.getAfterSaleStatus()))
                 .toList();
         Map<Long, ProductSkuRespDTO> skus = items.isEmpty() ? Map.of()
                 : productSkuApi.getSkuMap(items.stream().map(TradeOrderItemDO::getSkuId).collect(Collectors.toSet()));
-        return SfLogisticsClient.buildCreateRequest(config, providerOrderNo, order, items, skus).toString();
+        var request = SfLogisticsClient.buildCreateRequest(config, providerOrderNo, order, items, skus);
+        if (parcel.getShippingCardId() != null && channelCode != null && !channelCode.isBlank()) {
+            request.putArray("extraInfoList").addObject().put("attrName", "channelCode").put("attrVal", channelCode);
+        }
+        return request.toString();
     }
 
-    private void createRemoteWaybill(TradeLogisticsWaybillDO waybill, TradeLogisticsAccountDO account) {
+    private void createRemoteWaybill(TradeLogisticsWaybillDO waybill, TradeLogisticsAccountDO account, Long shippingCardId) {
+        if (shippingCardId != null) {
+            try {
+                shippingCardService.requireAuthorization(waybill.getMerchantId(), shippingCardId, account);
+            } catch (ServiceException ex) {
+                updateFailure(waybill, new SfApiException(String.valueOf(ex.getCode()), ex.getMessage()), false);
+                return;
+            }
+        }
         try {
             markCreated(waybill, sfClient.createWaybill(account, JsonUtils.parseTree(waybill.getCreateRequestSnapshot())));
         } catch (SfApiException exception) {
@@ -395,6 +435,8 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
         if (!canReprint(waybill, previous)) {
             throw exception(LOGISTICS_PRINT_TASK_INVALID_STATE);
         }
+        TradeOrderSubDO subOrder = waybill.getSubOrderId() == null ? null : orderSubMapper.selectById(waybill.getSubOrderId());
+        deviceId = resolveDeviceId(subOrder, deviceId);
         TradeLogisticsPrintTaskDO task = newTask(waybill, getRetryDevice(waybill,
                 waybill.getSfDelegateMerchantId() == null ? waybill.getMerchantId() : waybill.getSfDelegateMerchantId(), deviceId));
         taskMapper.insert(task);
@@ -628,6 +670,10 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
         return new LogisticsWaybillRespVO().setId(waybill.getId()).setOrderId(waybill.getOrderId())
                 .setSubOrderId(waybill.getSubOrderId()).setMerchantId(waybill.getMerchantId())
                 .setMerchantName(subOrder == null ? null : subOrder.getMerchantName())
+                .setShippingCardId(subOrder == null ? null : subOrder.getShippingCardId())
+                .setShippingCardName(subOrder == null ? null : subOrder.getShippingCardName())
+                .setSenderCity(subOrder == null ? null : subOrder.getSenderCity())
+                .setDefaultDeviceId(subOrder == null ? null : subOrder.getDefaultDeviceId())
                 .setSfDelegateMerchantId(waybill.getSfDelegateMerchantId()).setMerchantMonthlyCardMasked(monthlyCardMasked)
                 .setOrderNo(waybill.getOrderNo()).setProviderOrderNo(waybill.getProviderOrderNo())
                 .setWaybillNo(waybill.getWaybillNo()).setStatus(waybill.getStatus())
@@ -709,7 +755,7 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
     private record CreationPreparation(TradeLogisticsAccountDO account,
                                        TradeLogisticsPrintDeviceDO device, TradeLogisticsWaybillDO waybill,
                                        TradeLogisticsPrintTaskDO task, boolean submitToCarrier, boolean taskReused,
-                                       Long merchantId) {
+                                       Long merchantId, Long deviceId, Long shippingCardId) {
     }
 
     private record CancellationPreparation(TradeLogisticsWaybillDO waybill, TradeLogisticsPrintTaskDO task,

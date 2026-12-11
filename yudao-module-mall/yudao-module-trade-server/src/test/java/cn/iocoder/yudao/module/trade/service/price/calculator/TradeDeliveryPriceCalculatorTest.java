@@ -4,6 +4,10 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.member.api.address.MemberAddressApi;
 import cn.iocoder.yudao.module.member.api.address.dto.MemberAddressRespDTO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.config.TradeConfigDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.delivery.DeliveryExpressTemplateDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.MerchantShippingCardDO;
+import cn.iocoder.yudao.module.trade.service.logistics.MerchantShippingCardService;
 import cn.iocoder.yudao.module.trade.enums.delivery.DeliveryTypeEnum;
 import cn.iocoder.yudao.module.trade.service.config.TradeConfigService;
 import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressTemplateService;
@@ -15,6 +19,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
@@ -73,6 +78,7 @@ class TradeDeliveryPriceCalculatorTest {
                                 .setStartCount(1D).setStartPrice(100).setExtraCount(1D).setExtraPrice(0))));
 
         TradeDeliveryPriceCalculator calculator = new TradeDeliveryPriceCalculator();
+        attachOrigins(calculator, templateService);
         ReflectionTestUtils.setField(calculator, "addressApi", addressApi);
         ReflectionTestUtils.setField(calculator, "deliveryExpressTemplateService", templateService);
         ReflectionTestUtils.setField(calculator, "tradeConfigService", configService);
@@ -91,7 +97,7 @@ class TradeDeliveryPriceCalculatorTest {
     }
 
     @Test
-    void calculate_sameTemplateAcrossMerchantsChargesEachMerchantSeparately() {
+    void calculate_rejectsAnotherMerchantsTemplate() {
         TradeDeliveryPriceCalculator calculator = newCalculator(650102,
                 Map.of(10L, templateBO(new DeliveryExpressTemplateRespBO.Charge()
                         .setStartCount(1D).setStartPrice(1200).setExtraCount(1D).setExtraPrice(0), null)));
@@ -102,11 +108,54 @@ class TradeDeliveryPriceCalculatorTest {
         result.setItems(new java.util.ArrayList<>(result.getItems()));
         result.getItems().add(orderItem(10L).setMerchantId(2L));
 
-        calculator.calculate(param, result);
+        assertThat(assertThrows(ServiceException.class, () -> calculator.calculate(param, result)))
+                .hasMessageContaining("商品运费模板与商家不匹配");
+    }
 
-        assertThat(result.getPrice().getDeliveryPrice()).isEqualTo(2400);
+    @Test
+    void freeThresholdUsesEachOriginAndFreeParcelsStillReportTheirCity() {
+        var rule = templateBO(new DeliveryExpressTemplateRespBO.Charge()
+                .setStartCount(1D).setStartPrice(500).setExtraCount(1D).setExtraPrice(0), null);
+        var calculator = newCalculator(650102, Map.of(10L, rule, 11L, rule));
+        TradeConfigService config = mock(TradeConfigService.class);
+        when(config.getTradeConfig()).thenReturn(new TradeConfigDO().setDeliveryExpressFreeEnabled(true)
+                .setDeliveryExpressFreePrice(1500));
+        ReflectionTestUtils.setField(calculator, "tradeConfigService", config);
+        var result = priceResult(10L).setItems(List.of(orderItem(10L), orderItem(10L), orderItem(11L)));
+        var request = new TradePriceCalculateReqBO().setUserId(2L).setAddressId(1L)
+                .setDeliveryType(DeliveryTypeEnum.EXPRESS.getType());
+        calculator.calculate(request, result);
         assertThat(result.getItems()).extracting(TradePriceCalculateRespBO.OrderItem::getDeliveryPrice)
-                .containsExactly(1200, 1200);
+                .containsExactly(0, 0, 500);
+        assertThat(result.getItems()).extracting(TradePriceCalculateRespBO.OrderItem::getSenderCity)
+                .containsExactly("成都", "成都", "上海");
+        assertThat(result.getPrice().getDeliveryPrice()).isEqualTo(500);
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void uncoveredDestinationRejectsBothPromotionAndThresholdFreeOrders(boolean promotionFree) {
+        var calculator = newCalculator(650102, Map.of());
+        TradeConfigService config = mock(TradeConfigService.class);
+        when(config.getTradeConfig()).thenReturn(new TradeConfigDO().setDeliveryExpressFreeEnabled(true)
+                .setDeliveryExpressFreePrice(1));
+        ReflectionTestUtils.setField(calculator, "tradeConfigService", config);
+        var request = new TradePriceCalculateReqBO().setUserId(2L).setAddressId(1L)
+                .setDeliveryType(DeliveryTypeEnum.EXPRESS.getType());
+        var error = assertThrows(ServiceException.class, () -> calculator.calculate(request,
+                priceResult(10L).setFreeDelivery(promotionFree)));
+        assertThat(error.getCode()).isEqualTo(PRICE_CALCULATE_DELIVERY_PRICE_TEMPLATE_NOT_FOUND.getCode());
+    }
+
+    @Test
+    void unboundTemplateCannotSettleEvenWithFreeDeliveryAndWithoutAddress() {
+        var calculator = new TradeDeliveryPriceCalculator();
+        var templates = mock(DeliveryExpressTemplateService.class);
+        when(templates.getDeliveryExpressTemplateList(anyCollection()))
+                .thenReturn(List.of(new DeliveryExpressTemplateDO().setId(10L)));
+        ReflectionTestUtils.setField(calculator, "deliveryExpressTemplateService", templates);
+        assertThrows(ServiceException.class, () -> calculator.calculate(new TradePriceCalculateReqBO()
+                .setDeliveryType(DeliveryTypeEnum.EXPRESS.getType()), priceResult(10L).setFreeDelivery(true)));
     }
 
     @ParameterizedTest
@@ -140,10 +189,25 @@ class TradeDeliveryPriceCalculatorTest {
                 .thenReturn(templates);
 
         TradeDeliveryPriceCalculator calculator = new TradeDeliveryPriceCalculator();
+        attachOrigins(calculator, templateService);
         ReflectionTestUtils.setField(calculator, "addressApi", addressApi);
         ReflectionTestUtils.setField(calculator, "deliveryExpressTemplateService", templateService);
         ReflectionTestUtils.setField(calculator, "tradeConfigService", configService);
         return calculator;
+    }
+
+    private static void attachOrigins(TradeDeliveryPriceCalculator calculator, DeliveryExpressTemplateService templates) {
+        when(templates.getDeliveryExpressTemplateList(anyCollection())).thenAnswer(invocation -> {
+            Collection<Long> ids = invocation.getArgument(0);
+            return ids.stream().map(id -> new DeliveryExpressTemplateDO().setId(id).setMerchantId(1L).setBillingCardId(id)).toList();
+        });
+        var cards = mock(MerchantShippingCardService.class);
+        when(cards.requireEnabled(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong()))
+                .thenAnswer(invocation -> {
+                    Long id = invocation.getArgument(1);
+                    return new MerchantShippingCardDO().setId(id).setSenderCity(id == 10L ? "成都" : "上海");
+                });
+        ReflectionTestUtils.setField(calculator, "shippingCardService", cards);
     }
 
     private static DeliveryExpressTemplateRespBO templateBO(DeliveryExpressTemplateRespBO.Charge charge,
@@ -160,6 +224,7 @@ class TradeDeliveryPriceCalculatorTest {
 
     private static TradePriceCalculateRespBO.OrderItem orderItem(Long templateId) {
         return new TradePriceCalculateRespBO.OrderItem()
+                .setMerchantId(1L)
                 .setSelected(true)
                 .setCount(1)
                 .setPrice(1000)

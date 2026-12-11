@@ -21,6 +21,9 @@ import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.
 @Tag(name = "RPC 服务 - 商品 SPU")
 public interface ProductSpuApi {
 
+    @GetMapping(ApiConstants.PREFIX + "/spu/template-usage")
+    CommonResult<Map<Long, Long>> getTemplateUsage(@RequestParam("templateIds") Collection<Long> templateIds);
+
     String PREFIX = ApiConstants.PREFIX + "/spu";
 
     @GetMapping(PREFIX + "/list")
