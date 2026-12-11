@@ -10939,60 +10939,42 @@ CREATE TABLE IF NOT EXISTS trade_merchant_shipping_card (
     UNIQUE KEY uk_merchant_card (tenant_id, merchant_id, monthly_card)
 ) ENGINE=InnoDB;
 
--- 成交时保存子单发货地。历史履约单保留空快照，继续使用原物流路径。
-DROP PROCEDURE IF EXISTS upgrade_trade_order_shipping_origin;
-DELIMITER $$
-CREATE PROCEDURE upgrade_trade_order_shipping_origin()
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
-                   AND table_name = 'trade_order_sub' AND column_name = 'shipping_card_id') THEN
-        ALTER TABLE trade_order_sub ADD COLUMN shipping_card_id bigint DEFAULT NULL;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
-                   AND table_name = 'trade_order_sub' AND column_name = 'shipping_card_name') THEN
-        ALTER TABLE trade_order_sub ADD COLUMN shipping_card_name varchar(128) DEFAULT NULL;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
-                   AND table_name = 'trade_order_sub' AND column_name = 'monthly_card') THEN
-        ALTER TABLE trade_order_sub ADD COLUMN monthly_card varchar(512) DEFAULT NULL;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
-                   AND table_name = 'trade_order_sub' AND column_name = 'sender_name') THEN
-        ALTER TABLE trade_order_sub ADD COLUMN sender_name varchar(128) DEFAULT NULL;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
-                   AND table_name = 'trade_order_sub' AND column_name = 'sender_phone') THEN
-        ALTER TABLE trade_order_sub ADD COLUMN sender_phone varchar(64) DEFAULT NULL;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
-                   AND table_name = 'trade_order_sub' AND column_name = 'sender_province') THEN
-        ALTER TABLE trade_order_sub ADD COLUMN sender_province varchar(128) DEFAULT NULL;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
-                   AND table_name = 'trade_order_sub' AND column_name = 'sender_city') THEN
-        ALTER TABLE trade_order_sub ADD COLUMN sender_city varchar(128) DEFAULT NULL;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
-                   AND table_name = 'trade_order_sub' AND column_name = 'sender_district') THEN
-        ALTER TABLE trade_order_sub ADD COLUMN sender_district varchar(128) DEFAULT NULL;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
-                   AND table_name = 'trade_order_sub' AND column_name = 'sender_address') THEN
-        ALTER TABLE trade_order_sub ADD COLUMN sender_address varchar(512) DEFAULT NULL;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
-                   AND table_name = 'trade_order_sub' AND column_name = 'default_device_id') THEN
-        ALTER TABLE trade_order_sub ADD COLUMN default_device_id bigint DEFAULT NULL;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE()
-                   AND table_name = 'trade_order_sub' AND index_name = 'uk_trade_order_sub_origin') THEN
-        ALTER TABLE trade_order_sub ADD UNIQUE INDEX uk_trade_order_sub_origin (order_id, merchant_id, shipping_card_id);
-    END IF;
-    IF EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE()
-               AND table_name = 'trade_order_sub' AND index_name = 'uk_trade_order_sub_order_merchant') THEN
-        ALTER TABLE trade_order_sub DROP INDEX uk_trade_order_sub_order_merchant;
-    END IF;
-END$$
-DELIMITER ;
-CALL upgrade_trade_order_shipping_origin();
-DROP PROCEDURE upgrade_trade_order_shipping_origin;
+-- 成交时保存子单发货地。历史子单回填完成后再升级，保留历史订单的空快照。
+SET @shipping_origin_ddl = COALESCE((
+SELECT CONCAT('ALTER TABLE trade_order_sub ', GROUP_CONCAT(clause ORDER BY seq SEPARATOR ', ')) AS ddl
+FROM (
+    SELECT seq, CONCAT('ADD COLUMN ', col, ' ', sql_type, ' DEFAULT NULL') AS clause
+      FROM (
+        SELECT 0 AS seq, 'shipping_card_id' AS col, 'bigint' AS sql_type
+        UNION ALL SELECT 1, 'shipping_card_name', 'varchar(128)'
+        UNION ALL SELECT 2, 'monthly_card', 'varchar(512)'
+        UNION ALL SELECT 3, 'sender_name', 'varchar(128)'
+        UNION ALL SELECT 4, 'sender_phone', 'varchar(64)'
+        UNION ALL SELECT 5, 'sender_province', 'varchar(128)'
+        UNION ALL SELECT 6, 'sender_city', 'varchar(128)'
+        UNION ALL SELECT 7, 'sender_district', 'varchar(128)'
+        UNION ALL SELECT 8, 'sender_address', 'varchar(512)'
+        UNION ALL SELECT 9, 'default_device_id', 'bigint'
+      ) expected
+     WHERE NOT EXISTS (
+        SELECT 1 FROM information_schema.columns c
+         WHERE c.table_schema=DATABASE() AND c.table_name='trade_order_sub' AND c.column_name=expected.col
+     )
+    UNION ALL
+    SELECT 10, 'ADD UNIQUE INDEX uk_trade_order_sub_origin (order_id, merchant_id, shipping_card_id)'
+     WHERE NOT EXISTS (
+        SELECT 1 FROM information_schema.statistics
+         WHERE table_schema=DATABASE() AND table_name='trade_order_sub' AND index_name='uk_trade_order_sub_origin'
+     )
+    UNION ALL
+    SELECT 11, 'DROP INDEX uk_trade_order_sub_order_merchant'
+     WHERE EXISTS (
+        SELECT 1 FROM information_schema.statistics
+         WHERE table_schema=DATABASE() AND table_name='trade_order_sub' AND index_name='uk_trade_order_sub_order_merchant'
+     )
+) changes
+HAVING COUNT(*) > 0
+), 'SELECT 1');
+PREPARE shipping_origin_stmt FROM @shipping_origin_ddl;
+EXECUTE shipping_origin_stmt;
+DEALLOCATE PREPARE shipping_origin_stmt;

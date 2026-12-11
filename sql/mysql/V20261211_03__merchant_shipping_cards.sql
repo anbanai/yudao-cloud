@@ -1,4 +1,11 @@
--- 执行期间暂停商品和模板写入。历史月结卡沿用原字段的加密格式。
+-- MySQL 8. For a partial upgrade or a replay, see docs/merchant-shipping-cards.md.
+ALTER TABLE trade_delivery_express_template
+    ADD COLUMN merchant_id bigint DEFAULT NULL,
+    ADD COLUMN billing_card_id bigint DEFAULT NULL,
+    ADD COLUMN sender_city varchar(64) DEFAULT NULL,
+    ADD INDEX idx_template_merchant (tenant_id, merchant_id);
+
+-- 可重跑的数据迁移从此处开始。停写期间按顺序逐条执行，遇错停止。
 CREATE TABLE IF NOT EXISTS trade_merchant_shipping_card (
     id bigint NOT NULL AUTO_INCREMENT PRIMARY KEY,
     tenant_id bigint NOT NULL, merchant_id bigint NOT NULL, name varchar(64) NOT NULL,
@@ -25,49 +32,90 @@ SELECT c.tenant_id, c.merchant_id, '原顺丰月结卡', c.monthly_card,
   FROM trade_merchant_logistics_config c
  WHERE c.deleted=0 AND c.monthly_card IS NOT NULL AND c.monthly_card <> ''
    AND NOT EXISTS (SELECT 1 FROM trade_merchant_shipping_card b WHERE b.tenant_id=c.tenant_id
-                    AND b.merchant_id=c.merchant_id AND b.monthly_card=c.monthly_card);
+                    AND b.merchant_id=c.merchant_id AND b.monthly_card=CONVERT(c.monthly_card USING ascii) COLLATE ascii_bin);
 
-DROP PROCEDURE IF EXISTS migrate_merchant_shipping_templates;
-DELIMITER $$
-CREATE PROCEDURE migrate_merchant_shipping_templates()
-BEGIN
-    DECLARE finished BOOLEAN DEFAULT FALSE;
-    DECLARE tenant, merchant, old_id, new_id BIGINT;
-    DECLARE used_templates CURSOR FOR
-        SELECT DISTINCT s.tenant_id,s.merchant_id,s.delivery_template_id FROM product_spu s
-        JOIN trade_delivery_express_template t ON t.id=s.delivery_template_id AND t.tenant_id=s.tenant_id
-        WHERE t.merchant_id IS NULL AND t.deleted=0 AND s.merchant_id IS NOT NULL AND s.deleted=0;
-    DECLARE CONTINUE HANDLER FOR NOT FOUND SET finished=TRUE;
-    DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
-    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE()
-                   AND table_name='trade_delivery_express_template' AND column_name='merchant_id') THEN
-        ALTER TABLE trade_delivery_express_template ADD merchant_id bigint, ADD billing_card_id bigint,
-            ADD sender_city varchar(64), ADD INDEX idx_template_merchant (tenant_id,merchant_id);
-    END IF;
-    START TRANSACTION;
-    OPEN used_templates;
-    migration: LOOP
-        FETCH used_templates INTO tenant,merchant,old_id;
-        IF finished THEN LEAVE migration; END IF;
-        INSERT INTO trade_delivery_express_template (tenant_id,merchant_id,name,charge_mode,sort,billing_card_id,sender_city)
-        SELECT tenant,merchant,t.name,t.charge_mode,t.sort,b.id,b.sender_city FROM trade_delivery_express_template t
-        LEFT JOIN trade_merchant_logistics_config c ON c.tenant_id=tenant AND c.merchant_id=merchant AND c.deleted=0
-        LEFT JOIN trade_merchant_shipping_card b ON b.tenant_id=tenant AND b.merchant_id=merchant
-              AND b.monthly_card=c.monthly_card AND b.deleted=0 WHERE t.id=old_id;
-        SET new_id=LAST_INSERT_ID();
-        INSERT INTO trade_delivery_express_template_charge
-          (tenant_id,template_id,area_ids,charge_mode,start_count,start_price,extra_count,extra_price)
-          SELECT tenant,new_id,area_ids,charge_mode,start_count,start_price,extra_count,extra_price
-          FROM trade_delivery_express_template_charge WHERE tenant_id=tenant AND template_id=old_id AND deleted=0;
-        INSERT INTO trade_delivery_express_template_free (tenant_id,template_id,area_ids,free_price,free_count)
-          SELECT tenant,new_id,area_ids,free_price,free_count FROM trade_delivery_express_template_free
-          WHERE tenant_id=tenant AND template_id=old_id AND deleted=0;
-        UPDATE product_spu SET delivery_template_id=new_id
-        WHERE tenant_id=tenant AND merchant_id=merchant AND delivery_template_id=old_id AND deleted=0;
-    END LOOP;
-    CLOSE used_templates;
-    COMMIT;
-END$$
-DELIMITER ;
-CALL migrate_merchant_shipping_templates();
-DROP PROCEDURE migrate_merchant_shipping_templates;
+-- Keep the source-to-copy IDs between statements so each SQL-plan step can run
+-- on its own connection. The maintenance window must prevent concurrent inserts.
+CREATE TABLE IF NOT EXISTS shipping_template_migration_map (
+    old_template_id bigint NOT NULL,
+    tenant_id bigint NOT NULL,
+    merchant_id bigint NOT NULL,
+    new_template_id bigint NOT NULL,
+    PRIMARY KEY (old_template_id, tenant_id, merchant_id),
+    UNIQUE KEY uk_shipping_template_migration_new_id (new_template_id)
+) ENGINE=InnoDB;
+
+INSERT INTO shipping_template_migration_map
+    (old_template_id, tenant_id, merchant_id, new_template_id)
+SELECT candidates.old_template_id, candidates.tenant_id, candidates.merchant_id,
+       id_range.max_id + ROW_NUMBER() OVER (
+           ORDER BY candidates.tenant_id, candidates.merchant_id, candidates.old_template_id
+       )
+  FROM (
+        SELECT DISTINCT s.delivery_template_id AS old_template_id, s.tenant_id, s.merchant_id
+          FROM product_spu s
+          JOIN trade_delivery_express_template t
+            ON t.id=s.delivery_template_id AND t.tenant_id=s.tenant_id
+         WHERE t.merchant_id IS NULL AND t.deleted=0 AND s.merchant_id IS NOT NULL AND s.deleted=0
+       ) candidates
+ CROSS JOIN (
+       SELECT GREATEST(
+           COALESCE((SELECT MAX(id) FROM trade_delivery_express_template), 0),
+           COALESCE((SELECT MAX(delivery_template_id) FROM product_spu), 0),
+           COALESCE((SELECT MAX(template_id) FROM trade_delivery_express_template_charge), 0),
+           COALESCE((SELECT MAX(template_id) FROM trade_delivery_express_template_free), 0),
+           COALESCE((SELECT MAX(new_template_id) FROM shipping_template_migration_map), 0)
+       ) AS max_id
+ ) id_range
+  LEFT JOIN shipping_template_migration_map existing
+    ON existing.old_template_id=candidates.old_template_id
+   AND existing.tenant_id=candidates.tenant_id AND existing.merchant_id=candidates.merchant_id
+ WHERE existing.old_template_id IS NULL;
+
+INSERT INTO trade_delivery_express_template
+    (id, tenant_id, merchant_id, name, charge_mode, sort, billing_card_id, sender_city)
+SELECT m.new_template_id, m.tenant_id, m.merchant_id, t.name, t.charge_mode, t.sort,
+       b.id, b.sender_city
+  FROM shipping_template_migration_map m
+  JOIN trade_delivery_express_template t ON t.id=m.old_template_id AND t.tenant_id=m.tenant_id
+  LEFT JOIN trade_merchant_logistics_config c
+    ON c.tenant_id=m.tenant_id AND c.merchant_id=m.merchant_id AND c.deleted=0
+  LEFT JOIN trade_merchant_shipping_card b
+    ON b.tenant_id=m.tenant_id AND b.merchant_id=m.merchant_id
+   AND b.monthly_card=CONVERT(c.monthly_card USING ascii) COLLATE ascii_bin AND b.deleted=0
+ WHERE NOT EXISTS (
+       SELECT 1 FROM trade_delivery_express_template dest
+        WHERE dest.id=m.new_template_id AND dest.tenant_id=m.tenant_id AND dest.merchant_id=m.merchant_id
+          AND dest.deleted=0 AND dest.name=t.name AND dest.charge_mode=t.charge_mode AND dest.sort=t.sort
+          AND dest.billing_card_id <=> b.id AND CAST(dest.sender_city AS BINARY) <=> CAST(b.sender_city AS BINARY)
+ );
+
+INSERT INTO trade_delivery_express_template_charge
+    (tenant_id,template_id,area_ids,charge_mode,start_count,start_price,extra_count,extra_price)
+SELECT m.tenant_id,m.new_template_id,r.area_ids,r.charge_mode,r.start_count,r.start_price,r.extra_count,r.extra_price
+  FROM shipping_template_migration_map m
+  JOIN trade_delivery_express_template_charge r
+    ON r.tenant_id=m.tenant_id AND r.template_id=m.old_template_id AND r.deleted=0
+ WHERE NOT EXISTS (
+       SELECT 1 FROM trade_delivery_express_template_charge dest
+        WHERE dest.tenant_id=m.tenant_id AND dest.template_id=m.new_template_id AND dest.deleted=0
+ );
+
+INSERT INTO trade_delivery_express_template_free
+    (tenant_id,template_id,area_ids,free_price,free_count)
+SELECT m.tenant_id,m.new_template_id,r.area_ids,r.free_price,r.free_count
+  FROM shipping_template_migration_map m
+  JOIN trade_delivery_express_template_free r
+    ON r.tenant_id=m.tenant_id AND r.template_id=m.old_template_id AND r.deleted=0
+ WHERE NOT EXISTS (
+       SELECT 1 FROM trade_delivery_express_template_free dest
+        WHERE dest.tenant_id=m.tenant_id AND dest.template_id=m.new_template_id AND dest.deleted=0
+ );
+
+UPDATE product_spu s
+JOIN shipping_template_migration_map m
+  ON m.old_template_id=s.delivery_template_id AND m.tenant_id=s.tenant_id AND m.merchant_id=s.merchant_id
+SET s.delivery_template_id=m.new_template_id
+WHERE s.deleted=0;
+
+DROP TABLE shipping_template_migration_map;
