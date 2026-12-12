@@ -28,6 +28,8 @@ public class ProductSpuRespDTO {
      * 商品名称
      */
     private String name;
+    /** 商品简介 */
+    private String introduction;
     /**
      * 单位
      *

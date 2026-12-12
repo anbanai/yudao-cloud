@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.promotion.controller.app.coupon;
 
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.web.core.util.WebFrameworkUtils;
+import cn.iocoder.yudao.module.promotion.controller.app.coupon.vo.coupon.AppCouponPageReqVO;
 import cn.iocoder.yudao.module.promotion.controller.app.coupon.vo.coupon.AppCouponTakeReqVO;
 import cn.iocoder.yudao.framework.security.core.LoginUser;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
@@ -25,6 +27,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -56,6 +59,31 @@ class AppCouponControllerTest {
                     result.getCheckedData().getList().get(0).getDescription());
             verify(couponTemplateService).getCouponTemplateList(Set.of(34L));
         } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
+    }
+
+    @Test
+    void getCouponPage_filtersTemplateWithinCurrentUser() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        SecurityFrameworkUtils.setLoginUser(new LoginUser().setId(9L), request);
+        try {
+            AppCouponPageReqVO query = new AppCouponPageReqVO();
+            query.setTemplateId(34L);
+            query.setStatus(1);
+            CouponDO coupon = new CouponDO().setId(12L).setTemplateId(34L).setUserId(9L);
+            when(couponService.getCouponPage(any())).thenReturn(new PageResult<>(List.of(coupon), 1L));
+
+            var result = controller.getCouponPage(query).getCheckedData();
+
+            verify(couponService).getCouponPage(argThat(filter -> filter.getUserIds().size() == 1
+                    && filter.getUserIds().contains(9L) && Long.valueOf(34L).equals(filter.getTemplateId())
+                    && Integer.valueOf(1).equals(filter.getStatus())));
+            assertEquals(34L, result.getList().get(0).getTemplateId());
+            assertEquals(12L, result.getList().get(0).getId());
+        } finally {
+            SecurityContextHolder.clearContext();
             RequestContextHolder.resetRequestAttributes();
         }
     }

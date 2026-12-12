@@ -24,6 +24,7 @@ public class AppTradeOrderSubRespVO {
     private Integer payPrice;
     private Integer deliveryType;
     private Long logisticsId;
+    private String logisticsName;
     private String logisticsNo;
     private LocalDateTime deliveryTime;
     private LocalDateTime receiveTime;

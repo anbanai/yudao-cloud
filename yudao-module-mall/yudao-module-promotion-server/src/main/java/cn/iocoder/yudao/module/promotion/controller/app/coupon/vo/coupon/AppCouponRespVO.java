@@ -12,6 +12,9 @@ public class AppCouponRespVO {
 
     @Schema(description = "优惠劵编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     private Long id;
+
+    @Schema(description = "优惠券模板编号", example = "34")
+    private Long templateId;
     private Integer couponType;
     private Long exchangeSpuId;
     private Long exchangeSkuId;

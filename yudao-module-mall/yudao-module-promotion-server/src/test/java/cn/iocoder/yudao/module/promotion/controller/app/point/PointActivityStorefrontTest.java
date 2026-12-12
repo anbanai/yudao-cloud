@@ -109,7 +109,7 @@ class PointActivityStorefrontTest extends BaseDbUnitTest {
 
     @Test
     void testCreateActivity_publishedListHomeCardAndDetail() {
-        var spu = new ProductSpuRespDTO().setId(103L).setName("茶器").setPicUrl("/teapot.png");
+        var spu = new ProductSpuRespDTO().setId(103L).setName("茶器").setIntroduction("盖碗").setPicUrl("/teapot.png");
         when(spuApi.getAvailableSpuList(any())).thenReturn(CommonResult.success(List.of(spu)));
         when(skuApi.getAvailableSkuListBySpuId(any())).thenReturn(CommonResult.success(
                 List.of(new ProductSkuRespDTO().setId(208L).setSpuId(103L))));
@@ -122,6 +122,7 @@ class PointActivityStorefrontTest extends BaseDbUnitTest {
         assertThat(page.getList()).singleElement().satisfies(card -> {
             assertThat(card.getId()).isEqualTo(id);
             assertThat(card.getSpuId()).isEqualTo(103L);
+            assertThat(card.getIntroduction()).isEqualTo("盖碗");
             assertThat(card.getPicUrl()).isEqualTo("/teapot.png");
         });
         var home = app.getCombinationActivityListByIds(List.of(id)).getCheckedData();

@@ -33,6 +33,8 @@ public class AppPointActivityRespVO {
     @Schema(description = "商品名称", requiredMode = Schema.RequiredMode.REQUIRED, // 从 SPU 的 name 读取
             example = "618大促")
     private String spuName;
+    @Schema(description = "商品简介")
+    private String introduction;
     @Schema(description = "商品主图", requiredMode = Schema.RequiredMode.REQUIRED, // 从 SPU 的 picUrl 读取
             example = "https://www.iocoder.cn/xx.png")
     private String picUrl;

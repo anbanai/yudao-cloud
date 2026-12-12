@@ -18,4 +18,7 @@ public class AppCouponPageReqVO extends PageParam {
     @InEnum(value = CouponStatusEnum.class, message = "优惠劵状态，必须是 {value}")
     private Integer status;
 
+    @Schema(description = "优惠券模板编号", example = "34")
+    private Long templateId;
+
 }

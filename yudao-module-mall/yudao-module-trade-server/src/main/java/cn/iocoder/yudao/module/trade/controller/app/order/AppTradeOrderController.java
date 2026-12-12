@@ -127,8 +127,25 @@ public class AppTradeOrderController {
         AppTradeOrderDetailRespVO result = TradeOrderConvert.INSTANCE.convert02(order, orderItems, tradeOrderProperties, express);
         result.setCombinationStatus(tradeOrderQueryService.getCombinationStatuses(List.of(order)).get(id));
         result.setSubOrders(BeanUtils.toBean(subOrders, AppTradeOrderSubRespVO.class));
+        fillParcelCarriers(result.getSubOrders(), express);
         result.setWechatReceipt(tradeWechatShippingService.getReceipts(List.of(order)).get(order.getId()));
         return success(result);
+    }
+
+    void fillParcelCarriers(List<AppTradeOrderSubRespVO> parcels, DeliveryExpressDO mainCarrier) {
+        Map<Long, DeliveryExpressDO> carriers = Maps.newHashMap();
+        if (mainCarrier != null) {
+            carriers.put(mainCarrier.getId(), mainCarrier);
+        }
+        for (AppTradeOrderSubRespVO parcel : parcels) {
+            Long id = parcel.getLogisticsId();
+            if (id != null && id > 0) {
+                DeliveryExpressDO carrier = carriers.computeIfAbsent(id, deliveryExpressService::getDeliveryExpress);
+                if (carrier != null) {
+                    parcel.setLogisticsName(carrier.getName());
+                }
+            }
+        }
     }
 
     @GetMapping("/get-express-track-list")

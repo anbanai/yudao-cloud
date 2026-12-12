@@ -23,6 +23,12 @@ public class AppProductSpuBaseRespVO {
     @Schema(description = "商品分类编号", example = "1")
     private Long categoryId;
 
+    @Schema(description = "是否预售")
+    private Boolean isPreSale;
+
+    @Schema(description = "预售商品付款后发货天数")
+    private Integer deliveryDays;
+
     @Schema(description = "商品库存", requiredMode = Schema.RequiredMode.REQUIRED, example = "10000")
     private Integer stock;
 
