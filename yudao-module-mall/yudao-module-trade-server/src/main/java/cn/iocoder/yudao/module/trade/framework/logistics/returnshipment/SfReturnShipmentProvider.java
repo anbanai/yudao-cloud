@@ -116,8 +116,10 @@ public class SfReturnShipmentProvider implements ReturnShipmentProvider {
     }
 
     private ObjectNode buildRequest(TradeLogisticsAccountDO account, AfterSaleReturnShipmentDO shipment) {
+        String monthlyCard = resolveMonthlyCard(shipment);
         ObjectNode request = JsonNodeFactory.instance.objectNode().put("language", "zh-CN")
-                .put("orderId", shipment.getProviderOrderNo()).put("monthlyCard", resolveMonthlyCard(shipment))
+                .put("orderId", shipment.getProviderOrderNo()).put("monthlyCard", monthlyCard)
+                .put("remark", StrUtil.maxLength("退换货，月结卡号：" + monthlyCard, 100))
                 .put("expressTypeId", resolveExpressTypeId(shipment, account)).put("payMethod", 1)
                 .put("parcelQty", 1).put("totalWeight", shipment.getPackageWeight().doubleValue());
         ArrayNode contacts = request.putArray("contactInfoList");

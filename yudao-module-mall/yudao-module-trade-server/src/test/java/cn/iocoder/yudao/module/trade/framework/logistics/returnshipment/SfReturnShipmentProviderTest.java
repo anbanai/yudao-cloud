@@ -41,6 +41,9 @@ class SfReturnShipmentProviderTest {
 
         assertThat(request.getValue().path("sendStartTm").asText()).isEqualTo("2027-01-03 16:25:00");
         assertThat(request.getValue().path("isDocall").intValue()).isOne();
+        assertThat(request.getValue().path("monthlyCard").asText()).isEqualTo("CARD-1");
+        assertThat(request.getValue().path("payMethod").intValue()).isOne();
+        assertThat(request.getValue().path("remark").asText()).isEqualTo("退换货，月结卡号：CARD-1");
         assertThat(result.status()).isEqualTo("PICKUP_PENDING");
     }
 }
