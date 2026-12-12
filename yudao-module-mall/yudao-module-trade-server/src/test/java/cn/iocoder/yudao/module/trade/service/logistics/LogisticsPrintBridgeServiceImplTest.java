@@ -349,6 +349,27 @@ class LogisticsPrintBridgeServiceImplTest {
     }
 
     @Test
+    void report_systemQueueSubmissionRemainsAcceptedAndDoesNotDeliverOrder() {
+        TradeLogisticsPrintDeviceDO device = new TradeLogisticsPrintDeviceDO()
+                .setId(1L).setTenantId(9L).setDeviceCode("packing-01").setStatus(0);
+        TradeLogisticsPrintTaskDO task = new TradeLogisticsPrintTaskDO().setId(2L).setWaybillId(3L).setOrderId(4L)
+                .setDeviceId(1L).setJobId("JOB-1").setStatus(LogisticsPrintTaskStatusEnum.DISPATCHED.name());
+        PrintBridgeStatusReqVO request = new PrintBridgeStatusReqVO().setEvent("status").setEventId("EVENT-1")
+                .setJobId("JOB-1").setStatus("success").setMessage("submitted to system print queue");
+        when(taskMapper.selectByJobIdForUpdate("JOB-1")).thenReturn(task);
+        when(eventMapper.selectByEventId("EVENT-1")).thenReturn(null);
+
+        service.report(device, request);
+
+        assertThat(task.getStatus()).isEqualTo(LogisticsPrintTaskStatusEnum.ACCEPTED.name());
+        assertThat(task.getAcceptedTime()).isNotNull();
+        assertThat(task.getCompletedTime()).isNull();
+        verify(taskMapper).updateById(task);
+        verifyNoInteractions(orderUpdateService);
+        verifyNoInteractions(waybillMapper);
+    }
+
+    @Test
     void report_successIsIdempotentAndDeliversOrderOnce() {
         TradeLogisticsPrintDeviceDO device = new TradeLogisticsPrintDeviceDO()
                 .setId(1L).setTenantId(9L).setDeviceCode("packing-01").setStatus(0);
@@ -357,7 +378,7 @@ class LogisticsPrintBridgeServiceImplTest {
         TradeLogisticsWaybillDO waybill = new TradeLogisticsWaybillDO().setStatus("CREATED").setId(3L).setOrderId(4L)
                 .setWaybillNo("SF123456").setDeliveryStatus("PENDING");
         PrintBridgeStatusReqVO request = new PrintBridgeStatusReqVO().setEvent("status").setEventId("EVENT-1")
-                .setJobId("JOB-1").setStatus("success").setMessage("submitted to system print queue");
+                .setJobId("JOB-1").setStatus("success").setMessage("printed successfully");
         when(eventMapper.selectByEventId("EVENT-1")).thenReturn(null, new TradeLogisticsPrintEventDO());
         when(taskMapper.selectByJobIdForUpdate("JOB-1")).thenReturn(task);
         when(waybillMapper.selectByIdForUpdate(3L)).thenReturn(waybill);
