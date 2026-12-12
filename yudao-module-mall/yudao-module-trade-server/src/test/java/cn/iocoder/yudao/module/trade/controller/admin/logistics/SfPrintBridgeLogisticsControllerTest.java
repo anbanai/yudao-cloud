@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsWayb
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsWaybillOrderCreateReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsWaybillRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsPrintDeviceRespVO;
+import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsPrintDeviceEnrollReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderSubMapper;
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderStatusEnum;
@@ -73,6 +74,22 @@ class SfPrintBridgeLogisticsControllerTest {
         assertThat(result.getData().getConfigFile()).isEqualTo("encrypted-config");
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
         verify(managementService).enrollDevice();
+    }
+
+    @Test
+    void enrollDevicePassesSelectedMerchantAndPreventsCredentialCaching() {
+        LogisticsManagementService managementService = mock(LogisticsManagementService.class);
+        SfPrintBridgeLogisticsController controller = new SfPrintBridgeLogisticsController();
+        ReflectionTestUtils.setField(controller, "managementService", managementService);
+        when(managementService.enrollDevice(41L)).thenReturn(new LogisticsPrintDeviceRespVO()
+                .setDeviceName("甲的店铺-123abc").setConfigFile("encrypted-config"));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        var result = controller.enrollDevice(response, new LogisticsPrintDeviceEnrollReqVO().setMerchantId(41L));
+
+        assertThat(result.getData().getDeviceName()).isEqualTo("甲的店铺-123abc");
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+        verify(managementService).enrollDevice(41L);
     }
 
     @Test

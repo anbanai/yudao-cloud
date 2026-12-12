@@ -92,7 +92,9 @@ public class LogisticsPrintBridgeServiceImpl implements LogisticsPrintBridgeServ
             if (StrUtil.isBlank(adoptedDeviceCode)) {
                 throw exception(LOGISTICS_DEVICE_AUTH_FAILED);
             }
-            String adoptedName = StrUtil.blankToDefault(sanitizeHeaderDeviceName(deviceName), "PrintBridge 设备");
+            // 官方配置导入会忽略 device_name。保留平台生成的商家工作站名称，避免首次轮询
+            // 用 PrintBridge 的电脑本机名或默认名覆盖数据库中的可识别名称。
+            String adoptedName = device.getDeviceName();
             try {
                 if (deviceMapper.bindPendingDevice(device.getId(), tokenHash, adoptedDeviceCode, adoptedName) > 0) {
                     device.setDeviceCode(adoptedDeviceCode).setDeviceName(adoptedName);
@@ -120,9 +122,12 @@ public class LogisticsPrintBridgeServiceImpl implements LogisticsPrintBridgeServ
 
     private PrintBridgeTaskRespVO pullInTenant(TradeLogisticsPrintDeviceDO device, String deviceName) {
         LocalDateTime now = LocalDateTime.now();
-        deviceMapper.updateById(new TradeLogisticsPrintDeviceDO().setId(device.getId())
-                .setDeviceName(StrUtil.blankToDefault(sanitizeHeaderDeviceName(deviceName), device.getDeviceName()))
-                .setLastPollTime(now));
+        TradeLogisticsPrintDeviceDO heartbeat = new TradeLogisticsPrintDeviceDO().setId(device.getId())
+                .setLastPollTime(now);
+        if (!hasGeneratedWorkstationName(device)) {
+            heartbeat.setDeviceName(StrUtil.blankToDefault(sanitizeHeaderDeviceName(deviceName), device.getDeviceName()));
+        }
+        deviceMapper.updateById(heartbeat);
         TradeLogisticsPrintTaskDO task = taskMapper.selectClaimable(device.getId(), now);
         if (task == null) {
             return null;
@@ -151,6 +156,14 @@ public class LogisticsPrintBridgeServiceImpl implements LogisticsPrintBridgeServ
     private static boolean isPending(TradeLogisticsPrintDeviceDO device) {
         return StrUtil.equals(device.getEnrollmentKey(), "ACTIVE")
                 || StrUtil.startWith(device.getDeviceCode(), "pending-");
+    }
+
+    private static boolean hasGeneratedWorkstationName(TradeLogisticsPrintDeviceDO device) {
+        if (StrUtil.isBlank(device.getDeviceCode()) || StrUtil.isBlank(device.getDeviceName())) {
+            return false;
+        }
+        String generatedSuffix = "-" + device.getDeviceCode();
+        return device.getDeviceName().endsWith(generatedSuffix);
     }
 
     private static String sanitizeHeaderDeviceName(String value) {

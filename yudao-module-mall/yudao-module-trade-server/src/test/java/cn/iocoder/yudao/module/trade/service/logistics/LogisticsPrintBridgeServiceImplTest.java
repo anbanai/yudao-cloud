@@ -87,14 +87,15 @@ class LogisticsPrintBridgeServiceImplTest {
                 .setTokenCreatedTime(LocalDateTime.now());
         when(deviceMapper.selectByTokenHashIgnoreTenant(LogisticsTokenUtils.hash("secret-token")))
                 .thenReturn(pending);
-        when(deviceMapper.bindPendingDevice(9L, LogisticsTokenUtils.hash("secret-token"), "generated-device-id", "packing-station"))
+        when(deviceMapper.bindPendingDevice(9L, LogisticsTokenUtils.hash("secret-token"), "generated-device-id", "打印工作站-123456"))
                 .thenReturn(1);
 
         TradeLogisticsPrintDeviceDO actual = service.authenticate(
                 "secret-token", "generated-device-id", "packing-station");
 
         assertThat(actual.getDeviceCode()).isEqualTo("generated-device-id");
-        assertThat(actual.getDeviceName()).isEqualTo("packing-station");
+        assertThat(actual.getDeviceName()).isEqualTo("打印工作站-123456");
+        verify(deviceMapper).bindPendingDevice(9L, LogisticsTokenUtils.hash("secret-token"), "generated-device-id", "打印工作站-123456");
     }
 
     @Test
@@ -104,13 +105,13 @@ class LogisticsPrintBridgeServiceImplTest {
                 .setEnrollmentKey("ACTIVE").setTokenCreatedTime(LocalDateTime.now());
         when(deviceMapper.selectByTokenHashIgnoreTenant(LogisticsTokenUtils.hash("secret-token")))
                 .thenReturn(pending);
-        when(deviceMapper.bindPendingDevice(9L, LogisticsTokenUtils.hash("secret-token"), "generated-device-id", "PrintBridge 设备"))
+        when(deviceMapper.bindPendingDevice(9L, LogisticsTokenUtils.hash("secret-token"), "generated-device-id", "打印工作站-123456"))
                 .thenReturn(1);
 
         TradeLogisticsPrintDeviceDO actual = service.authenticate("secret-token", null, null);
 
         assertThat(actual.getDeviceCode()).isEqualTo("generated-device-id");
-        verify(deviceMapper).bindPendingDevice(9L, LogisticsTokenUtils.hash("secret-token"), "generated-device-id", "PrintBridge 设备");
+        verify(deviceMapper).bindPendingDevice(9L, LogisticsTokenUtils.hash("secret-token"), "generated-device-id", "打印工作站-123456");
     }
 
     @Test
@@ -130,14 +131,14 @@ class LogisticsPrintBridgeServiceImplTest {
                 .setEnrollmentKey("ACTIVE").setTokenCreatedTime(LocalDateTime.now());
         when(deviceMapper.selectByTokenHashIgnoreTenant(LogisticsTokenUtils.hash("secret-token")))
                 .thenReturn(pending);
-        when(deviceMapper.bindPendingDevice(9L, LogisticsTokenUtils.hash("secret-token"), "existing-device-id", "packing-station"))
+        when(deviceMapper.bindPendingDevice(9L, LogisticsTokenUtils.hash("secret-token"), "existing-device-id", "打印工作站-123456"))
                 .thenReturn(1);
 
         TradeLogisticsPrintDeviceDO actual = service.authenticate(
                 "secret-token", "existing-device-id", "packing-station");
 
         assertThat(actual.getDeviceCode()).isEqualTo("existing-device-id");
-        verify(deviceMapper).bindPendingDevice(9L, LogisticsTokenUtils.hash("secret-token"), "existing-device-id", "packing-station");
+        verify(deviceMapper).bindPendingDevice(9L, LogisticsTokenUtils.hash("secret-token"), "existing-device-id", "打印工作站-123456");
     }
 
     @Test
@@ -314,7 +315,20 @@ class LogisticsPrintBridgeServiceImplTest {
         service.pull(device, "好茶引力");
 
         verify(deviceMapper).updateById(argThat((TradeLogisticsPrintDeviceDO updated) ->
-                "PrintBridge device".equals(updated.getDeviceName())));
+                updated.getLastPollTime() != null && "PrintBridge device".equals(updated.getDeviceName())));
+    }
+
+    @Test
+    void pull_preservesGeneratedMerchantWorkstationName() {
+        TradeLogisticsPrintDeviceDO device = new TradeLogisticsPrintDeviceDO()
+                .setId(1L).setTenantId(9L).setStatus(0).setDeviceCode("device-123456")
+                .setDeviceName("甲的店铺-device-123456");
+        when(taskMapper.selectClaimable(eq(1L), any())).thenReturn(null);
+
+        service.pull(device, "same-name-on-every-computer");
+
+        verify(deviceMapper).updateById(argThat((TradeLogisticsPrintDeviceDO updated) ->
+                updated.getLastPollTime() != null && updated.getDeviceName() == null));
     }
 
     @Test
