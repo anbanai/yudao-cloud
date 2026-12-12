@@ -164,6 +164,32 @@ class TradeDeliveryPriceCalculatorTest {
     }
 
     @Test
+    void newAndExistingMerchantTemplatesKeepTheirOwnRatesWhenUsingTheSameCard() {
+        var existingRule = templateBO(new DeliveryExpressTemplateRespBO.Charge()
+                .setStartCount(1D).setStartPrice(500).setExtraCount(1D).setExtraPrice(100), null);
+        var newRule = templateBO(new DeliveryExpressTemplateRespBO.Charge()
+                .setStartCount(1D).setStartPrice(800).setExtraCount(1D).setExtraPrice(200), null);
+        var calculator = newCalculator(650102, Map.of(17L, existingRule, 20L, newRule));
+        var templates = (DeliveryExpressTemplateService) ReflectionTestUtils.getField(calculator, "deliveryExpressTemplateService");
+        var cards = (MerchantShippingCardService) ReflectionTestUtils.getField(calculator, "shippingCardService");
+        when(templates.getDeliveryExpressTemplateList(anyCollection())).thenReturn(List.of(
+                new DeliveryExpressTemplateDO().setId(17L).setMerchantId(6L).setBillingCardId(4L),
+                new DeliveryExpressTemplateDO().setId(20L).setMerchantId(6L).setBillingCardId(4L)));
+        when(cards.requireForUse(6L, 4L)).thenReturn(new MerchantShippingCardDO().setId(4L).setSenderCity("乐山"));
+        var result = priceResult(17L).setItems(List.of(
+                orderItem(17L).setMerchantId(6L), orderItem(20L).setMerchantId(6L).setCount(2)));
+
+        calculator.calculate(new TradePriceCalculateReqBO().setUserId(2L).setAddressId(1L)
+                .setDeliveryType(DeliveryTypeEnum.EXPRESS.getType()), result);
+
+        assertThat(result.getItems()).extracting(TradePriceCalculateRespBO.OrderItem::getDeliveryPrice)
+                .containsExactly(500, 1000);
+        assertThat(result.getItems()).extracting(TradePriceCalculateRespBO.OrderItem::getShippingOriginId)
+                .containsExactly(4L, 4L);
+        assertThat(result.getPrice().getDeliveryPrice()).isEqualTo(1500);
+    }
+
+    @Test
     void sharedLegacyTemplateChargesEachMerchantAndKeepsItsOrigin() {
         var rule = templateBO(new DeliveryExpressTemplateRespBO.Charge()
                 .setStartCount(1D).setStartPrice(500).setExtraCount(1D).setExtraPrice(100),

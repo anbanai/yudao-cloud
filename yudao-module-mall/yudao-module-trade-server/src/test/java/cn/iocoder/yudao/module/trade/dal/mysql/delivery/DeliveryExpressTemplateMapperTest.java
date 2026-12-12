@@ -43,6 +43,10 @@ class DeliveryExpressTemplateMapperTest {
             session.clearCache();
             assertThat(mapper.selectAssignableByMerchant(10L, 20L))
                     .extracting(DeliveryExpressTemplateDO::getId).containsExactly(102L, 101L, 100L);
+            sql.execute("INSERT INTO trade_delivery_express_template VALUES (110,10,20,0,2,1,0),(111,10,NULL,0,NULL,1,0)");
+            session.clearCache();
+            assertThat(mapper.selectAssignableByMerchant(10L, 20L))
+                    .extracting(DeliveryExpressTemplateDO::getId).containsExactly(102L, 110L, 101L, 100L);
         }
     }
 }

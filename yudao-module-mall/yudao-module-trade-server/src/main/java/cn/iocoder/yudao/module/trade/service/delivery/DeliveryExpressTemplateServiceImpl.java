@@ -84,11 +84,17 @@ public class DeliveryExpressTemplateServiceImpl implements DeliveryExpressTempla
     @Transactional(rollbackFor = Exception.class)
     public void updateDeliveryExpressTemplate(DeliveryExpressTemplateUpdateReqVO updateReqVO) {
         // 校验存在
-        String senderCity = shippingCards.getForTemplateSelection(updateReqVO.getMerchantId(), updateReqVO.getBillingCardId()).getSenderCity();
         DeliveryExpressTemplateDO original = lockTemplate(updateReqVO.getId());
         if (original.getMerchantId() != null && !original.getMerchantId().equals(updateReqVO.getMerchantId())) {
             throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "不能变更模板所属商家");
         }
+        if (original.getMerchantId() == null
+                && productSpuApi.getTemplateUsage(List.of(original.getId())).getCheckedData()
+                        .getOrDefault(original.getId(), 0L) > 0) {
+            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID,
+                    "历史共享模板仍有关联商品，请复制为商家模板后在商品中更换");
+        }
+        String senderCity = shippingCards.getForTemplateSelection(updateReqVO.getMerchantId(), updateReqVO.getBillingCardId()).getSenderCity();
         // 校验模板名是否唯一
         validateTemplateNameUnique(updateReqVO.getMerchantId(), updateReqVO.getName(), updateReqVO.getId());
         validateRules(updateReqVO.getCharges(), updateReqVO.getFrees());
