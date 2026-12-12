@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.product.controller.app.spu;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.product.dal.mysql.merchant.ProductMerchantMapper;
 import cn.iocoder.yudao.module.product.api.spu.dto.ProductSpuAccessRespDTO;
 import cn.iocoder.yudao.module.product.controller.app.spu.vo.AppProductSpuPageReqVO;
 import cn.iocoder.yudao.module.product.dal.dataobject.brand.ProductBrandDO;
@@ -27,6 +28,7 @@ class AppBrandPresentationTest {
     @Mock private ProductSpuService spus;
     @Mock private ProductSkuService skus;
     @Mock private ProductBrowseHistoryService history;
+    @Mock private ProductMerchantMapper merchantMapper;
     private final ObjectMapper json = new ObjectMapper();
     private final ProductSpuDO spu = new ProductSpuDO().setId(4L).setStatus(1).setMerchantId(2L)
             .setBrandId(3L).setSalesCount(0).setVirtualSalesCount(0).setStock(5).setPrice(99);

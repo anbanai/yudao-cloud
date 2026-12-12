@@ -4,6 +4,9 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.infra.api.file.FileApi;
+import cn.iocoder.yudao.module.member.api.level.MemberLevelApi;
+import cn.iocoder.yudao.module.member.api.user.MemberUserApi;
+import cn.iocoder.yudao.module.product.dal.mysql.merchant.ProductMerchantMapper;
 import cn.iocoder.yudao.module.product.api.spu.dto.ProductSpuAccessRespDTO;
 import cn.iocoder.yudao.module.product.controller.admin.brand.vo.ProductBrandCreateReqVO;
 import cn.iocoder.yudao.module.product.controller.admin.brand.vo.ProductBrandUpdateReqVO;
@@ -35,6 +38,9 @@ class BrandDisplayContractTest extends BaseDbUnitTest {
     @MockBean private ProductSpuService spus;
     @MockBean private ProductSkuService skus;
     @MockBean private ProductBrowseHistoryService history;
+    @MockBean private ProductMerchantMapper merchantMapper;
+    @MockBean private MemberUserApi memberUserApi;
+    @MockBean private MemberLevelApi memberLevelApi;
     private final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
 
     @AfterEach void clearTenant() { TenantContextHolder.clear(); }

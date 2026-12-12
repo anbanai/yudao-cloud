@@ -177,7 +177,10 @@ class YouzanMediaServiceTest {
 
     @Test
     void testTransparentTallImageSlicesRetainAllRowsInOrder() throws Exception {
-        BufferedImage input = new BufferedImage(660, 2300, BufferedImage.TYPE_INT_ARGB);
+        // 随机透明 PNG 必须超过商品上传限制，才能真正覆盖详情图切片。
+        int width = 1280;
+        int height = Math.toIntExact(FileUploadSceneEnum.PRODUCT.getMaxBytes() / (4L * width)) + 512;
+        BufferedImage input = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         var random = new Random(12);
         int[] row = new int[input.getWidth()];
         for (int y = 0; y < input.getHeight(); y++) {
