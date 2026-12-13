@@ -63,15 +63,27 @@ class MerchantShippingCardServiceTest {
     }
 
     @Test
-    void pendingCardCannotBeSelectedOrUsedUntilAuthorizationSucceeds() {
-        card.setStatus("PENDING").setVerificationMessage("顺丰授权核验失败，请检查渠道权限后重试");
+    void missingChannelCodeDoesNotBlockSelectingOrUsingCard() {
+        ReflectionTestUtils.setField(service, "channelCode", "");
+        var confirmation = service.confirm(3L, 2L);
 
-        assertThatThrownBy(() -> service.getForTemplateSelection(3L, 2L))
-                .isInstanceOf(ServiceException.class).hasMessageContaining("顺丰授权核验失败");
-        assertThatThrownBy(() -> service.requireForUse(3L, 2L))
-                .isInstanceOf(ServiceException.class).hasMessageContaining("顺丰授权核验失败");
+        assertThat(confirmation.getStatus()).isEqualTo("PENDING");
+        assertThat(confirmation.getVerificationMessage()).contains("顺丰授权核验暂不可用");
+
+        assertThat(service.getForTemplateSelection(3L, 2L)).isSameAs(card);
+        assertThat(service.requireForUse(3L, 2L)).isSameAs(card);
 
         verifyNoInteractions(sf);
+    }
+
+    @Test
+    void listDoesNotShowObsoleteVerificationRequirement() {
+        card.setStatus("PENDING").setVerificationMessage("尚未核验。核验通过后才能用于运费模板和打单。");
+        when(mapper.selectByMerchantId(3L)).thenReturn(List.of(card));
+
+        assertThat(service.list(3L)).singleElement()
+                .satisfies(result -> assertThat(result.getVerificationMessage()).contains("可按需手动查询"));
+        verify(mapper, never()).updateById(any(MerchantShippingCardDO.class));
     }
 
     @Test
@@ -83,8 +95,8 @@ class MerchantShippingCardServiceTest {
     }
 
     @Test
-    void legacyTemplateCanUseTheMerchantUniqueVerifiedCardWithoutTemplateBinding() {
-        card.setStatus("VERIFIED");
+    void legacyTemplateCanUseTheMerchantUniquePendingCardWithoutTemplateBinding() {
+        card.setStatus("PENDING");
         when(mapper.selectByMerchantId(3L)).thenReturn(List.of(card));
 
         assertThat(service.requireForUse(3L, null)).isSameAs(card);
@@ -117,7 +129,7 @@ class MerchantShippingCardServiceTest {
         var created = service.create(3L, request);
 
         assertThat(created.getStatus()).isEqualTo("PENDING");
-        assertThat(created.getVerificationMessage()).contains("核验通过后才能用于");
+        assertThat(created.getVerificationMessage()).contains("可按需手动查询");
         verify(sf, never()).invoke(any(), anyString(), any());
     }
 

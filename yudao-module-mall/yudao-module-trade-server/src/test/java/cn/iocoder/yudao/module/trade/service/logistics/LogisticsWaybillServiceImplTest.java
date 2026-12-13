@@ -70,7 +70,6 @@ class LogisticsWaybillServiceImplTest {
     @Mock private ProductSkuApi productSkuApi;
     @Mock private SfLabelTemplateResolver templateResolver;
     @Mock private TradeMerchantLogisticsConfigService merchantLogisticsConfigService;
-    @Mock private MerchantShippingCardService shippingCardService;
     private LogisticsWaybillServiceImpl service;
 
     @BeforeEach
@@ -79,10 +78,6 @@ class LogisticsWaybillServiceImplTest {
         ReflectionTestUtils.setField(service, "orderMapper", orderMapper);
         ReflectionTestUtils.setField(service, "orderSubMapper", orderSubMapper);
         ReflectionTestUtils.setField(service, "merchantLogisticsConfigService", merchantLogisticsConfigService);
-        ReflectionTestUtils.setField(service, "shippingCardService", shippingCardService);
-        lenient().when(shippingCardService.requireForUse(anyLong(), anyLong()))
-                .thenReturn(new cn.iocoder.yudao.module.trade.dal.dataobject.logistics.MerchantShippingCardDO()
-                        .setStatus("VERIFIED"));
         ReflectionTestUtils.setField(service, "orderItemMapper", itemMapper);
         ReflectionTestUtils.setField(service, "accountMapper", accountMapper);
         ReflectionTestUtils.setField(service, "waybillMapper", waybillMapper);
@@ -147,24 +142,6 @@ class LogisticsWaybillServiceImplTest {
                 .hasMessageContaining("没有在线的顺丰打印工作站");
 
         verify(deviceMapper).selectOnlineEnabled(eq(30L), any());
-        verify(waybillMapper, never()).insert(any(TradeLogisticsWaybillDO.class));
-        verifyNoInteractions(sfClient);
-    }
-
-    @Test
-    void createWaybill_rejectsUnverifiedSnapshotCardBeforeCreatingCarrierOrder() {
-        var order = undeliveredOrder().setNo("T10");
-        var subOrder = originSubOrder(20L, 40L, 2L, "成都");
-        when(orderMapper.selectByIdForUpdate(10L)).thenReturn(order);
-        when(orderSubMapper.selectById(20L)).thenReturn(subOrder);
-        doThrow(new IllegalStateException("顺丰授权核验失败，请检查渠道权限后重试"))
-                .when(shippingCardService).requireForUse(30L, 40L);
-
-        assertThatThrownBy(() -> service.createWaybill(new LogisticsWaybillCreateReqVO()
-                .setOrderId(10L).setSubOrderId(20L)))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("顺丰授权核验失败");
-
-        verify(shippingCardService).requireForUse(30L, 40L);
         verify(waybillMapper, never()).insert(any(TradeLogisticsWaybillDO.class));
         verifyNoInteractions(sfClient);
     }
@@ -238,7 +215,8 @@ class LogisticsWaybillServiceImplTest {
     }
 
     @Test
-    void pendingCardDoesNotBlockWaybillSubmission() {
+    void missingChannelCodeDoesNotBlockWaybillSubmission() {
+        ReflectionTestUtils.setField(service, "channelCode", "");
         var account = account();
         var parcel = originSubOrder(20L, 40L, 2L, "成都");
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(undeliveredOrder());
@@ -254,7 +232,8 @@ class LogisticsWaybillServiceImplTest {
 
         assertThat(result.getStatus()).isEqualTo("UNKNOWN");
         assertThat(result.getShippingCardId()).isEqualTo(40L);
-        verify(sfClient).createWaybill(eq(account), any());
+        verify(sfClient).createWaybill(eq(account), argThat(payload ->
+                "CARD-40".equals(payload.path("monthlyCard").asText()) && !payload.has("extraInfoList")));
         verifyNoInteractions(taskMapper);
     }
 

@@ -26,6 +26,9 @@ import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.TRADE_MERCH
 @Service
 @RequiredArgsConstructor
 public class MerchantShippingCardService {
+    private static final String NOT_VERIFIED = "尚未核验，可按需手动查询，出单结果以顺丰下单接口为准。";
+    private static final String VERIFICATION_UNAVAILABLE = "顺丰授权核验暂不可用，月结卡可正常配置，出单结果以顺丰下单接口为准。";
+
     private final MerchantShippingCardMapper mapper;
     private final DeliveryExpressTemplateMapper templates;
     private final TradeLogisticsAccountMapper accounts;
@@ -44,7 +47,7 @@ public class MerchantShippingCardService {
         validateDevice(merchantId, request.getDefaultDeviceId());
         var card = BeanUtils.toBean(request, MerchantShippingCardDO.class);
         card.setMerchantId(merchantId).setStatus("PENDING")
-                .setVerificationMessage("尚未核验。核验通过后才能用于运费模板和打单。");
+                .setVerificationMessage(NOT_VERIFIED);
         try {
             mapper.insert(card);
         } catch (DuplicateKeyException ex) {
@@ -78,7 +81,7 @@ public class MerchantShippingCardService {
     }
 
     public MerchantShippingCardDO getForTemplateSelection(Long merchantId, Long id) {
-        return requireVerifiedForUse(get(merchantId, id));
+        return requireShippingDetails(get(merchantId, id));
     }
 
     public MerchantShippingCardDO requireForUse(Long merchantId, Long id) {
@@ -88,19 +91,15 @@ public class MerchantShippingCardService {
         if (id == null) {
             List<MerchantShippingCardDO> cards = mapper.selectByMerchantId(merchantId);
             if (cards.size() == 1) {
-                return requireVerifiedForUse(cards.get(0));
+                return requireShippingDetails(cards.get(0));
             }
             String message = cards.isEmpty() ? "商家未登记顺丰月结卡" : "运费模板未绑定月结卡，请在模板中选择发货卡";
             throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, message);
         }
-        return requireVerifiedForUse(get(merchantId, id));
+        return requireShippingDetails(get(merchantId, id));
     }
 
-    private static MerchantShippingCardDO requireVerifiedForUse(MerchantShippingCardDO card) {
-        if (!"VERIFIED".equals(card.getStatus())) {
-            String message = StrUtil.blankToDefault(card.getVerificationMessage(), "请先核验顺丰月结卡");
-            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, message);
-        }
+    private static MerchantShippingCardDO requireShippingDetails(MerchantShippingCardDO card) {
         if (!hasShippingDetails(card)) {
             throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "请补全月结卡的寄件资料和默认工作站");
         }
@@ -124,7 +123,7 @@ public class MerchantShippingCardService {
     private MerchantShippingCardDO refresh(MerchantShippingCardDO card) {
         TradeLogisticsAccountDO account = accounts.selectDefaultEnabled();
         boolean verified = false;
-        String message = "请配置顺丰渠道编码及默认开放平台账号后重试";
+        String message = VERIFICATION_UNAVAILABLE;
         if (account != null && channelCode != null && !channelCode.isBlank()) {
             var request = JsonNodeFactory.instance.objectNode().put("channelCode", channelCode)
                     .put("userID", card.getMerchantId().toString()).put("customerNO", card.getMonthlyCard());
@@ -132,9 +131,9 @@ public class MerchantShippingCardService {
                 var result = sf.invoke(account, SfOpenApiClient.CARD_AUTHORIZATION_QUERY, request);
                 verified = result.path("success").isBoolean() && result.path("success").booleanValue()
                         && result.path("obj").isBoolean() && result.path("obj").booleanValue();
-                message = verified ? "顺丰已确认认证" : "请在顺丰开放平台控制台的应用详情中绑定月结，完成授权后重新核验";
+                message = verified ? "顺丰已确认认证" : "顺丰暂未确认月结授权，请核对月结卡授权，出单结果以顺丰下单接口为准。";
             } catch (SfApiException ex) {
-                message = "顺丰授权核验失败，请检查渠道权限后重试";
+                message = VERIFICATION_UNAVAILABLE;
             }
         }
         card.setStatus(verified ? "VERIFIED" : "PENDING").setVerificationMessage(message);
@@ -143,9 +142,22 @@ public class MerchantShippingCardService {
         return card;
     }
 
+    private static String displayVerificationMessage(String message) {
+        if ("尚未核验。核验通过后才能用于运费模板和打单。".equals(message)
+                || "尚未核验，可在月结卡列表手动核验。未核验状态不影响使用。".equals(message)) {
+            return NOT_VERIFIED;
+        }
+        if ("顺丰授权核验失败，请检查渠道权限后重试".equals(message)
+                || "请配置顺丰渠道编码及默认开放平台账号后重试".equals(message)) {
+            return VERIFICATION_UNAVAILABLE;
+        }
+        return message;
+    }
+
     private static ShippingCardRespVO view(MerchantShippingCardDO card) {
         String number = card.getMonthlyCard();
         return BeanUtils.toBean(card, ShippingCardRespVO.class)
+                .setVerificationMessage(displayVerificationMessage(card.getVerificationMessage()))
                 .setShippingDetailsComplete(hasShippingDetails(card))
                 .setMaskedMonthlyCard(number == null ? "" : "****" + number.substring(Math.max(0, number.length() - 4)));
     }
