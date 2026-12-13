@@ -51,7 +51,6 @@ public class LogisticsPrintBridgeServiceImpl implements LogisticsPrintBridgeServ
     private static final int ENROLLMENT_TTL_MINUTES = 10;
     private static final int MAX_AUTOMATIC_DOWNLOAD_RETRIES = 3;
     private static final Pattern URL_WITH_QUERY = Pattern.compile("(?i)(https?://[^\\s?()]+)\\?[^\\s)]+");
-    private static final String SUBMITTED_TO_SYSTEM_PRINT_QUEUE = "submitted to system print queue";
 
     @Resource
     private TradeLogisticsPrintDeviceMapper deviceMapper;
@@ -216,7 +215,7 @@ public class LogisticsPrintBridgeServiceImpl implements LogisticsPrintBridgeServ
         if (eventMapper.selectByEventId(request.getEventId()) != null) {
             return null;
         }
-        LogisticsPrintTaskStatusEnum next = parseRemoteStatus(request.getStatus(), request.getMessage());
+        LogisticsPrintTaskStatusEnum next = parseRemoteStatus(request.getStatus());
         LogisticsPrintTaskStatusEnum current = LogisticsPrintTaskStatusEnum.valueOf(task.getStatus());
         if (!LogisticsPrintTaskStateMachine.canTransition(current, next)) {
             throw exception(LOGISTICS_PRINT_TASK_INVALID_STATE);
@@ -347,14 +346,13 @@ public class LogisticsPrintBridgeServiceImpl implements LogisticsPrintBridgeServ
         return true;
     }
 
-    private static LogisticsPrintTaskStatusEnum parseRemoteStatus(String status, String message) {
+    private static LogisticsPrintTaskStatusEnum parseRemoteStatus(String status) {
         if (StrUtil.isBlank(status)) {
             throw exception(LOGISTICS_PRINT_TASK_INVALID_STATE);
         }
         return switch (status.toLowerCase(Locale.ROOT)) {
             case "accepted", "queued", "submitted" -> LogisticsPrintTaskStatusEnum.ACCEPTED;
-            case "success" -> StrUtil.equalsIgnoreCase(StrUtil.trim(message), SUBMITTED_TO_SYSTEM_PRINT_QUEUE)
-                    ? LogisticsPrintTaskStatusEnum.ACCEPTED : LogisticsPrintTaskStatusEnum.SUCCESS;
+            case "success" -> LogisticsPrintTaskStatusEnum.SUCCESS;
             case "failed" -> LogisticsPrintTaskStatusEnum.FAILED;
             case "unknown" -> LogisticsPrintTaskStatusEnum.UNKNOWN;
             default -> throw exception(LOGISTICS_PRINT_TASK_INVALID_STATE);

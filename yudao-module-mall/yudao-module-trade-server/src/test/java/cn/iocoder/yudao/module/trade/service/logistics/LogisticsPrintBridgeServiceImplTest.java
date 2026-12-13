@@ -349,13 +349,13 @@ class LogisticsPrintBridgeServiceImplTest {
     }
 
     @Test
-    void report_systemQueueSubmissionRemainsAcceptedAndDoesNotDeliverOrder() {
+    void report_acceptedDoesNotDeliverOrder() {
         TradeLogisticsPrintDeviceDO device = new TradeLogisticsPrintDeviceDO()
                 .setId(1L).setTenantId(9L).setDeviceCode("packing-01").setStatus(0);
         TradeLogisticsPrintTaskDO task = new TradeLogisticsPrintTaskDO().setId(2L).setWaybillId(3L).setOrderId(4L)
                 .setDeviceId(1L).setJobId("JOB-1").setStatus(LogisticsPrintTaskStatusEnum.DISPATCHED.name());
         PrintBridgeStatusReqVO request = new PrintBridgeStatusReqVO().setEvent("status").setEventId("EVENT-1")
-                .setJobId("JOB-1").setStatus("success").setMessage("submitted to system print queue");
+                .setJobId("JOB-1").setStatus("accepted").setMessage("queued");
         when(taskMapper.selectByJobIdForUpdate("JOB-1")).thenReturn(task);
         when(eventMapper.selectByEventId("EVENT-1")).thenReturn(null);
 
@@ -370,15 +370,15 @@ class LogisticsPrintBridgeServiceImplTest {
     }
 
     @Test
-    void report_successIsIdempotentAndDeliversOrderOnce() {
+    void report_queueSubmissionSuccessDeliversFulfillmentOrderOnce() {
         TradeLogisticsPrintDeviceDO device = new TradeLogisticsPrintDeviceDO()
                 .setId(1L).setTenantId(9L).setDeviceCode("packing-01").setStatus(0);
         TradeLogisticsPrintTaskDO task = new TradeLogisticsPrintTaskDO().setId(2L).setWaybillId(3L).setOrderId(4L)
                 .setDeviceId(1L).setJobId("JOB-1").setStatus(LogisticsPrintTaskStatusEnum.ACCEPTED.name());
         TradeLogisticsWaybillDO waybill = new TradeLogisticsWaybillDO().setStatus("CREATED").setId(3L).setOrderId(4L)
-                .setWaybillNo("SF123456").setDeliveryStatus("PENDING");
+                .setSubOrderId(5L).setLogisticsId(8L).setWaybillNo("SF123456").setDeliveryStatus("PENDING");
         PrintBridgeStatusReqVO request = new PrintBridgeStatusReqVO().setEvent("status").setEventId("EVENT-1")
-                .setJobId("JOB-1").setStatus("success").setMessage("printed successfully");
+                .setJobId("JOB-1").setStatus("success").setMessage("submitted to system print queue");
         when(eventMapper.selectByEventId("EVENT-1")).thenReturn(null, new TradeLogisticsPrintEventDO());
         when(taskMapper.selectByJobIdForUpdate("JOB-1")).thenReturn(task);
         when(waybillMapper.selectByIdForUpdate(3L)).thenReturn(waybill);
@@ -386,13 +386,18 @@ class LogisticsPrintBridgeServiceImplTest {
         service.report(device, request);
         service.report(device, request);
 
+        assertThat(task.getStatus()).isEqualTo(LogisticsPrintTaskStatusEnum.SUCCESS.name());
+        assertThat(task.getCompletedTime()).isNotNull();
         verify(eventMapper, times(1)).insert(any(TradeLogisticsPrintEventDO.class));
         verify(taskMapper, times(1)).updateById(any(TradeLogisticsPrintTaskDO.class));
         var locks = org.mockito.Mockito.inOrder(orderMapper, waybillMapper);
         locks.verify(orderMapper).selectByIdForUpdate(4L);
         locks.verify(waybillMapper).selectByIdForUpdate(3L);
         verify(orderUpdateService, times(1)).deliveryOrder(argThat(delivery ->
-                delivery.getId().equals(4L) && delivery.getLogisticsNo().equals("SF123456")));
+                delivery.getId().equals(4L) && delivery.getSubOrderId().equals(5L)
+                        && delivery.getLogisticsId().equals(8L) && delivery.getLogisticsNo().equals("SF123456")));
+        verify(waybillMapper).updateById(argThat((TradeLogisticsWaybillDO updated) ->
+                updated.getId().equals(3L) && "DELIVERED".equals(updated.getDeliveryStatus())));
     }
 
     @Test
