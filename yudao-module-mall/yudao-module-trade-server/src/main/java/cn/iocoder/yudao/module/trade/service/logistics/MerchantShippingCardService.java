@@ -44,7 +44,7 @@ public class MerchantShippingCardService {
         validateDevice(merchantId, request.getDefaultDeviceId());
         var card = BeanUtils.toBean(request, MerchantShippingCardDO.class);
         card.setMerchantId(merchantId).setStatus("PENDING")
-                .setVerificationMessage("尚未核验，可在月结卡列表手动核验。未核验状态不影响使用。");
+                .setVerificationMessage("尚未核验。核验通过后才能用于运费模板和打单。");
         try {
             mapper.insert(card);
         } catch (DuplicateKeyException ex) {
@@ -78,7 +78,7 @@ public class MerchantShippingCardService {
     }
 
     public MerchantShippingCardDO getForTemplateSelection(Long merchantId, Long id) {
-        return requireShippingDetails(get(merchantId, id));
+        return requireVerifiedForUse(get(merchantId, id));
     }
 
     public MerchantShippingCardDO requireForUse(Long merchantId, Long id) {
@@ -88,15 +88,19 @@ public class MerchantShippingCardService {
         if (id == null) {
             List<MerchantShippingCardDO> cards = mapper.selectByMerchantId(merchantId);
             if (cards.size() == 1) {
-                return requireShippingDetails(cards.get(0));
+                return requireVerifiedForUse(cards.get(0));
             }
             String message = cards.isEmpty() ? "商家未登记顺丰月结卡" : "运费模板未绑定月结卡，请在模板中选择发货卡";
             throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, message);
         }
-        return requireShippingDetails(get(merchantId, id));
+        return requireVerifiedForUse(get(merchantId, id));
     }
 
-    private static MerchantShippingCardDO requireShippingDetails(MerchantShippingCardDO card) {
+    private static MerchantShippingCardDO requireVerifiedForUse(MerchantShippingCardDO card) {
+        if (!"VERIFIED".equals(card.getStatus())) {
+            String message = StrUtil.blankToDefault(card.getVerificationMessage(), "请先核验顺丰月结卡");
+            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, message);
+        }
         if (!hasShippingDetails(card)) {
             throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "请补全月结卡的寄件资料和默认工作站");
         }

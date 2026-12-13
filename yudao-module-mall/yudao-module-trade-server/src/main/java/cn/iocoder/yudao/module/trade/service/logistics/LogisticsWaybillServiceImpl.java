@@ -69,6 +69,7 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
     @Resource private TradeOrderSubMapper orderSubMapper;
     @Resource private TradeLogisticsAccountMapper accountMapper;
     @Resource private TradeMerchantLogisticsConfigService merchantLogisticsConfigService;
+    @Resource private MerchantShippingCardService shippingCardService;
     @Resource private TradeLogisticsWaybillMapper waybillMapper;
     @Resource private TradeWechatLogisticsWaybillMapper wechatWaybillMapper;
     @Resource private TradeLogisticsPrintDeviceMapper deviceMapper;
@@ -123,6 +124,10 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
         TradeOrderDO order = orderMapper.selectByIdForUpdate(request.getOrderId());
         validateOrder(order);
         TradeOrderSubDO subOrder = validateSubOrder(order, request.getSubOrderId());
+        if (subOrder.getShippingCardId() != null) {
+            // Keep the order's shipping snapshot, but re-check authorization before any waybill or retry uses it.
+            shippingCardService.requireForUse(subOrder.getMerchantId(), subOrder.getShippingCardId());
+        }
         boolean shippable = TradeOrderRefundStatusEnum.NONE.getStatus().equals(order.getRefundStatus())
                 ? subOrder.isShippableAfterSale() : orderItemMapper.canShipOrderAfterRefund(order, subOrder);
         if (!shippable) {

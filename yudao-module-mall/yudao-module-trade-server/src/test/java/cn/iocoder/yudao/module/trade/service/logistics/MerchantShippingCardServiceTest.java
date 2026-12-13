@@ -63,17 +63,28 @@ class MerchantShippingCardServiceTest {
     }
 
     @Test
-    void pendingCardCanBeSelectedAndUsedWithoutAuthorizationCheck() {
-        card.setStatus("PENDING");
+    void pendingCardCannotBeSelectedOrUsedUntilAuthorizationSucceeds() {
+        card.setStatus("PENDING").setVerificationMessage("顺丰授权核验失败，请检查渠道权限后重试");
 
-        assertThat(service.getForTemplateSelection(3L, 2L)).isSameAs(card);
-        assertThat(service.requireForUse(3L, 2L)).isSameAs(card);
+        assertThatThrownBy(() -> service.getForTemplateSelection(3L, 2L))
+                .isInstanceOf(ServiceException.class).hasMessageContaining("顺丰授权核验失败");
+        assertThatThrownBy(() -> service.requireForUse(3L, 2L))
+                .isInstanceOf(ServiceException.class).hasMessageContaining("顺丰授权核验失败");
 
         verifyNoInteractions(sf);
     }
 
     @Test
-    void legacyTemplateCanUseTheMerchantUniqueCardWithoutTemplateBinding() {
+    void verifiedCardCanBeSelectedAndUsed() {
+        card.setStatus("VERIFIED").setVerificationMessage("顺丰已确认认证");
+
+        assertThat(service.getForTemplateSelection(3L, 2L)).isSameAs(card);
+        assertThat(service.requireForUse(3L, 2L)).isSameAs(card);
+    }
+
+    @Test
+    void legacyTemplateCanUseTheMerchantUniqueVerifiedCardWithoutTemplateBinding() {
+        card.setStatus("VERIFIED");
         when(mapper.selectByMerchantId(3L)).thenReturn(List.of(card));
 
         assertThat(service.requireForUse(3L, null)).isSameAs(card);
@@ -106,7 +117,7 @@ class MerchantShippingCardServiceTest {
         var created = service.create(3L, request);
 
         assertThat(created.getStatus()).isEqualTo("PENDING");
-        assertThat(created.getVerificationMessage()).contains("手动核验");
+        assertThat(created.getVerificationMessage()).contains("核验通过后才能用于");
         verify(sf, never()).invoke(any(), anyString(), any());
     }
 
@@ -124,7 +135,7 @@ class MerchantShippingCardServiceTest {
 
     @Test
     void migratedCardNeedsAWorkstationBeforeUse() {
-        card.setDefaultDeviceId(null);
+        card.setStatus("VERIFIED").setDefaultDeviceId(null);
         assertThatThrownBy(() -> service.requireForUse(3L, 2L)).hasMessageContaining("默认工作站");
     }
 
