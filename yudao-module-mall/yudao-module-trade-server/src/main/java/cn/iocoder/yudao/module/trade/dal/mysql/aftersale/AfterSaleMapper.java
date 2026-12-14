@@ -15,6 +15,16 @@ import java.util.Collection;
 @Mapper
 public interface AfterSaleMapper extends BaseMapperX<AfterSaleDO> {
 
+    String LATEST_RETURN_SHIPMENT_STATUS = """
+            id IN (SELECT shipment.after_sale_id
+                     FROM trade_after_sale_return_shipment shipment
+                    WHERE shipment.status = {0} AND shipment.deleted = 0
+                      AND NOT EXISTS (SELECT 1 FROM trade_after_sale_return_shipment newer
+                                       WHERE newer.after_sale_id = shipment.after_sale_id
+                                         AND newer.tenant_id = shipment.tenant_id
+                                         AND newer.deleted = 0 AND newer.id > shipment.id))
+            """;
+
     default PageResult<AfterSaleDO> selectPage(AfterSalePageReqVO reqVO) {
         LambdaQueryWrapperX<AfterSaleDO> wrapper = new LambdaQueryWrapperX<AfterSaleDO>()
                 .eqIfPresent(AfterSaleDO::getUserId, reqVO.getUserId())
@@ -32,7 +42,7 @@ public interface AfterSaleMapper extends BaseMapperX<AfterSaleDO> {
             } catch (IllegalArgumentException exception) {
                 return PageResult.empty();
             }
-            wrapper.apply("id IN (SELECT after_sale_id FROM trade_after_sale_return_shipment WHERE status = {0})",
+            wrapper.apply(LATEST_RETURN_SHIPMENT_STATUS,
                     shipmentStatus.name());
         }
         return selectPage(reqVO, wrapper.orderByDesc(AfterSaleDO::getId));
@@ -56,7 +66,7 @@ public interface AfterSaleMapper extends BaseMapperX<AfterSaleDO> {
             } catch (IllegalArgumentException exception) {
                 return PageResult.empty();
             }
-            wrapper.apply("id IN (SELECT after_sale_id FROM trade_after_sale_return_shipment WHERE status = {0})",
+            wrapper.apply(LATEST_RETURN_SHIPMENT_STATUS,
                     shipmentStatus.name());
         }
         return selectPage(reqVO, wrapper.orderByDesc(AfterSaleDO::getId));

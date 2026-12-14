@@ -40,9 +40,19 @@ CREATE TABLE IF NOT EXISTS `trade_after_sale_return_shipment` (
   `creator` varchar(64) DEFAULT '', `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updater` varchar(64) DEFAULT '', `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   `deleted` bit(1) NOT NULL DEFAULT b'0', `tenant_id` bigint NOT NULL DEFAULT 0,
-  PRIMARY KEY (`id`), UNIQUE KEY `uk_after_sale_id` (`after_sale_id`),
+  PRIMARY KEY (`id`), KEY `idx_return_shipment_after_sale` (`after_sale_id`, `id`),
   UNIQUE KEY `uk_tenant_idempotency_key` (`tenant_id`, `idempotency_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='售后逆向物流单';
+
+-- 保留同一售后下已取消的取件单，旧库升级时替换原有的唯一索引。
+SET @return_shipment_history_ddl = IF(EXISTS (
+  SELECT 1 FROM information_schema.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'trade_after_sale_return_shipment'
+    AND INDEX_NAME = 'uk_after_sale_id'
+), 'ALTER TABLE `trade_after_sale_return_shipment` DROP INDEX `uk_after_sale_id`, ADD INDEX `idx_return_shipment_after_sale` (`after_sale_id`, `id`)', 'SELECT 1');
+PREPARE return_shipment_history_stmt FROM @return_shipment_history_ddl;
+EXECUTE return_shipment_history_stmt;
+DEALLOCATE PREPARE return_shipment_history_stmt;
 
 SET @return_shipment_merchant_id_exists := (
   SELECT COUNT(*) FROM information_schema.COLUMNS

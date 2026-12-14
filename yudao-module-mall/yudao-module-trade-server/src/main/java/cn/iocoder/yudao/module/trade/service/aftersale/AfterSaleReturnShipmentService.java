@@ -15,8 +15,6 @@ import java.util.List;
 
 public interface AfterSaleReturnShipmentService {
 
-    ReturnRecipient getPickupRecipient(AfterSaleDO afterSale);
-
     ReturnRecipient getReturnRecipient(AfterSaleDO afterSale);
 
     ReturnRecipient updateReturnRecipient(Long userId, Long afterSaleId, AppAfterSaleReturnRecipientReqVO request);
@@ -27,12 +25,16 @@ public interface AfterSaleReturnShipmentService {
 
     AfterSaleReturnShipmentDO get(Long userId, Long afterSaleId);
 
+    List<AfterSaleReturnShipmentDO> getCancelledShipments(Long userId, Long afterSaleId);
+
     AfterSaleReturnShipmentDO getAdminShipment(Long afterSaleId);
 
     List<AfterSaleReturnTraceDO> getTraces(Long userId, Long afterSaleId);
 
     /** 用户主动查看轨迹，查询失败时不能把空缓存当成无轨迹。 */
     List<AfterSaleReturnTraceDO> queryBuyerTraces(Long userId, Long afterSaleId);
+
+    List<AfterSaleReturnTraceDO> getCancelledShipmentTraces(Long userId, Long afterSaleId, Long shipmentId);
 
     List<AfterSaleReturnTraceDO> getAdminTraces(Long afterSaleId);
 

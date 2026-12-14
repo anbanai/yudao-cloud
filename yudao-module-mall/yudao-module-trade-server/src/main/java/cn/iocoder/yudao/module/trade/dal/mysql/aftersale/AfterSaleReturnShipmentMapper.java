@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.trade.dal.mysql.aftersale;
 
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnShipmentDO;
+import cn.iocoder.yudao.module.trade.enums.aftersale.ReturnShipmentStatusEnum;
 import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.apache.ibatis.annotations.Mapper;
@@ -54,6 +55,19 @@ public interface AfterSaleReturnShipmentMapper extends BaseMapperX<AfterSaleRetu
                 .eq(AfterSaleReturnShipmentDO::getAfterSaleId, afterSaleId)
                 .eq(AfterSaleReturnShipmentDO::getIdempotencyKey, key)
                 .last("LIMIT 1"));
+    }
+
+    default AfterSaleReturnShipmentDO selectLatestByAfterSaleIdForUpdate(Long afterSaleId) {
+        return selectOne(new LambdaQueryWrapper<AfterSaleReturnShipmentDO>()
+                .eq(AfterSaleReturnShipmentDO::getAfterSaleId, afterSaleId)
+                .orderByDesc(AfterSaleReturnShipmentDO::getId).last("LIMIT 1 FOR UPDATE"));
+    }
+
+    default List<AfterSaleReturnShipmentDO> selectCancelledByAfterSaleId(Long afterSaleId) {
+        return selectList(new LambdaQueryWrapper<AfterSaleReturnShipmentDO>()
+                .eq(AfterSaleReturnShipmentDO::getAfterSaleId, afterSaleId)
+                .eq(AfterSaleReturnShipmentDO::getStatus, ReturnShipmentStatusEnum.CANCELLED.name())
+                .orderByDesc(AfterSaleReturnShipmentDO::getCancelledTime, AfterSaleReturnShipmentDO::getId));
     }
 
     default AfterSaleReturnShipmentDO selectByIdForUpdate(Long id) {

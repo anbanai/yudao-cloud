@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.trade.dal.mysql.aftersale;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSalePageReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnShipmentDO;
 import cn.iocoder.yudao.module.trade.enums.aftersale.ReturnShipmentStatusEnum;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import javax.sql.DataSource;
+import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -17,6 +19,8 @@ class AfterSaleMapperMerchantIsolationTest extends BaseDbUnitTest {
 
     @Resource
     private AfterSaleMapper afterSaleMapper;
+    @Resource
+    private AfterSaleReturnShipmentMapper shipmentMapper;
     @Resource
     private DataSource dataSource;
 
@@ -76,6 +80,31 @@ class AfterSaleMapperMerchantIsolationTest extends BaseDbUnitTest {
         request.setReturnShipmentStatus(ReturnShipmentStatusEnum.values()[0].name());
         assertThat(afterSaleMapper.selectPage(request).getTotal()).isZero();
         assertThat(afterSaleMapper.selectPageByMerchantId(request, 1L).getTotal()).isZero();
+    }
+
+    @Test
+    void testCancelledHistoryAndCurrentShipmentAreQueriedSeparately() {
+        LocalDateTime cancelled = LocalDateTime.of(2026, 12, 14, 9, 0);
+        var first = new AfterSaleReturnShipmentDO().setAfterSaleId(10L).setProvider("SF").setStatus("CANCELLED")
+                .setIdempotencyKey("first").setCancelledTime(cancelled);
+        var second = new AfterSaleReturnShipmentDO().setAfterSaleId(10L).setProvider("SF").setStatus("CANCELLED")
+                .setIdempotencyKey("second").setCancelledTime(cancelled.plusHours(1));
+        var active = new AfterSaleReturnShipmentDO().setAfterSaleId(10L).setProvider("SF").setStatus("PICKUP_PENDING")
+                .setIdempotencyKey("active");
+        shipmentMapper.insert(first);
+        shipmentMapper.insert(second);
+        shipmentMapper.insert(active);
+
+        assertThat(shipmentMapper.selectCancelledByAfterSaleId(10L)).extracting(AfterSaleReturnShipmentDO::getId)
+                .containsExactly(second.getId(), first.getId());
+        assertThat(shipmentMapper.selectLatestByAfterSaleIdForUpdate(10L).getId()).isEqualTo(active.getId());
+        AfterSalePageReqVO request = new AfterSalePageReqVO();
+        request.setReturnShipmentStatus("CANCELLED");
+        assertThat(afterSaleMapper.selectPage(request).getList()).isEmpty();
+        assertThat(afterSaleMapper.selectPageByMerchantId(request, 1L).getList()).isEmpty();
+        request.setReturnShipmentStatus("PICKUP_PENDING");
+        assertThat(afterSaleMapper.selectPageByMerchantId(request, 1L).getList()).extracting(AfterSaleDO::getId)
+                .containsExactly(10L);
     }
 
     private void insertOrderItem(JdbcTemplate jdbc, Long id, Long merchantId) {
