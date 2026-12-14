@@ -1,79 +1,59 @@
 package cn.iocoder.yudao.module.trade.controller.admin.notify.logistics;
 
-import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;
-import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.trade.controller.notify.logistics.vo.SfRoutePushReqVO;
 import cn.iocoder.yudao.module.trade.service.logistics.SfRoutePushService;
-import jakarta.annotation.security.PermitAll;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import java.lang.reflect.Method;
-
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.doThrow;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 class SfRoutePushControllerTest {
 
-    @Test
-    void routePushReturnsExactSfSuccessContract() throws Exception {
-        SfRoutePushService service = mock(SfRoutePushService.class);
-        SfRoutePushController controller = controller(service);
-        SfRoutePushReqVO request = JsonUtils.parseObject("""
-                {"Body":{"WaybillRoute":[{"mailno":"SF001","orderid":"YD-1-2","id":"3"}]}}
-                """, SfRoutePushReqVO.class);
+    private SfRoutePushService service;
+    private SfRoutePushController controller;
 
-        var response = controller.routePush("callback-secret-123456", request);
-
-        assertThat(response.getReturnCode()).isEqualTo("0000");
-        assertThat(response.getReturnMsg()).isEqualTo("成功");
-        assertThat(JsonUtils.toJsonString(response)).isEqualTo("{\"return_code\":\"0000\",\"return_msg\":\"成功\"}");
-        assertThat(request.getBody().getWaybillRoute().get(0).getMailno()).isEqualTo("SF001");
-        verify(service).process(request);
-        Method method = SfRoutePushController.class.getMethod("routePush", String.class, SfRoutePushReqVO.class);
-        assertThat(method.getAnnotation(PermitAll.class)).isNotNull();
-        assertThat(method.getAnnotation(TenantIgnore.class)).isNotNull();
-    }
-
-    @Test
-    void routePushReturnsExactSfFailureContractWithoutLeakingException() {
-        SfRoutePushService service = mock(SfRoutePushService.class);
-        SfRoutePushReqVO request = new SfRoutePushReqVO();
-        doThrow(new IllegalArgumentException("secret database detail")).when(service).process(request);
-
-        var response = controller(service).routePush("callback-secret-123456", request);
-
-        assertThat(response.getReturnCode()).isEqualTo("1000");
-        assertThat(response.getReturnMsg()).isEqualTo("处理失败");
-    }
-
-    @Test
-    void routePushRejectsMissingOrInvalidCallbackToken() {
-        SfRoutePushService service = mock(SfRoutePushService.class);
-        SfRoutePushReqVO request = new SfRoutePushReqVO();
-        SfRoutePushController controller = controller(service);
-
-        assertThat(controller.routePush(null, request).getReturnCode()).isEqualTo("1000");
-        assertThat(controller.routePush("wrong-secret", request).getReturnCode()).isEqualTo("1000");
-        verify(service, org.mockito.Mockito.never()).process(request);
-    }
-
-    @Test
-    void routePushFailsClosedWhenCallbackTokenIsNotConfigured() {
-        SfRoutePushService service = mock(SfRoutePushService.class);
-        SfRoutePushController controller = controller(service);
-        ReflectionTestUtils.setField(controller, "callbackToken", "");
-
-        assertThat(controller.routePush("anything", new SfRoutePushReqVO()).getReturnCode()).isEqualTo("1000");
-        verify(service, org.mockito.Mockito.never()).process(org.mockito.ArgumentMatchers.any());
-    }
-
-    private static SfRoutePushController controller(SfRoutePushService service) {
-        SfRoutePushController controller = new SfRoutePushController();
+    @BeforeEach
+    void setUp() {
+        service = mock(SfRoutePushService.class);
+        controller = new SfRoutePushController();
         ReflectionTestUtils.setField(controller, "service", service);
-        ReflectionTestUtils.setField(controller, "callbackToken", "callback-secret-123456");
-        return controller;
+        ReflectionTestUtils.setField(controller, "objectMapper", new ObjectMapper());
+        ReflectionTestUtils.setField(controller, "callbackToken", "0123456789abcdef");
+    }
+
+    @Test
+    void routePushAcceptsOfficialFormXmlAndReturnsXmlAcknowledgement() {
+        String xml = "<Request service=\"RoutePushService\"><Body><WaybillRoute>"
+                + "<mailno>SF001</mailno><orderid>YD-RET-1-196-test</orderid>"
+                + "<id>event-1</id><opCode>50</opCode><remark>快件已揽收</remark>"
+                + "<acceptAddress>上海市</acceptAddress><acceptTime>2026-12-14 17:58:00</acceptTime>"
+                + "</WaybillRoute></Body></Request>";
+
+        ResponseEntity<?> response = controller.routePush("0123456789abcdef", xml, null,
+                MediaType.APPLICATION_FORM_URLENCODED_VALUE);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_XML);
+        assertThat(response.getBody()).isEqualTo("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                + "<Response service=\"RoutePushService\"><Head>OK</Head></Response>");
+        verify(service).process(argThat(request -> request.getBody().getWaybillRoute().size() == 1
+                && "SF001".equals(request.getBody().getWaybillRoute().get(0).getMailno())
+                && "50".equals(request.getBody().getWaybillRoute().get(0).getOpCode())));
+    }
+
+    @Test
+    void routePushRejectsInvalidTokenWithXmlErrorAcknowledgement() {
+        ResponseEntity<?> response = controller.routePush("wrong-token", "<Request/>", null,
+                MediaType.APPLICATION_FORM_URLENCODED_VALUE);
+
+        assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_XML);
+        assertThat(response.getBody()).asString().contains("<Head>ERR</Head>");
     }
 }

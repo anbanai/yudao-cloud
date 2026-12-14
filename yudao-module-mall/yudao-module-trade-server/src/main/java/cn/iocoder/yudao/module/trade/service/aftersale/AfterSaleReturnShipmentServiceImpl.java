@@ -320,7 +320,10 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
 
     @Override
     public List<AfterSaleReturnTraceDO> getTraces(Long userId, Long afterSaleId) {
-        requireAfterSaleOwner(userId, afterSaleId);
+        AfterSaleDO afterSale = requireAfterSaleOwner(userId, afterSaleId);
+        if (hasManualReturnWaybill(afterSale)) {
+            return queryManualReturnTraces(afterSale, false);
+        }
         syncProviderTraces(afterSaleId, false);
         return getAdminTraces(afterSaleId);
     }
@@ -403,9 +406,11 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
         }
         try {
             ReturnShipmentProvider.Result result = returnShipmentProvider.query(shipment);
-            if (result == null || StrUtil.isBlank(result.status())) {
+            if (result == null || StrUtil.isBlank(result.waybillNo())) {
                 return;
             }
+            // Order-result query confirms the waybill only. Keep the shipment in UNKNOWN until
+            // an official route push/query supplies a real logistics event.
             shipment.setProviderOrderNo(StrUtil.blankToDefault(result.providerOrderNo(), shipment.getProviderOrderNo()))
                     .setWaybillNo(StrUtil.blankToDefault(result.waybillNo(), shipment.getWaybillNo()))
                     .setStatus(ReturnShipmentStatusEnum.UNKNOWN.name())
@@ -414,9 +419,8 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
                     .setActualFee(result.actualFee())
                     .setLastSyncTime(LocalDateTime.now()).setErrorCode(null).setErrorMessage(null);
             shipmentMapper.updateById(shipment);
-            syncStatus(shipment.getId(), result.status(),
-                    "recovery-" + shipment.getId() + "-" + System.currentTimeMillis(),
-                    "服务商状态恢复", null);
+            returnShipmentProvider.registerRoutes(shipment);
+            syncProviderTraces(shipment.getAfterSaleId(), false);
         } catch (SfApiException exception) {
             log.warn("[recoverUnknown][query return shipment {} failed: {}]", returnShipmentId,
                     exception.getMessage());
@@ -542,14 +546,24 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
                 return;
             }
             ReturnShipmentStatusEnum current = shipment.statusEnum();
-            if (next == null || !ReturnShipmentStateMachine.canTransition(current, next)) return;
             AfterSaleReturnTraceDO trace = new AfterSaleReturnTraceDO().setReturnShipmentId(returnShipmentId)
                     .setProvider(shipment.getProvider()).setStatus(status).setEventId(eventId)
                     .setDescription(description).setLocation(location)
                     .setOccurredTime(occurredTime == null ? LocalDateTime.now() : occurredTime);
+            // Persist every unique official route, including later scans that remain in the
+            // same lifecycle state or arrive out of order. Only advance the summary state.
             traceMapper.insert(trace);
+            boolean stateAdvances = current == next || ReturnShipmentStateMachine.canTransition(current, next);
+            if (!stateAdvances) {
+                shipment.setLastSyncTime(LocalDateTime.now());
+                shipmentMapper.updateById(shipment);
+                return;
+            }
+            boolean changedStatus = current != next;
             shipment.setStatus(status).setLastSyncTime(LocalDateTime.now());
-            if (next == ReturnShipmentStatusEnum.DELIVERED) shipment.setDeliveredTime(LocalDateTime.now());
+            if (changedStatus && next == ReturnShipmentStatusEnum.DELIVERED) {
+                shipment.setDeliveredTime(occurredTime == null ? LocalDateTime.now() : occurredTime);
+            }
             shipmentMapper.updateById(shipment);
             if (next == ReturnShipmentStatusEnum.PICKED_UP || next == ReturnShipmentStatusEnum.IN_TRANSIT
                     || next == ReturnShipmentStatusEnum.DELIVERED) {
@@ -564,28 +578,52 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
     }
 
     @Override
-    public void syncStatusByProviderRefs(String providerOrderNo, String waybillNo, String status, String eventId,
-                                         String description, String location, Long tenantId) {
+    public boolean syncStatusByProviderRefs(String providerOrderNo, String waybillNo, String status, String eventId,
+                                            String description, String location, Long tenantId) {
+        return syncStatusByProviderRefs(providerOrderNo, waybillNo, status, eventId, description, location, tenantId,
+                null);
+    }
+
+    @Override
+    public boolean syncStatusByProviderRefs(String providerOrderNo, String waybillNo, String status, String eventId,
+                                            String description, String location, Long tenantId,
+                                            LocalDateTime occurredTime) {
         String normalizedStatus = normalizeProviderStatus(status);
-        if (StrUtil.isBlank(normalizedStatus)) return;
+        if (StrUtil.isBlank(normalizedStatus)) return false;
         // Resolve the tenant from the persisted shipment first. The callback body is
         // supplied by an external provider and must not be allowed to select an
         // arbitrary tenant before the shipment has been identified.
         Long resolvedTenantId = tenantId != null ? tenantId : parseTenantId(providerOrderNo);
         AfterSaleReturnShipmentDO shipment = shipmentMapper.selectByProviderRefs(providerOrderNo, waybillNo,
                 resolvedTenantId);
-        if (shipment == null) return;
+        if (shipment == null) return false;
         if (tenantId != null && ObjectUtil.notEqual(shipment.getTenantId(), tenantId)) {
             log.warn("[syncStatusByProviderRefs][tenant mismatch for shipment {}, callbackTenant={}]",
                     shipment.getId(), tenantId);
-            return;
+            return false;
         }
         TenantUtils.execute(shipment.getTenantId(),
-                () -> syncStatus(shipment.getId(), normalizedStatus, eventId, description, location));
+                () -> syncStatus(shipment.getId(), normalizedStatus, eventId, description, location, occurredTime));
+        return true;
+    }
+
+    static String normalizeManualTrackStatus(String description) {
+        if (StrUtil.isBlank(description)) return ReturnShipmentStatusEnum.IN_TRANSIT.name();
+        String value = description.trim();
+        if (value.contains("签收") || value.contains("已送达")) {
+            return ReturnShipmentStatusEnum.DELIVERED.name();
+        }
+        if (value.contains("问题件") || value.contains("异常") || value.contains("拒收") || value.contains("退回")) {
+            return ReturnShipmentStatusEnum.EXCEPTION.name();
+        }
+        if (value.contains("已揽收") || value.contains("已揽件") || value.contains("快件揽收")) {
+            return ReturnShipmentStatusEnum.PICKED_UP.name();
+        }
+        return ReturnShipmentStatusEnum.IN_TRANSIT.name();
     }
 
     /** Maps common SF route opCodes to the internal forward-only state machine. */
-    private static String normalizeProviderStatus(String status) {
+    static String normalizeProviderStatus(String status) {
         if (StrUtil.isBlank(status)) return null;
         String value = status.trim().toUpperCase();
         try {
@@ -594,11 +632,11 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
             // Continue with SF's route code/name aliases.
         }
         return switch (value) {
-            case "10", "50", "已收件", "收件", "揽收" -> ReturnShipmentStatusEnum.PICKED_UP.name();
+            case "10", "50", "已收件", "收件", "揽收", "快件揽收", "已揽收" -> ReturnShipmentStatusEnum.PICKED_UP.name();
             case "2", "3", "在途中", "运输中", "派送中" -> ReturnShipmentStatusEnum.IN_TRANSIT.name();
-            case "4", "已签收", "签收" -> ReturnShipmentStatusEnum.DELIVERED.name();
-            case "5", "问题件", "异常" -> ReturnShipmentStatusEnum.EXCEPTION.name();
-            default -> null;
+            case "4", "80", "已签收", "签收" -> ReturnShipmentStatusEnum.DELIVERED.name();
+            case "5", "问题件", "异常", "拒收" -> ReturnShipmentStatusEnum.EXCEPTION.name();
+            default -> ReturnShipmentStatusEnum.UNKNOWN.name();
         };
     }
 
@@ -690,18 +728,33 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
     public List<AfterSaleReturnTraceDO> refreshAdminTraces(Long afterSaleId) {
         AfterSaleDO afterSale = afterSaleMapper.selectById(afterSaleId);
         if (afterSale == null) throw exception(AFTER_SALE_NOT_FOUND);
-        AfterSaleReturnShipmentDO shipment = shipmentMapper.selectByAfterSaleId(afterSaleId);
-        if (StrUtil.isNotBlank(afterSale.getLogisticsNo()) && afterSale.getLogisticsId() != null
-                && (shipment == null || ReturnShipmentStateMachine.canUseManualFallback(shipment.statusEnum()))) {
-            var express = deliveryExpressService.validateDeliveryExpress(afterSale.getLogisticsId());
-            TradeOrderDO order = tradeOrderQueryService.getOrder(afterSale.getOrderId());
-            String contactMobile = order == null ? null : order.getReceiverMobile();
-            return tradeOrderQueryService.getExpressTrackList(express.getCode(), afterSale.getLogisticsNo(), contactMobile)
-                    .stream().map(track -> new AfterSaleReturnTraceDO().setOccurredTime(track.getTime())
-                            .setDescription(track.getContent())).toList();
+        if (hasManualReturnWaybill(afterSale)) {
+            return queryManualReturnTraces(afterSale, true);
         }
         syncProviderTraces(afterSaleId, true);
         return getAdminTraces(afterSaleId);
+    }
+
+    private boolean hasManualReturnWaybill(AfterSaleDO afterSale) {
+        if (StrUtil.isBlank(afterSale.getLogisticsNo()) || afterSale.getLogisticsId() == null) return false;
+        AfterSaleReturnShipmentDO shipment = shipmentMapper.selectByAfterSaleId(afterSale.getId());
+        return shipment == null || ReturnShipmentStateMachine.canUseManualFallback(shipment.statusEnum());
+    }
+
+    private List<AfterSaleReturnTraceDO> queryManualReturnTraces(AfterSaleDO afterSale, boolean adminRefresh) {
+        var express = deliveryExpressService.validateDeliveryExpress(afterSale.getLogisticsId());
+        TradeOrderDO order = tradeOrderQueryService.getOrder(afterSale.getOrderId());
+        String contactMobile = order == null ? null : order.getReceiverMobile();
+        try {
+            return tradeOrderQueryService.getExpressTrackList(express.getCode(), afterSale.getLogisticsNo(), contactMobile)
+                    .stream().map(track -> new AfterSaleReturnTraceDO()
+                            .setStatus(normalizeManualTrackStatus(track.getContent()))
+                            .setOccurredTime(track.getTime()).setDescription(track.getContent())).toList();
+        } catch (RuntimeException cause) {
+            log.warn("[queryManualReturnTraces][售后 {} 退货物流查询失败]", afterSale.getId(), cause);
+            if (adminRefresh) throw exception(RETURN_SHIPMENT_TRACE_QUERY_FAILED);
+            return List.of();
+        }
     }
 
     private void syncProviderTraces(Long afterSaleId, boolean adminRefresh) {
@@ -712,7 +765,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
             return;
         }
         List<AfterSaleReturnTraceDO> current = traceMapper.selectListByShipmentId(shipment.getId());
-        if (!current.isEmpty() && shipment.getLastSyncTime() != null
+        if (!adminRefresh && !current.isEmpty() && shipment.getLastSyncTime() != null
                 && shipment.getLastSyncTime().isAfter(LocalDateTime.now().minusMinutes(5))) return;
         try {
             for (ReturnShipmentProvider.Trace trace : returnShipmentProvider.queryTraces(shipment)) {

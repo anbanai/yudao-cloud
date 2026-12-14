@@ -42,6 +42,7 @@ public class SfLogisticsClient {
     public static final String UPDATE_ORDER = "EXP_RECE_UPDATE_ORDER";
     public static final String CLOUD_PRINT = "COM_RECE_CLOUD_PRINT_WAYBILLS";
     public static final String SEARCH_ROUTES = "EXP_RECE_SEARCH_ROUTES";
+    public static final String REGISTER_ROUTE = "EXP_RECE_REGISTER_ROUTE";
 
     @Resource
     private SfOpenApiClient openApiClient;

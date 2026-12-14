@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfApiException;
 import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfOpenApiClient;
 import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfLogisticsClient;
 import cn.hutool.core.util.StrUtil;
+import cn.hutool.crypto.digest.DigestUtil;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -15,12 +16,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.annotation.Resource;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import lombok.extern.slf4j.Slf4j;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
+@Slf4j
 @Component
 public class SfReturnShipmentProvider implements ReturnShipmentProvider {
 
@@ -69,6 +72,7 @@ public class SfReturnShipmentProvider implements ReturnShipmentProvider {
             throw new SfApiException("WAYBILL_NOT_FOUND", "顺丰退货接口未返回运单号", true, null);
         }
         Integer estimatedFee = fee(response, "estimatedFee", "estimateFee", "fee");
+        registerRouteBestEffort(account, waybill);
         return new Result(shipment.getProviderOrderNo(), waybill, "PICKUP_PENDING",
                 response.toString(), estimatedFee, null);
     }
@@ -82,7 +86,8 @@ public class SfReturnShipmentProvider implements ReturnShipmentProvider {
         String waybill = text(response, "waybillNo", "mailNo");
         Integer estimatedFee = fee(response, "estimatedFee", "estimateFee", "fee");
         Integer actualFee = fee(response, "actualFee", "realFee", "fee");
-        return new Result(shipment.getProviderOrderNo(), waybill, status(response), response.toString(),
+        // Order-result lookup only confirms order/waybill creation; it is not a logistics route.
+        return new Result(shipment.getProviderOrderNo(), waybill, null, response.toString(),
                 estimatedFee, actualFee);
     }
 
@@ -105,6 +110,31 @@ public class SfReturnShipmentProvider implements ReturnShipmentProvider {
         List<Trace> result = new ArrayList<>();
         collectRoutes(response, result);
         return result;
+    }
+
+    @Override
+    public void registerRoutes(AfterSaleReturnShipmentDO shipment) {
+        if (shipment == null || StrUtil.isBlank(shipment.getWaybillNo())) return;
+        try {
+            registerRouteBestEffort(requireAccount(shipment), shipment.getWaybillNo());
+        } catch (RuntimeException exception) {
+            log.warn("[registerRoutes][顺丰退货运单 {} 路由注册失败，将依赖路由查询补偿]",
+                    shipment.getWaybillNo(), exception);
+        }
+    }
+
+    /** Registers the reverse waybill for SF route pushes; route queries remain the fallback. */
+    private void registerRouteBestEffort(TradeLogisticsAccountDO account, String waybillNo) {
+        ObjectNode request = JsonNodeFactory.instance.objectNode().put("trackingType", 1)
+                .put("methodType", 1).put("language", "zh-CN");
+        request.putArray("trackingNumber").add(waybillNo);
+        try {
+            openApiClient.invoke(account, SfLogisticsClient.REGISTER_ROUTE, request);
+        } catch (RuntimeException exception) {
+            // Do not fail a valid waybill creation merely because route subscription failed.
+            // The buyer/admin can still refresh the route through EXP_RECE_SEARCH_ROUTES.
+            log.warn("[registerRouteBestEffort][顺丰退货运单 {} 路由注册失败，将依赖路由查询补偿]", waybillNo, exception);
+        }
     }
 
     private TradeLogisticsAccountDO requireAccount(AfterSaleReturnShipmentDO shipment) {
@@ -163,14 +193,27 @@ public class SfReturnShipmentProvider implements ReturnShipmentProvider {
         }
     }
 
-    private String status(JsonNode response) {
-        String value = text(response, "status", "orderStatus", "opCode");
-        return value == null ? "PICKUP_PENDING" : switch (value.toUpperCase()) {
-            case "10", "50", "已收件", "揽收" -> "PICKED_UP";
+    /** Maps documented/common SF route opCodes to the internal lifecycle. Unknown codes are not logistics states. */
+    private String routeStatus(JsonNode route) {
+        String value = text(route, "opCode", "opcode", "status", "orderStatus", "remark", "reasonName", "description");
+        if (value == null) return null;
+        String normalized = value.trim().toUpperCase();
+        String description = text(route, "remark", "reasonName", "description");
+        if (description != null) {
+            if (description.contains("签收") || description.contains("已送达")) return "DELIVERED";
+            if (description.contains("问题件") || description.contains("异常") || description.contains("拒收")) {
+                return "EXCEPTION";
+            }
+            if (description.contains("揽收") || description.contains("已收取快件") || description.contains("收件成功")) {
+                return "PICKED_UP";
+            }
+        }
+        return switch (normalized) {
+            case "10", "50", "已收件", "收件", "揽收", "快件揽收", "已揽收" -> "PICKED_UP";
             case "2", "3", "在途中", "运输中", "派送中" -> "IN_TRANSIT";
-            case "4", "已签收", "签收" -> "DELIVERED";
-            case "5", "问题件", "异常" -> "EXCEPTION";
-            default -> "PICKUP_PENDING";
+            case "4", "80", "已签收", "签收" -> "DELIVERED";
+            case "5", "问题件", "异常", "拒收" -> "EXCEPTION";
+            default -> "UNKNOWN";
         };
     }
 
@@ -179,10 +222,16 @@ public class SfReturnShipmentProvider implements ReturnShipmentProvider {
         if (node.isArray()) { node.forEach(item -> collectRoutes(item, result)); return; }
         if (node.has("routeResps")) { collectRoutes(node.get("routeResps"), result); return; }
         if (node.has("routes")) { collectRoutes(node.get("routes"), result); return; }
-        String eventId = text(node, "id", "eventId", "opCode");
+        String eventId = text(node, "id", "eventId", "event_id");
+        if (eventId == null) {
+            // EXP_RECE_SEARCH_ROUTES commonly returns no event identifier. Hash the full
+            // official route object so repeated queries are idempotent without collapsing
+            // separate events that happen to share the same opcode.
+            eventId = "SF-" + DigestUtil.sha256Hex(node.toString());
+        }
         String description = text(node, "remark", "reasonName", "description");
-        if (eventId == null || description == null) return;
-        String routeStatus = status(node);
+        if (description == null) return;
+        String routeStatus = routeStatus(node);
         LocalDateTime time = parseTime(text(node, "acceptTime", "operateTime", "time"));
         result.add(new Trace(eventId, routeStatus, description, text(node, "acceptAddress", "location"), time, node.toString()));
     }

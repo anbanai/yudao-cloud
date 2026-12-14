@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsTrac
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsWaybillDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsTraceMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsWaybillMapper;
+import cn.iocoder.yudao.module.trade.service.aftersale.AfterSaleReturnShipmentService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -14,6 +15,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -21,12 +23,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class SfRoutePushServiceImplTest {
 
     @Mock private TradeLogisticsWaybillMapper waybillMapper;
     @Mock private TradeLogisticsTraceMapper traceMapper;
+    @Mock private AfterSaleReturnShipmentService afterSaleReturnShipmentService;
     private SfRoutePushServiceImpl service;
 
     @BeforeEach
@@ -34,6 +38,7 @@ class SfRoutePushServiceImplTest {
         service = new SfRoutePushServiceImpl();
         ReflectionTestUtils.setField(service, "waybillMapper", waybillMapper);
         ReflectionTestUtils.setField(service, "traceMapper", traceMapper);
+        ReflectionTestUtils.setField(service, "afterSaleReturnShipmentService", afterSaleReturnShipmentService);
     }
 
     @Test
@@ -62,6 +67,38 @@ class SfRoutePushServiceImplTest {
         assertThat(trace.getLocation()).isEqualTo("深圳市");
         assertThat(trace.getOperateTime()).isNotNull();
         assertThat(TenantContextHolder.getTenantId()).isNull();
+    }
+
+    @Test
+    void processRoutesReturnShipmentEvenWhenItHasNoForwardWaybillRecord() {
+        when(waybillMapper.selectForRoutePushIgnoreTenant("SF7444400031887", "YD-RET-22-33-20260511"))
+                .thenReturn(List.of());
+        when(afterSaleReturnShipmentService.syncStatusByProviderRefs("YD-RET-22-33-20260511",
+                "SF7444400031887", "50", "158918741444476", "顺丰速运 已收取快件", "深圳市", null,
+                LocalDateTime.of(2020, 5, 11, 16, 56, 54)))
+                .thenReturn(true);
+
+        service.process(request(route("158918741444476").setOrderid("YD-RET-22-33-20260511")));
+
+        verify(afterSaleReturnShipmentService).syncStatusByProviderRefs("YD-RET-22-33-20260511",
+                "SF7444400031887", "50", "158918741444476", "顺丰速运 已收取快件", "深圳市", null,
+                LocalDateTime.of(2020, 5, 11, 16, 56, 54));
+        verifyNoInteractions(traceMapper);
+    }
+
+    @Test
+    void processRejectsUnmatchedRouteSoProviderCanRetry() {
+        when(waybillMapper.selectForRoutePushIgnoreTenant("SF7444400031887", "YD-RET-22-33-20260511"))
+                .thenReturn(List.of());
+        when(afterSaleReturnShipmentService.syncStatusByProviderRefs(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any())).thenReturn(false);
+
+        assertThatThrownBy(() -> service.process(request(route("158918741444476")
+                .setOrderid("YD-RET-22-33-20260511"))))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("匹配");
     }
 
     @Test

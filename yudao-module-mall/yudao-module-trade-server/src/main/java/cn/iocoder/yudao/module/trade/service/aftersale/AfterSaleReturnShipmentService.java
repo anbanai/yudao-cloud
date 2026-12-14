@@ -53,6 +53,10 @@ public interface AfterSaleReturnShipmentService {
     void syncStatus(Long returnShipmentId, String status, String eventId, String description,
                     String location, LocalDateTime occurredTime);
 
-    void syncStatusByProviderRefs(String providerOrderNo, String waybillNo, String status, String eventId,
-                                  String description, String location, Long tenantId);
+    boolean syncStatusByProviderRefs(String providerOrderNo, String waybillNo, String status, String eventId,
+                                     String description, String location, Long tenantId);
+
+    boolean syncStatusByProviderRefs(String providerOrderNo, String waybillNo, String status, String eventId,
+                                     String description, String location, Long tenantId,
+                                     LocalDateTime occurredTime);
 }

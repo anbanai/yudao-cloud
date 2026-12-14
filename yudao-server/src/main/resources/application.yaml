@@ -429,6 +429,7 @@ yudao:
         return-shipment-fee-unit: ${SF_RETURN_SHIPMENT_FEE_UNIT:fen}
         return-shipment-estimated-fee-per-kg: ${SF_RETURN_SHIPMENT_ESTIMATED_FEE_PER_KG:0}
         callback-signing-secret: ${SF_LOGISTICS_CALLBACK_SIGNING_SECRET:} # 顺丰回调 HMAC 密钥，生产环境必须配置至少 32 位
+        callback-token: ${SF_LOGISTICS_CALLBACK_TOKEN:} # 顺丰原生路由推送鉴权 token
         template-100x150-code: ${SF_LOGISTICS_TEMPLATE_100X150_CODE:} # 顺丰分配的 100x150 云打印模板代码
         template-76x130-code: ${SF_LOGISTICS_TEMPLATE_76X130_CODE:} # 顺丰分配的 76x130 云打印模板代码，留空时按 PartnerID 生成标准模板代码
         label-host-suffixes: ${SF_LOGISTICS_LABEL_HOST_SUFFIXES:sf-express.com,sf-express.cn} # 面单下载域名白名单
@@ -444,12 +445,12 @@ yudao:
     express:
       client: kd_100
       kd-niao:
-        api-key: cb022f1e-48f1-4c4a-a723-9001ac9676b8
-        business-id: 1809751
+        api-key: ${KD_NIAO_API_KEY:}
+        business-id: ${KD_NIAO_BUSINESS_ID:}
         request-type: 1002 # 免费版 1002；付费版 8001
       kd100:
-        key: pLXUGAwK5305
-        customer: E77DF18BE109F454A5CD319E44BF5177
+        key: ${KD100_KEY:}
+        customer: ${KD100_CUSTOMER:}
   iot:
     message-bus:
       type: redis # 消息总线的类型

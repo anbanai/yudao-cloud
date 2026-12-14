@@ -4,9 +4,22 @@ import cn.iocoder.yudao.module.trade.enums.aftersale.ReturnShipmentStatusEnum;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ReturnShipmentStateMachineTest {
+
+    @Test
+    void shouldMapSfRouteCodesToInternalReturnShipmentStates() {
+        assertEquals("PICKED_UP", AfterSaleReturnShipmentServiceImpl.normalizeProviderStatus("50"));
+        assertEquals("PICKED_UP", AfterSaleReturnShipmentServiceImpl.normalizeManualTrackStatus("快件已揽收"));
+        assertEquals("DELIVERED", AfterSaleReturnShipmentServiceImpl.normalizeManualTrackStatus("快件已签收"));
+        assertEquals("EXCEPTION", AfterSaleReturnShipmentServiceImpl.normalizeManualTrackStatus("快件异常"));
+        assertEquals("IN_TRANSIT", AfterSaleReturnShipmentServiceImpl.normalizeProviderStatus("2"));
+        assertEquals("DELIVERED", AfterSaleReturnShipmentServiceImpl.normalizeProviderStatus("80"));
+        assertEquals("DELIVERED", AfterSaleReturnShipmentServiceImpl.normalizeProviderStatus("4"));
+        assertEquals("UNKNOWN", AfterSaleReturnShipmentServiceImpl.normalizeProviderStatus("unknown-code"));
+    }
 
     @Test
     void shouldAllowOnlyForwardProviderTransitions() {

@@ -9,7 +9,7 @@ public enum ReturnShipmentStatusEnum {
 
     CREATING("创建中"),
     UNKNOWN("状态未知"),
-    PICKUP_PENDING("待取件"),
+    PICKUP_PENDING("运单已生成，等待顺丰更新物流"),
     PICKED_UP("已揽收"),
     IN_TRANSIT("运输中"),
     DELIVERED("已签收"),

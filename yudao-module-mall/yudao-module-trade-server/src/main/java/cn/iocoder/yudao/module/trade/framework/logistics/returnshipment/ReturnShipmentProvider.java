@@ -14,6 +14,10 @@ public interface ReturnShipmentProvider {
 
     Result query(AfterSaleReturnShipmentDO shipment);
 
+    /** Registers a known waybill for provider route pushes when supported. */
+    default void registerRoutes(AfterSaleReturnShipmentDO shipment) {
+    }
+
     void cancel(AfterSaleReturnShipmentDO shipment);
 
     /** Proactively queries provider traces when callbacks are delayed or unavailable. */

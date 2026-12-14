@@ -5,6 +5,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.trade.controller.notify.logistics.vo.SfRoutePushReqVO;
+import cn.iocoder.yudao.module.trade.service.aftersale.AfterSaleReturnShipmentService;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsTraceDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsWaybillDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsTraceMapper;
@@ -26,6 +27,7 @@ public class SfRoutePushServiceImpl implements SfRoutePushService {
 
     @Resource private TradeLogisticsWaybillMapper waybillMapper;
     @Resource private TradeLogisticsTraceMapper traceMapper;
+    @Resource private AfterSaleReturnShipmentService afterSaleReturnShipmentService;
 
     @Override
     public void process(SfRoutePushReqVO request) {
@@ -39,10 +41,20 @@ public class SfRoutePushServiceImpl implements SfRoutePushService {
 
     private void processRoute(SfRoutePushReqVO.Route route) {
         validateRoute(route);
+        boolean matchedReturnShipment = afterSaleReturnShipmentService.syncStatusByProviderRefs(
+                route.getOrderid(), route.getMailno(),
+                StrUtil.blankToDefault(route.getOpCode(), "UNKNOWN"), route.getId(),
+                StrUtil.blankToDefault(route.getRemark(), route.getReasonName()), route.getAcceptAddress(), null,
+                parseTime(route.getAcceptTime()));
         List<TradeLogisticsWaybillDO> matches = waybillMapper.selectForRoutePushIgnoreTenant(
                 route.getMailno(), route.getOrderid());
-        if (matches.size() != 1) {
+        if (matches.size() > 1) {
+            if (matchedReturnShipment) return;
             throw new IllegalArgumentException("无法唯一匹配顺丰运单");
+        }
+        if (matches.isEmpty()) {
+            if (matchedReturnShipment) return;
+            throw new IllegalArgumentException("无法匹配顺丰运单或售后退货运单");
         }
         TradeLogisticsWaybillDO waybill = matches.get(0);
         TenantUtils.execute(waybill.getTenantId(), () -> persistRoute(waybill, route));
