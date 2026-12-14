@@ -42,13 +42,17 @@ import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.*;
 @Service
 public class LogisticsManagementServiceImpl implements LogisticsManagementService {
 
-    private record PrintBridgeConfiguration(String taskEndpoint, String merchantOrigin) {
+    private record PrintBridgeConfiguration(String taskEndpoint, String merchantOrigin,
+                                            long pollIntervalSeconds) {
     }
 
     private static final String PRINTBRIDGE_TASK_ENDPOINT_CONFIG_KEY =
             "trade.logistics.printbridge.task-endpoint";
     private static final String PRINTBRIDGE_MERCHANT_ORIGIN_CONFIG_KEY =
             "trade.logistics.printbridge.merchant-origin";
+    private static final String PRINTBRIDGE_POLL_INTERVAL_CONFIG_KEY =
+            "trade.logistics.printbridge.poll-interval-seconds";
+    private static final long MIN_PRINTBRIDGE_POLL_INTERVAL_SECONDS = 3;
 
     private static final String ACTIVE_ENROLLMENT_KEY = "ACTIVE";
     private static final int ENROLLMENT_TTL_MINUTES = 10;
@@ -65,6 +69,8 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
     private String printBridgeTaskEndpoint;
     @Value("${yudao.trade.logistics.printbridge.merchant-origin:}")
     private String printBridgeMerchantOrigin;
+    @Value("${yudao.trade.logistics.printbridge.poll-interval-seconds:3}")
+    private long printBridgePollIntervalSeconds;
 
     @Override
     public List<SfLogisticsAccountRespVO> getAccounts() {
@@ -150,7 +156,8 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
             deviceMapper.updateById(device);
         }
         String configFile = configFileGenerator.generate(configuration.taskEndpoint(),
-                configuration.merchantOrigin(), token, deviceCode, deviceName);
+                configuration.merchantOrigin(), token, deviceCode, deviceName,
+                configuration.pollIntervalSeconds());
         return toDeviceResp(device).setPending(true).setConfigFile(configFile);
     }
 
@@ -279,6 +286,8 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
     private PrintBridgeConfiguration resolvePrintBridgeConfiguration() {
         String taskEndpoint = getPlatformConfig(PRINTBRIDGE_TASK_ENDPOINT_CONFIG_KEY, printBridgeTaskEndpoint);
         String merchantOrigin = getPlatformConfig(PRINTBRIDGE_MERCHANT_ORIGIN_CONFIG_KEY, printBridgeMerchantOrigin);
+        String pollInterval = getPlatformConfig(PRINTBRIDGE_POLL_INTERVAL_CONFIG_KEY,
+                String.valueOf(printBridgePollIntervalSeconds));
         if (StrUtil.isBlank(taskEndpoint)) {
             throw exception(LOGISTICS_CONFIGURATION_INVALID,
                     "平台未配置 PrintBridge 任务接口地址（PRINTBRIDGE_TASK_ENDPOINT），请到系统管理 → 参数配置设置 "
@@ -291,7 +300,22 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
         }
         validateHttpsEndpoint(taskEndpoint, PRINTBRIDGE_TASK_ENDPOINT_CONFIG_KEY);
         validateOrigin(merchantOrigin);
-        return new PrintBridgeConfiguration(taskEndpoint, merchantOrigin);
+        long pollIntervalSeconds = parsePollIntervalSeconds(pollInterval);
+        return new PrintBridgeConfiguration(taskEndpoint, merchantOrigin, pollIntervalSeconds);
+    }
+
+    private long parsePollIntervalSeconds(String value) {
+        try {
+            long seconds = Long.parseLong(StrUtil.trim(value));
+            if (seconds < MIN_PRINTBRIDGE_POLL_INTERVAL_SECONDS) {
+                throw new NumberFormatException();
+            }
+            return seconds;
+        } catch (NumberFormatException exception) {
+            throw exception(LOGISTICS_CONFIGURATION_INVALID,
+                    PRINTBRIDGE_POLL_INTERVAL_CONFIG_KEY + " 必须是大于等于 "
+                            + MIN_PRINTBRIDGE_POLL_INTERVAL_SECONDS + " 的整数秒数");
+        }
     }
 
     private String getPlatformConfig(String key, String environmentValue) {

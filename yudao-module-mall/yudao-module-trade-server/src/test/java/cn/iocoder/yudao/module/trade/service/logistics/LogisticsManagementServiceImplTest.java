@@ -34,6 +34,7 @@ import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsPrintTask
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
@@ -68,6 +69,7 @@ class LogisticsManagementServiceImplTest {
         ReflectionTestUtils.setField(service, "printBridgeTaskEndpoint",
                 "https://api.example.test/internal-api/trade/logistics/printbridge/tasks");
         ReflectionTestUtils.setField(service, "printBridgeMerchantOrigin", "https://admin.example.test");
+        ReflectionTestUtils.setField(service, "printBridgePollIntervalSeconds", 3L);
     }
 
     @Test
@@ -156,7 +158,7 @@ class LogisticsManagementServiceImplTest {
     void enrollDeviceUsesOnlyServerConfigurationAndDoesNotExposeToken() {
         when(deviceMapper.selectPendingEnrollmentForUpdate(null)).thenReturn(null);
         when(deviceMapper.selectDefaultEnabled(null)).thenReturn(null);
-        when(configFileGenerator.generate(any(), any(), any(), any(), any())).thenReturn("encrypted-config");
+        when(configFileGenerator.generate(any(), any(), any(), any(), any(), anyLong())).thenReturn("encrypted-config");
 
         var response = service.enrollDevice();
 
@@ -171,7 +173,7 @@ class LogisticsManagementServiceImplTest {
         verify(configFileGenerator).generate(
                 eq("https://api.example.test/internal-api/trade/logistics/printbridge/tasks"),
                 eq("https://admin.example.test"), any(), eq(captor.getValue().getDeviceCode()),
-                eq(captor.getValue().getDeviceName()));
+                eq(captor.getValue().getDeviceName()), anyLong());
     }
 
     @Test
@@ -180,7 +182,7 @@ class LogisticsManagementServiceImplTest {
         when(deviceMapper.selectDefaultEnabled(null)).thenReturn(null);
         when(productMerchantApi.getAvailableNames(List.of(41L)))
                 .thenReturn(CommonResult.success(java.util.Map.of(41L, "甲的店铺")));
-        when(configFileGenerator.generate(any(), any(), any(), any(), any())).thenReturn("encrypted-config");
+        when(configFileGenerator.generate(any(), any(), any(), any(), any(), anyLong())).thenReturn("encrypted-config");
 
         var response = service.enrollDevice(41L);
 
@@ -190,7 +192,7 @@ class LogisticsManagementServiceImplTest {
         assertThat(deviceName).startsWith("甲的店铺-");
         assertThat(response.getDeviceName()).isEqualTo(deviceName);
         verify(configFileGenerator).generate(any(), any(), any(), eq(captor.getValue().getDeviceCode()),
-                eq(deviceName));
+                eq(deviceName), anyLong());
     }
 
     @Test
@@ -201,12 +203,45 @@ class LogisticsManagementServiceImplTest {
                 .thenReturn(CommonResult.success("https://merchant.example.test"));
         when(deviceMapper.selectPendingEnrollmentForUpdate(null)).thenReturn(null);
         when(deviceMapper.selectDefaultEnabled(null)).thenReturn(null);
-        when(configFileGenerator.generate(any(), any(), any(), any(), any())).thenReturn("encrypted-config");
+        when(configFileGenerator.generate(any(), any(), any(), any(), any(), anyLong())).thenReturn("encrypted-config");
 
         service.enrollDevice();
 
         verify(configFileGenerator).generate(eq("https://platform.example.test/tasks"),
-                eq("https://merchant.example.test"), any(), any(), any());
+                eq("https://merchant.example.test"), any(), any(), any(), anyLong());
+    }
+
+    @Test
+    void enrollDeviceWritesConfiguredPollIntervalToExport() {
+        when(configApi.getConfigValueByKey("trade.logistics.printbridge.task-endpoint"))
+                .thenReturn(CommonResult.success(""));
+        when(configApi.getConfigValueByKey("trade.logistics.printbridge.merchant-origin"))
+                .thenReturn(CommonResult.success(""));
+        when(configApi.getConfigValueByKey("trade.logistics.printbridge.poll-interval-seconds"))
+                .thenReturn(CommonResult.success("7"));
+        when(deviceMapper.selectPendingEnrollmentForUpdate(null)).thenReturn(null);
+        when(deviceMapper.selectDefaultEnabled(null)).thenReturn(null);
+        when(configFileGenerator.generate(any(), any(), any(), any(), any(), anyLong()))
+                .thenReturn("encrypted-config");
+
+        service.enrollDevice();
+
+        verify(configFileGenerator).generate(any(), any(), any(), any(), any(), eq(7L));
+    }
+
+    @Test
+    void enrollDeviceRejectsPollIntervalBelowPrintBridgeMinimum() {
+        when(configApi.getConfigValueByKey("trade.logistics.printbridge.task-endpoint"))
+                .thenReturn(CommonResult.success(""));
+        when(configApi.getConfigValueByKey("trade.logistics.printbridge.merchant-origin"))
+                .thenReturn(CommonResult.success(""));
+        when(configApi.getConfigValueByKey("trade.logistics.printbridge.poll-interval-seconds"))
+                .thenReturn(CommonResult.success("2"));
+
+        assertThatThrownBy(() -> service.enrollDevice())
+                .isInstanceOf(RuntimeException.class)
+                .hasMessageContaining("必须是大于等于 3");
+        verifyNoInteractions(deviceMapper, configFileGenerator);
     }
 
     @Test
@@ -216,7 +251,7 @@ class LogisticsManagementServiceImplTest {
                 .setTokenHash("old-token-hash").setEnrollmentKey("ACTIVE")
                 .setTokenCreatedTime(LocalDateTime.now());
         when(deviceMapper.selectPendingEnrollmentForUpdate(null)).thenReturn(pendingDevice);
-        when(configFileGenerator.generate(any(), any(), any(), any(), any())).thenReturn("new-encrypted-config");
+        when(configFileGenerator.generate(any(), any(), any(), any(), any(), anyLong())).thenReturn("new-encrypted-config");
 
         var response = service.enrollDevice();
 
@@ -226,7 +261,7 @@ class LogisticsManagementServiceImplTest {
         assertThat(pendingDevice.getTokenHash()).isNotEqualTo("old-token-hash");
         assertThat(response.getConfigFile()).isEqualTo("new-encrypted-config");
         verify(configFileGenerator).generate(any(), any(), any(), eq(pendingDevice.getDeviceCode()),
-                eq(pendingDevice.getDeviceName()));
+                eq(pendingDevice.getDeviceName()), anyLong());
     }
 
     @Test

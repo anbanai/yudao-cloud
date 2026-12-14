@@ -23,13 +23,14 @@ class PrintBridgeConfigFileGeneratorTest {
         PrintBridgeConfigFileGenerator generator = new PrintBridgeConfigFileGenerator();
 
         String encrypted = generator.generate("https://api.example.com/internal-api/trade/logistics/printbridge/tasks",
-                "https://admin.example.com", "device-secret", "device-001", "仓库工作站");
+                "https://admin.example.com", "device-secret", "device-001", "仓库工作站", 5);
         String plaintext = generator.decryptForTest(encrypted, "");
 
         assertThat(plaintext).contains("\"endpoint_url\":\"https://api.example.com/internal-api/trade/logistics/printbridge/tasks\"")
                 .contains("\"bearer_token\":\"device-secret\"")
                 .contains("\"device_id\":\"device-001\"")
                 .contains("\"device_name\":\"仓库工作站\"")
+                .contains("\"poll_interval_seconds\":5")
                 .contains("\"allowed_origins\":[\"https://admin.example.com\"]");
         assertThat(encrypted).doesNotContain("device-secret");
     }

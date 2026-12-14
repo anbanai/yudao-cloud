@@ -139,6 +139,7 @@ yudao:
       printbridge:
         task-endpoint: ${PRINTBRIDGE_TASK_ENDPOINT:} # 固定的 HTTPS 任务地址，例如 https://api.example.com/internal-api/trade/logistics/printbridge/tasks
         merchant-origin: ${PRINTBRIDGE_MERCHANT_ORIGIN:${PRINTBRIDGE_ADMIN_ORIGIN:}} # 商家工作台 Origin，共用后台域名时兼容原配置
+        poll-interval-seconds: ${PRINTBRIDGE_POLL_INTERVAL_SECONDS:3} # PrintBridge 远程任务轮询间隔，官方最小值为 3 秒
     order:
       pay-expire-time: 2h # 支付的过期时间
       receive-expire-time: 14d # 收货的过期时间

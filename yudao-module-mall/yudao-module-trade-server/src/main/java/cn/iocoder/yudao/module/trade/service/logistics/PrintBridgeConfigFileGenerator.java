@@ -26,7 +26,7 @@ public class PrintBridgeConfigFileGenerator {
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     public String generate(String endpointUrl, String allowedOrigin, String token,
-                           String deviceId, String deviceName) {
+                           String deviceId, String deviceName, long pollIntervalSeconds) {
         ObjectNode payload = JsonUtils.getObjectMapper().createObjectNode();
         payload.put("format", "printbridge-config").put("version", 1);
         ObjectNode config = payload.putObject("config");
@@ -34,7 +34,7 @@ public class PrintBridgeConfigFileGenerator {
         config.putObject("security").putPOJO("allowed_origins", List.of(allowedOrigin));
         config.putObject("remote").put("enabled", true).put("endpoint_url", endpointUrl)
                 .put("bearer_token", token).put("device_id", deviceId).put("device_name", deviceName)
-                .put("poll_interval_seconds", 10)
+                .put("poll_interval_seconds", pollIntervalSeconds)
                 .put("max_report_retries", 10);
         byte[] salt = randomBytes(16);
         byte[] nonce = randomBytes(12);
