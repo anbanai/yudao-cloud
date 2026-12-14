@@ -266,8 +266,7 @@ CREATE TABLE IF NOT EXISTS "trade_after_sale_return_shipment"
     "deleted" bit NOT NULL DEFAULT FALSE,
     "tenant_id" bigint NOT NULL DEFAULT 0,
     PRIMARY KEY ("id"),
-    UNIQUE ("after_sale_id"),
-    UNIQUE ("idempotency_key")
+    UNIQUE ("tenant_id", "idempotency_key")
 ) COMMENT '售后逆向物流单';
 
 CREATE TABLE IF NOT EXISTS "trade_after_sale_return_trace"

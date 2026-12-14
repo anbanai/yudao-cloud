@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppReturnShipme
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnShipmentDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnTraceDO;
+import cn.iocoder.yudao.module.trade.enums.aftersale.ReturnShipmentStatusEnum;
 import cn.iocoder.yudao.module.trade.service.aftersale.AfterSaleService;
 import cn.iocoder.yudao.module.trade.service.aftersale.AfterSaleReturnShipmentService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -56,8 +57,9 @@ public class AppAfterSaleController {
         AfterSaleDO afterSale = afterSaleService.getAfterSale(getLoginUserId(), id);
         AppAfterSaleRespVO response = BeanUtils.toBean(afterSale, AppAfterSaleRespVO.class);
         if (response != null) {
-            response.setReturnRecipient(returnShipmentService.getReturnRecipient(afterSale));
-            response.setPickupRecipient(returnShipmentService.getPickupRecipient(afterSale));
+            var recipient = returnShipmentService.getReturnRecipient(afterSale);
+            response.setReturnRecipient(recipient);
+            response.setPickupRecipient(recipient);
         }
         return success(response);
     }
@@ -94,7 +96,10 @@ public class AppAfterSaleController {
     public CommonResult<AppReturnShipmentRespVO> createReturnShipment(@PathVariable("id") Long id,
                                                                         @Valid @RequestBody AppReturnShipmentCreateReqVO request) {
         AfterSaleReturnShipmentDO shipment = returnShipmentService.create(getLoginUserId(), id, request);
-        return success(toReturnShipmentResp(shipment, returnShipmentService.getTraces(getLoginUserId(), id)));
+        var traces = shipment.statusEnum() == ReturnShipmentStatusEnum.CANCELLED
+                ? returnShipmentService.getCancelledShipmentTraces(getLoginUserId(), id, shipment.getId())
+                : returnShipmentService.getTraces(getLoginUserId(), id);
+        return success(toReturnShipmentResp(shipment, traces));
     }
 
     @GetMapping("/{id}/return-shipment")
@@ -103,7 +108,14 @@ public class AppAfterSaleController {
         // 查询轨迹可能推进取件状态，读取同步后的运单快照。
         var traces = returnShipmentService.getTraces(getLoginUserId(), id);
         AfterSaleReturnShipmentDO shipment = returnShipmentService.get(getLoginUserId(), id);
-        return success(toReturnShipmentResp(shipment, traces));
+        AppReturnShipmentRespVO response = toReturnShipmentResp(shipment, traces);
+        if (response != null) {
+            response.setCancelledShipments(returnShipmentService.getCancelledShipments(getLoginUserId(), id).stream()
+                    .map(item -> new AppReturnShipmentRespVO.CancelledShipment(item.getId(), item.getWaybillNo(),
+                            item.getAppointmentTime(), item.getCancelledTime()))
+                    .toList());
+        }
+        return success(response);
     }
 
     @PostMapping("/{id}/return-shipment/cancel")
@@ -115,8 +127,11 @@ public class AppAfterSaleController {
 
     @GetMapping("/{id}/return-shipment/traces")
     @Operation(summary = "获得退货物流轨迹")
-    public CommonResult<List<AppReturnShipmentRespVO.Trace>> getReturnShipmentTraces(@PathVariable("id") Long id) {
-        return success(returnShipmentService.queryBuyerTraces(getLoginUserId(), id).stream().map(trace -> {
+    public CommonResult<List<AppReturnShipmentRespVO.Trace>> getReturnShipmentTraces(@PathVariable("id") Long id,
+            @RequestParam(value = "shipmentId", required = false) Long shipmentId) {
+        var traces = shipmentId == null ? returnShipmentService.queryBuyerTraces(getLoginUserId(), id)
+                : returnShipmentService.getCancelledShipmentTraces(getLoginUserId(), id, shipmentId);
+        return success(traces.stream().map(trace -> {
             AppReturnShipmentRespVO.Trace item = new AppReturnShipmentRespVO.Trace();
             item.setStatus(trace.getStatus());
             item.setDescription(trace.getDescription());

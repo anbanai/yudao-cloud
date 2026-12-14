@@ -44,6 +44,10 @@ public class AppReturnShipmentRespVO {
     private String errorCode;
     private String errorMessage;
     private List<Trace> traces;
+    private List<CancelledShipment> cancelledShipments;
+
+    public record CancelledShipment(Long id, String waybillNo, LocalDateTime appointmentTime,
+                                    LocalDateTime cancelledTime) {}
 
     @Data
     @Accessors(chain = true)

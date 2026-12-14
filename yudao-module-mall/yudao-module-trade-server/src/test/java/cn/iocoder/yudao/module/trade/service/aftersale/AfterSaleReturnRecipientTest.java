@@ -8,12 +8,14 @@ import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppAfterSaleRet
 import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppReturnShipmentCreateReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnShipmentDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnTraceDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsAccountDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeMerchantLogisticsConfigDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleReturnShipmentMapper;
+import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleReturnTraceMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsAccountMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderItemMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderSubMapper;
@@ -42,6 +44,7 @@ class AfterSaleReturnRecipientTest {
     @InjectMocks private AfterSaleReturnShipmentServiceImpl service;
     @Mock private AfterSaleMapper claims;
     @Mock private AfterSaleReturnShipmentMapper shipments;
+    @Mock private AfterSaleReturnTraceMapper traces;
     @Mock private TradeLogisticsAccountMapper accounts;
     @Mock private TradeOrderItemMapper items;
     @Mock private TradeOrderSubMapper subs;
@@ -128,7 +131,7 @@ class AfterSaleReturnRecipientTest {
     }
 
     @Test
-    void cancelledPickupRestoresManualWarehouseAndUsesOrderSenderForNextPickup() {
+    void cancelledPickupRestoresConfiguredReturnWarehouse() {
         when(shipments.selectByAfterSaleId(10L)).thenReturn(new AfterSaleReturnShipmentDO()
                 .setStatus("CANCELLED").setWarehouseAddress("临时收件地址"));
         when(items.selectById(11L)).thenReturn(new TradeOrderItemDO().setOrderId(1L).setSubOrderId(12L));
@@ -138,7 +141,6 @@ class AfterSaleReturnRecipientTest {
         when(configs.getReturnAddressConfig(30L)).thenReturn(new TradeMerchantLogisticsConfigDO()
                 .setReturnSameAsSender(false).setReturnAddress("默认退货仓"));
         assertThat(service.getReturnRecipient(claim).detailAddress()).isEqualTo("默认退货仓");
-        assertThat(service.getPickupRecipient(claim).detailAddress()).isEqualTo("原发货地址");
     }
 
     @Test
@@ -170,6 +172,46 @@ class AfterSaleReturnRecipientTest {
 
     private TradeMerchantLogisticsConfigDO config;
 
+    @Test
+    void rebookingCreatesANewShipmentAndPreservesTheCancelledOne() {
+        var request = prepareBooking();
+        var previous = new AfterSaleReturnShipmentDO().setId(5L).setAfterSaleId(10L)
+                .setStatus("CANCELLED").setIdempotencyKey("old-request").setWaybillNo("SF000");
+        when(shipments.selectByAfterSaleId(10L)).thenReturn(previous);
+        when(shipments.selectLatestByAfterSaleIdForUpdate(10L)).thenReturn(previous);
+
+        assertThat(service.create(2L, 10L, request).getWaybillNo()).isEqualTo("SF001");
+        verify(shipments).insert(argThat((AfterSaleReturnShipmentDO row) -> row.getAfterSaleId().equals(10L)));
+        assertThat(previous.getStatus()).isEqualTo("CANCELLED");
+        assertThat(previous.getWaybillNo()).isEqualTo("SF000");
+    }
+
+    @Test
+    void replayOfACancelledRequestDoesNotResubmitToTheCarrier() {
+        var previous = new AfterSaleReturnShipmentDO().setId(5L).setStatus("CANCELLED");
+        when(claims.selectByIdAndUserId(10L, 2L)).thenReturn(claim);
+        when(provider.isAvailable()).thenReturn(true);
+        when(shipments.selectByAfterSaleIdAndIdempotencyKey(10L, "old-request")).thenReturn(previous);
+
+        assertThat(service.create(2L, 10L, new AppReturnShipmentCreateReqVO().setRequestNo("old-request")))
+                .isSameAs(previous);
+        verify(provider, never()).create(any());
+    }
+
+    @Test
+    void readsOnlyTheSelectedCancelledShipmentTracesForTheOwner() {
+        when(claims.selectByIdAndUserId(10L, 2L)).thenReturn(claim);
+        when(shipments.selectById(5L)).thenReturn(new AfterSaleReturnShipmentDO().setAfterSaleId(10L).setStatus("CANCELLED"));
+        when(shipments.selectById(6L)).thenReturn(new AfterSaleReturnShipmentDO().setAfterSaleId(20L).setStatus("CANCELLED"));
+        when(traces.selectListByShipmentId(5L)).thenReturn(List.of(new AfterSaleReturnTraceDO().setDescription("第一笔预约")));
+
+        assertThat(service.getCancelledShipmentTraces(2L, 10L, 5L)).extracting(AfterSaleReturnTraceDO::getDescription)
+                .containsExactly("第一笔预约");
+        assertThatThrownBy(() -> service.getCancelledShipmentTraces(2L, 10L, 6L)).isInstanceOf(ServiceException.class);
+        assertThatThrownBy(() -> service.getCancelledShipmentTraces(3L, 10L, 5L)).isInstanceOf(ServiceException.class);
+        verifyNoMoreInteractions(traces);
+    }
+
     private AppReturnShipmentCreateReqVO prepareBooking() {
         when(claims.selectByIdAndUserId(10L, 2L)).thenReturn(claim);
         var lockedClaim = new AfterSaleDO().setId(10L).setUserId(2L).setStatus(20).setWay(20)
@@ -181,7 +223,9 @@ class AfterSaleReturnRecipientTest {
                 .setId(3L).setUserId(2L).setName("买家").setMobile("13800000000").setAreaId(510116).setDetailAddress("买家地址")));
         when(accounts.selectDefaultEnabled()).thenReturn(new TradeLogisticsAccountDO().setId(4L));
         when(items.selectById(11L)).thenReturn(new TradeOrderItemDO().setOrderId(1L).setSubOrderId(12L));
-        when(subs.selectById(12L)).thenReturn(new TradeOrderSubDO().setOrderId(1L).setMerchantId(30L));
+        when(subs.selectById(12L)).thenReturn(new TradeOrderSubDO().setOrderId(1L).setMerchantId(30L)
+                .setSenderName("发货人").setSenderPhone("13800000000").setSenderProvince("四川省")
+                .setSenderCity("成都市").setSenderDistrict("双流区").setSenderAddress("原发货地址"));
         config = new TradeMerchantLogisticsConfigDO().setReturnSameAsSender(false)
                 .setReturnName("默认收件人").setReturnPhone("13900000000").setReturnAddress("默认退货仓")
                 .setMonthlyCard("merchant-card").setServiceCode("2");
@@ -193,6 +237,16 @@ class AfterSaleReturnRecipientTest {
 
         return new AppReturnShipmentCreateReqVO().setAddressId(3L).setPackageWeight(BigDecimal.ONE)
                 .setAppointmentTime(LocalDateTime.now().plusDays(1).toLocalDate().atTime(10, 0)).setRequestNo("request-1");
+    }
+
+    @Test
+    void carrierReceivesTheConfiguredReturnAddressWhenTheOrderSenderDiffers() {
+        var request = prepareBooking();
+        when(claims.selectByIdForUpdate(10L)).thenReturn(claim);
+
+        assertThat(service.create(2L, 10L, request).getWarehouseAddress()).isEqualTo("默认退货仓");
+        verify(provider).create(argThat(shipment -> "默认退货仓".equals(shipment.getWarehouseAddress())
+                && "默认收件人".equals(shipment.getWarehouseName()) && "13900000000".equals(shipment.getWarehousePhone())));
     }
 
     @Test

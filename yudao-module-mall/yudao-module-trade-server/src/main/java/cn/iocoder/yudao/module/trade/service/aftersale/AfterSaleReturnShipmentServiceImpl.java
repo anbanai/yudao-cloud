@@ -48,7 +48,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.beans.factory.annotation.Value;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderQueryService;
 
 import java.time.LocalDateTime;
@@ -83,25 +82,6 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
     @Resource private ReturnShipmentProvider returnShipmentProvider;
     @Resource private ReturnShipmentFeePolicy returnShipmentFeePolicy;
     @Resource private PlatformTransactionManager transactionManager;
-
-    @Override
-    public ReturnRecipient getPickupRecipient(AfterSaleDO afterSale) {
-        if (!AfterSaleStatusEnum.SELLER_AGREE.getStatus().equals(afterSale.getStatus())
-                || !AfterSaleWayEnum.RETURN_AND_REFUND.getWay().equals(afterSale.getWay())) return null;
-        TradeOrderItemDO item = orderItemMapper.selectById(afterSale.getOrderItemId());
-        if (item == null || !afterSale.getOrderId().equals(item.getOrderId())) return null;
-        return orderSender(findSubOrder(item));
-    }
-
-    private static ReturnRecipient orderSender(TradeOrderSubDO origin) {
-        if (origin == null || !StrUtil.isAllNotBlank(origin.getSenderName(), origin.getSenderPhone(),
-                origin.getSenderProvince(), origin.getSenderCity(), origin.getSenderAddress())) return null;
-        String address = Stream.of(origin.getSenderProvince(), origin.getSenderCity(),
-                        origin.getSenderDistrict(), origin.getSenderAddress())
-                .filter(StrUtil::isNotBlank).collect(Collectors.joining(" "));
-        return new ReturnRecipient(origin.getSenderName(), origin.getSenderPhone(), address, origin.getSenderProvince(),
-                origin.getSenderCity(), origin.getSenderDistrict(), origin.getSenderAddress());
-    }
 
     @Override
     public ReturnRecipient getReturnRecipient(AfterSaleDO afterSale) {
@@ -208,12 +188,11 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
         if (!returnShipmentProvider.isAvailable()) {
             throw exception(RETURN_SHIPMENT_PROVIDER_UNAVAILABLE);
         }
+        AfterSaleReturnShipmentDO replay = shipmentMapper.selectByAfterSaleIdAndIdempotencyKey(afterSaleId, idempotencyKey);
+        if (replay != null) return replay;
         AfterSaleReturnShipmentDO existing = shipmentMapper.selectByAfterSaleId(afterSaleId);
-        if (existing != null) {
-            if (StrUtil.equals(existing.getIdempotencyKey(), idempotencyKey)) return existing;
-            if (!ReturnShipmentStateMachine.canUseManualFallback(existing.statusEnum())) {
-                throw exception(RETURN_SHIPMENT_ALREADY_EXISTS);
-            }
+        if (existing != null && !ReturnShipmentStateMachine.canUseManualFallback(existing.statusEnum())) {
+            throw exception(RETURN_SHIPMENT_ALREADY_EXISTS);
         }
         MemberAddressRespDTO address = memberAddressApi.getAddress(request.getAddressId(), userId).getCheckedData();
         if (address == null || !ObjectUtil.equal(address.getUserId(), userId)) {
@@ -252,67 +231,25 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
                 .setPickupAddress(address.getDetailAddress())
                 .setAppointmentTime(request.getAppointmentTime()).setPackageWeight(request.getPackageWeight())
                 .setFeePayer(defaultFeePayer(afterSale).name());
-        if (existing != null) {
-            final AfterSaleReturnShipmentDO requestedShipment = shipment;
+        try {
             AfterSaleReturnShipmentDO reserved = new TransactionTemplate(transactionManager).execute(status -> {
-                preparePickup(requestedShipment, lockEligibleAfterSale(userId, afterSaleId), origin, request);
-                AfterSaleReturnShipmentDO current = shipmentMapper.selectByIdForUpdate(existing.getId());
-                if (current == null || !ReturnShipmentStateMachine.canUseManualFallback(current.statusEnum())) {
-                    throw exception(RETURN_SHIPMENT_ALREADY_EXISTS);
+                AfterSaleDO lockedClaim = lockEligibleAfterSale(userId, afterSaleId);
+                AfterSaleReturnShipmentDO current = shipmentMapper.selectLatestByAfterSaleIdForUpdate(afterSaleId);
+                if (current != null) {
+                    if (StrUtil.equals(current.getIdempotencyKey(), idempotencyKey)) return current;
+                    if (!ReturnShipmentStateMachine.canUseManualFallback(current.statusEnum())) {
+                        throw exception(RETURN_SHIPMENT_ALREADY_EXISTS);
+                    }
                 }
-                AfterSaleReturnShipmentDO billing = new AfterSaleReturnShipmentDO()
-                        .setMerchantId(requestedShipment.getMerchantId()).setServiceCode(requestedShipment.getServiceCode())
-                        .setMonthlyCard(requestedShipment.getMonthlyCard());
-                shipmentMapper.update(billing, new LambdaUpdateWrapper<AfterSaleReturnShipmentDO>()
-                        .eq(AfterSaleReturnShipmentDO::getId, current.getId())
-                        .set(AfterSaleReturnShipmentDO::getAccountId, requestedShipment.getAccountId())
-                        .set(AfterSaleReturnShipmentDO::getProvider, requestedShipment.getProvider())
-                        .set(AfterSaleReturnShipmentDO::getProviderOrderNo, requestedShipment.getProviderOrderNo())
-                        .set(AfterSaleReturnShipmentDO::getWaybillNo, null)
-                        .set(AfterSaleReturnShipmentDO::getStatus, requestedShipment.getStatus())
-                        .set(AfterSaleReturnShipmentDO::getIdempotencyKey, requestedShipment.getIdempotencyKey())
-                        .set(AfterSaleReturnShipmentDO::getAddressId, requestedShipment.getAddressId())
-                        .set(AfterSaleReturnShipmentDO::getPickupName, requestedShipment.getPickupName())
-                        .set(AfterSaleReturnShipmentDO::getPickupMobile, requestedShipment.getPickupMobile())
-                        .set(AfterSaleReturnShipmentDO::getPickupAreaId, requestedShipment.getPickupAreaId())
-                        .set(AfterSaleReturnShipmentDO::getPickupProvince, requestedShipment.getPickupProvince())
-                        .set(AfterSaleReturnShipmentDO::getPickupCity, requestedShipment.getPickupCity())
-                        .set(AfterSaleReturnShipmentDO::getPickupDistrict, requestedShipment.getPickupDistrict())
-                        .set(AfterSaleReturnShipmentDO::getPickupAddress, requestedShipment.getPickupAddress())
-                        .set(AfterSaleReturnShipmentDO::getWarehouseName, requestedShipment.getWarehouseName())
-                        .set(AfterSaleReturnShipmentDO::getWarehousePhone, requestedShipment.getWarehousePhone())
-                        .set(AfterSaleReturnShipmentDO::getWarehouseProvince, requestedShipment.getWarehouseProvince())
-                        .set(AfterSaleReturnShipmentDO::getWarehouseCity, requestedShipment.getWarehouseCity())
-                        .set(AfterSaleReturnShipmentDO::getWarehouseDistrict, requestedShipment.getWarehouseDistrict())
-                        .set(AfterSaleReturnShipmentDO::getWarehouseAddress, requestedShipment.getWarehouseAddress())
-                        .set(AfterSaleReturnShipmentDO::getAppointmentTime, requestedShipment.getAppointmentTime())
-                        .set(AfterSaleReturnShipmentDO::getPackageWeight, requestedShipment.getPackageWeight())
-                        .set(AfterSaleReturnShipmentDO::getFeePayer, requestedShipment.getFeePayer())
-                        .set(AfterSaleReturnShipmentDO::getEstimatedFee, requestedShipment.getEstimatedFee())
-                        .set(AfterSaleReturnShipmentDO::getActualFee, null)
-                        .set(AfterSaleReturnShipmentDO::getRefundDeductedFee, null)
-                        .set(AfterSaleReturnShipmentDO::getErrorCode, null)
-                        .set(AfterSaleReturnShipmentDO::getErrorMessage, null)
-                        .set(AfterSaleReturnShipmentDO::getProviderResponse, null)
-                        .set(AfterSaleReturnShipmentDO::getLastSyncTime, null)
-                        .set(AfterSaleReturnShipmentDO::getCancelledTime, null)
-                        .set(AfterSaleReturnShipmentDO::getDeliveredTime, null));
-                requestedShipment.setId(current.getId());
-                return requestedShipment;
+                preparePickup(shipment, lockedClaim, request);
+                shipmentMapper.insert(shipment);
+                return shipment;
             });
-            shipment = reserved;
-        } else {
-            final AfterSaleReturnShipmentDO requestedShipment = shipment;
-            try {
-                new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-                    preparePickup(requestedShipment, lockEligibleAfterSale(userId, afterSaleId), origin, request);
-                    shipmentMapper.insert(requestedShipment);
-                });
-            } catch (DuplicateKeyException exception) {
-                AfterSaleReturnShipmentDO latest = shipmentMapper.selectByAfterSaleId(afterSaleId);
-                if (latest != null && StrUtil.equals(latest.getIdempotencyKey(), idempotencyKey)) return latest;
-                throw exception(RETURN_SHIPMENT_ALREADY_EXISTS);
-            }
+            if (reserved != shipment) return reserved;
+        } catch (DuplicateKeyException exception) {
+            AfterSaleReturnShipmentDO duplicate = shipmentMapper.selectByAfterSaleIdAndIdempotencyKey(afterSaleId, idempotencyKey);
+            if (duplicate != null) return duplicate;
+            throw exception(RETURN_SHIPMENT_ALREADY_EXISTS);
         }
         try {
             ReturnShipmentProvider.Result result = returnShipmentProvider.create(shipment);
@@ -335,6 +272,23 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
     public AfterSaleReturnShipmentDO get(Long userId, Long afterSaleId) {
         requireAfterSaleOwner(userId, afterSaleId);
         return shipmentMapper.selectByAfterSaleId(afterSaleId);
+    }
+
+    @Override
+    public List<AfterSaleReturnShipmentDO> getCancelledShipments(Long userId, Long afterSaleId) {
+        requireAfterSaleOwner(userId, afterSaleId);
+        return shipmentMapper.selectCancelledByAfterSaleId(afterSaleId);
+    }
+
+    @Override
+    public List<AfterSaleReturnTraceDO> getCancelledShipmentTraces(Long userId, Long afterSaleId, Long shipmentId) {
+        requireAfterSaleOwner(userId, afterSaleId);
+        AfterSaleReturnShipmentDO shipment = shipmentMapper.selectById(shipmentId);
+        if (shipment == null || !ObjectUtil.equal(shipment.getAfterSaleId(), afterSaleId)
+                || shipment.statusEnum() != ReturnShipmentStatusEnum.CANCELLED) {
+            throw exception(AFTER_SALE_NOT_FOUND);
+        }
+        return traceMapper.selectListByShipmentId(shipmentId);
     }
 
     @Override
@@ -708,7 +662,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
                 && time.getMinute() == 0 && time.getSecond() == 0 && time.getNano() == 0;
     }
 
-    private void preparePickup(AfterSaleReturnShipmentDO shipment, AfterSaleDO afterSale, TradeOrderSubDO origin,
+    private void preparePickup(AfterSaleReturnShipmentDO shipment, AfterSaleDO afterSale,
                                AppReturnShipmentCreateReqVO request) {
         if (request.getReturnDescription() != null || request.getReturnMediaUrls() != null) {
             afterSaleMapper.updateById(new AfterSaleDO().setId(afterSale.getId())
@@ -721,14 +675,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
                     .setWarehouseDistrict(draft.getDistrictName().trim()).setWarehouseAddress(draft.getDetailAddress().trim());
             return;
         }
-        ReturnRecipient sender = orderSender(origin);
-        if (sender == null || afterSale.getReturnRecipientOverride() != null) {
-            applyReturnRecipient(shipment, afterSale);
-            return;
-        }
-        shipment.setWarehouseName(sender.name()).setWarehousePhone(sender.phone())
-                .setWarehouseProvince(sender.provinceName()).setWarehouseCity(sender.cityName())
-                .setWarehouseDistrict(sender.districtName()).setWarehouseAddress(sender.detailAddress());
+        applyReturnRecipient(shipment, afterSale);
     }
 
     private AfterSaleDO lockEligibleAfterSale(Long userId, Long afterSaleId) {

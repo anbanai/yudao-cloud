@@ -101,7 +101,7 @@ public class AppAfterSaleRespVO {
     @Schema(description = "待买家寄回商品时使用的退货收件信息")
     private ReturnRecipient returnRecipient;
 
-    @Schema(description = "上门取件默认收件人，来自原订单发货信息")
+    @Schema(description = "上门取件收件信息，与退货收件信息一致")
     private ReturnRecipient pickupRecipient;
 
     public record ReturnRecipient(String name, String phone, String address, String provinceName,
