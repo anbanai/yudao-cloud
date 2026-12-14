@@ -171,6 +171,20 @@ public class AfterSaleDO extends BaseDO {
     private LocalDateTime refundTime;
 
     // ========== 退货相关 ==========
+    /** 仅本次售后使用的退货地址，不回写商家默认配置。 */
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private ReturnAddress returnRecipientOverride;
+
+    @Data
+    public static class ReturnAddress {
+        private String name;
+        private String phone;
+        private String provinceName;
+        private String cityName;
+        private String districtName;
+        private String detailAddress;
+    }
+
     /**
      * 退货物流公司编号
      *

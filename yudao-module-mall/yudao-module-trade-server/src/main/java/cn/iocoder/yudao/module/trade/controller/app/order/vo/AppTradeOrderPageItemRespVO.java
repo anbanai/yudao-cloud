@@ -47,6 +47,9 @@ public class AppTradeOrderPageItemRespVO {
 
     // ========== 价格 + 支付基本信息 ==========
 
+    @Schema(description = "是否已支付")
+    private Boolean payStatus;
+
     @Schema(description = "支付订单编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1024")
     private Long payOrderId;
 
@@ -61,12 +64,18 @@ public class AppTradeOrderPageItemRespVO {
     @Schema(description = "配送方式", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     private Integer deliveryType;
 
+    @Schema(description = "发货运单号")
+    private String logisticsNo;
+
     /**
      * 订单项数组
      */
     private List<AppTradeOrderItemRespVO> items;
 
     private List<AppTradeOrderSubRespVO> subOrders;
+
+    @Schema(description = "整单包裹总数，不受列表筛选影响")
+    private Integer parcelCount;
 
     // ========== 营销基本信息 ==========
 

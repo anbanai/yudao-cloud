@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppAfterSaleCre
 import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppAfterSaleDeliveryReqVO;
 import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppAfterSalePageReqVO;
 import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppAfterSaleRespVO;
+import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppAfterSaleReturnRecipientReqVO;
 import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppReturnShipmentCreateReqVO;
 import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppReturnShipmentRespVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleDO;
@@ -69,6 +70,13 @@ public class AppAfterSaleController {
     public CommonResult<Boolean> deliveryAfterSale(@Valid @RequestBody AppAfterSaleDeliveryReqVO deliveryReqVO) {
         afterSaleService.deliveryAfterSale(getLoginUserId(), deliveryReqVO);
         return success(true);
+    }
+
+    @PutMapping("/{id}/return-recipient")
+    @Operation(summary = "修改本次售后的退货收件地址")
+    public CommonResult<AppAfterSaleRespVO.ReturnRecipient> updateReturnRecipient(@PathVariable("id") Long id,
+            @Valid @RequestBody AppAfterSaleReturnRecipientReqVO request) {
+        return success(returnShipmentService.updateReturnRecipient(getLoginUserId(), id, request));
     }
 
     @PostMapping("/{id}/return-shipment/preview")

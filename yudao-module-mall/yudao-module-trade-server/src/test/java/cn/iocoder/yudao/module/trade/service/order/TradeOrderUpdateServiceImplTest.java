@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.pay.api.order.dto.PayOrderUpdatePriceReqDTO;
 import cn.iocoder.yudao.module.pay.api.refund.PayRefundApi;
 import cn.iocoder.yudao.module.pay.api.refund.dto.PayRefundRespDTO;
 import cn.iocoder.yudao.module.pay.enums.refund.PayRefundStatusEnum;
+import cn.iocoder.yudao.module.product.api.comment.ProductCommentApi;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderRefundReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderUpdateAddressReqVO;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsWaybillMapper;
@@ -16,6 +17,7 @@ import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeWechatLogisticsWay
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsWaybillDO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderUpdatePriceReqVO;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderCreateReqVO;
+import cn.iocoder.yudao.module.trade.controller.app.order.vo.item.AppTradeOrderItemCommentCreateReqVO;
 import cn.iocoder.yudao.module.trade.convert.order.TradeOrderConvert;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
@@ -23,9 +25,8 @@ import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderItemMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderSubMapper;
+import cn.iocoder.yudao.module.trade.enums.order.TradeOrderItemAfterSaleStatusEnum;
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderStatusEnum;
-
-import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.ORDER_WECHAT_RECEIPT_UNCONFIRMED;
 import cn.iocoder.yudao.module.trade.service.price.bo.TradePriceCalculateRespBO;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -34,6 +35,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.util.List;
 import java.util.stream.IntStream;
 
+import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.ORDER_COMMENT_FAIL_ITEM_AFTER_SALE;
 import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.ORDER_WECHAT_RECEIPT_UNCONFIRMED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -44,6 +46,63 @@ import static org.mockito.Mockito.*;
 class TradeOrderUpdateServiceImplTest {
 
     private final TradeOrderUpdateServiceImpl service = new TradeOrderUpdateServiceImpl();
+
+    @Test
+    void createOrderItemCommentByMember_rejectsApplyingAndRefundedItemsInCompletedOrder() {
+        TradeOrderMapper orders = mock(TradeOrderMapper.class);
+        TradeOrderItemMapper items = mock(TradeOrderItemMapper.class);
+        ReflectionTestUtils.setField(service, "tradeOrderMapper", orders);
+        ReflectionTestUtils.setField(service, "tradeOrderItemMapper", items);
+        TradeOrderItemDO item = new TradeOrderItemDO().setId(10L).setOrderId(1L).setCommentStatus(false);
+        var order = new TradeOrderDO().setId(1L).setUserId(2L).setStatus(TradeOrderStatusEnum.COMPLETED.getStatus())
+                .setCommentStatus(false);
+        when(items.selectByIdAndUserId(10L, 2L)).thenReturn(new TradeOrderItemDO().setId(10L).setOrderId(1L)
+                .setAfterSaleStatus(TradeOrderItemAfterSaleStatusEnum.NONE.getStatus()));
+        when(orders.selectByIdForUpdate(1L)).thenReturn(order);
+        when(items.selectListByOrderIdForUpdate(1L)).thenReturn(List.of(item));
+        var request = new AppTradeOrderItemCommentCreateReqVO().setOrderItemId(10L);
+
+        for (var status : List.of(TradeOrderItemAfterSaleStatusEnum.APPLY, TradeOrderItemAfterSaleStatusEnum.SUCCESS)) {
+            item.setAfterSaleStatus(status.getStatus());
+            ServiceException error = assertThrows(ServiceException.class,
+                    () -> service.createOrderItemCommentByMember(2L, request));
+            assertThat(error.getCode()).isEqualTo(ORDER_COMMENT_FAIL_ITEM_AFTER_SALE.getCode());
+        }
+        verify(items, never()).updateById(any(TradeOrderItemDO.class));
+        verify(orders, never()).updateById(any(TradeOrderDO.class));
+    }
+
+    @Test
+    void createOrderItemCommentByMember_reviewsOtherItemsAndIgnoresRefundedItemWhenFinishing() {
+        TradeOrderMapper orders = mock(TradeOrderMapper.class);
+        TradeOrderItemMapper items = mock(TradeOrderItemMapper.class);
+        ProductCommentApi comments = mock(ProductCommentApi.class);
+        ReflectionTestUtils.setField(service, "tradeOrderMapper", orders);
+        ReflectionTestUtils.setField(service, "tradeOrderItemMapper", items);
+        ReflectionTestUtils.setField(service, "productCommentApi", comments);
+        var order = new TradeOrderDO().setId(1L).setUserId(2L).setStatus(TradeOrderStatusEnum.COMPLETED.getStatus())
+                .setCommentStatus(false);
+        var eligible = new TradeOrderItemDO().setId(10L).setOrderId(1L).setCommentStatus(false)
+                .setAfterSaleStatus(TradeOrderItemAfterSaleStatusEnum.NONE.getStatus());
+        var applying = new TradeOrderItemDO().setId(11L).setOrderId(1L).setCommentStatus(false)
+                .setAfterSaleStatus(TradeOrderItemAfterSaleStatusEnum.APPLY.getStatus());
+        var refunded = new TradeOrderItemDO().setId(12L).setOrderId(1L).setCommentStatus(false)
+                .setAfterSaleStatus(TradeOrderItemAfterSaleStatusEnum.SUCCESS.getStatus());
+        when(items.selectByIdAndUserId(10L, 2L)).thenReturn(eligible);
+        when(items.selectByIdAndUserId(11L, 2L)).thenReturn(applying);
+        when(orders.selectByIdForUpdate(1L)).thenReturn(order);
+        when(items.selectListByOrderIdForUpdate(1L)).thenReturn(List.of(eligible, applying, refunded));
+        when(comments.createComment(any())).thenReturn(CommonResult.success(100L), CommonResult.success(101L));
+
+        assertThat(service.createOrderItemCommentByMember(2L,
+                new AppTradeOrderItemCommentCreateReqVO().setOrderItemId(10L))).isEqualTo(100L);
+        verify(orders, never()).updateById(any(TradeOrderDO.class));
+        applying.setAfterSaleStatus(TradeOrderItemAfterSaleStatusEnum.NONE.getStatus());
+        assertThat(service.createOrderItemCommentByMember(2L,
+                new AppTradeOrderItemCommentCreateReqVO().setOrderItemId(11L))).isEqualTo(101L);
+        verify(orders).updateById(argThat((TradeOrderDO update) -> Boolean.TRUE.equals(update.getCommentStatus())));
+        verify(comments, times(2)).createComment(any());
+    }
 
     @Test
     void updateOrderAddress_rejectsActiveLabelAndPartlyShippedOrders() {

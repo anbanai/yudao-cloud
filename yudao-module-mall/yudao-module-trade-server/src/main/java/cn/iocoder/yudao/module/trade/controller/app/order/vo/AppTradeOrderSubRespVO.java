@@ -7,6 +7,8 @@ import java.time.LocalDateTime;
 @Data
 public class AppTradeOrderSubRespVO {
     private Long id;
+    /** 整单内的包裹序号，从 1 开始，不受列表筛选影响。 */
+    private Integer parcelIndex;
     private String no;
     private Long merchantId;
     private String merchantName;

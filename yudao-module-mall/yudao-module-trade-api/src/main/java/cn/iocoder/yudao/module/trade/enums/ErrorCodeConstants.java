@@ -52,6 +52,7 @@ public interface ErrorCodeConstants {
     ErrorCode ORDER_REFUND_FAIL_AMOUNT_EXCEEDS_REMAINING = new ErrorCode(1_011_000_045, "退款金额超过订单剩余可退金额");
     ErrorCode ORDER_REFUND_FAIL_ALREADY_CANCELLED = new ErrorCode(1_011_000_046, "订单已取消，请勿重复退款");
     ErrorCode ORDER_DELIVERY_FAIL_LOGISTICS_NO_INVALID = new ErrorCode(1_011_000_047, "物流单号不能为空，且只能包含英文字母、数字和连字符");
+    ErrorCode ORDER_COMMENT_FAIL_ITEM_AFTER_SALE = new ErrorCode(1_011_000_048, "商品正在售后或已退款，无法评价");
 
     // ========== After Sale 模块 1-011-000-100 ==========
     ErrorCode AFTER_SALE_NOT_FOUND = new ErrorCode(1_011_000_100, "售后单不存在");

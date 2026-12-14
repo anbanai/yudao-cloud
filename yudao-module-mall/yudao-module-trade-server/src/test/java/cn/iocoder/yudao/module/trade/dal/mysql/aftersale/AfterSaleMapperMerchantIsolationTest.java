@@ -30,6 +30,15 @@ class AfterSaleMapperMerchantIsolationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void testOneTimeRecipientRoundTripsOnlyOnItsAfterSale() {
+        var address = new AfterSaleDO.ReturnAddress().setName("本次收件人").setPhone("13800000000")
+                .setProvinceName("四川省").setCityName("成都市").setDistrictName("双流区").setDetailAddress("临时退货仓");
+        afterSaleMapper.updateById(new AfterSaleDO().setId(10L).setReturnRecipientOverride(address));
+        assertThat(afterSaleMapper.selectById(10L).getReturnRecipientOverride()).isEqualTo(address);
+        assertThat(afterSaleMapper.selectById(20L).getReturnRecipientOverride()).isNull();
+    }
+
+    @Test
     void testMerchantWithoutOrdersHasNoAfterSales() {
         assertThat(afterSaleMapper.selectPageByMerchantId(new AfterSalePageReqVO(), 3L).getTotal()).isZero();
         assertThat(afterSaleMapper.selectByIdAndMerchantId(10L, 3L)).isNull();

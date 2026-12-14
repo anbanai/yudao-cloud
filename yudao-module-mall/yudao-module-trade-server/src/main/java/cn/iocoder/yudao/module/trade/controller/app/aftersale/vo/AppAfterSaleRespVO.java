@@ -97,7 +97,8 @@ public class AppAfterSaleRespVO {
     @Schema(description = "待买家寄回商品时使用的退货收件信息")
     private ReturnRecipient returnRecipient;
 
-    public record ReturnRecipient(String name, String phone, String address) {}
+    public record ReturnRecipient(String name, String phone, String address, String provinceName,
+                                  String cityName, String districtName, String detailAddress) {}
 
     @Schema(description = "退货物流单号", example = "SF123456789")
     private String logisticsNo;
