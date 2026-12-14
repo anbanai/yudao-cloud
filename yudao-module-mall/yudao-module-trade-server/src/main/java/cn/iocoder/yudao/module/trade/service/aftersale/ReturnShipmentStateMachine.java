@@ -15,11 +15,11 @@ public final class ReturnShipmentStateMachine {
             // delayed create response cannot make a later, authoritative callback unusable.
             CREATING, EnumSet.of(PICKUP_PENDING, PICKED_UP, IN_TRANSIT, DELIVERED, UNKNOWN,
                     CREATE_FAILED, CANCEL_REQUESTED, EXCEPTION),
-            UNKNOWN, EnumSet.of(PICKUP_PENDING, PICKED_UP, IN_TRANSIT, DELIVERED, CREATE_FAILED, EXCEPTION),
+            UNKNOWN, EnumSet.of(PICKUP_PENDING, PICKED_UP, IN_TRANSIT, DELIVERED, CREATE_FAILED, CANCEL_REQUESTED, EXCEPTION),
             PICKUP_PENDING, EnumSet.of(PICKED_UP, IN_TRANSIT, DELIVERED, CANCEL_REQUESTED, EXCEPTION),
             PICKED_UP, EnumSet.of(IN_TRANSIT, DELIVERED, EXCEPTION),
             IN_TRANSIT, EnumSet.of(DELIVERED, EXCEPTION),
-            CANCEL_REQUESTED, EnumSet.of(CANCELLED, UNKNOWN, EXCEPTION),
+            CANCEL_REQUESTED, EnumSet.of(CANCELLED, PICKED_UP, IN_TRANSIT, DELIVERED, UNKNOWN, EXCEPTION),
             CREATE_FAILED, EnumSet.of(CREATING),
             EXCEPTION, EnumSet.of(UNKNOWN, CREATING)
     );
@@ -32,7 +32,7 @@ public final class ReturnShipmentStateMachine {
     }
 
     public static boolean canCancel(ReturnShipmentStatusEnum status) {
-        return status == CREATING || status == PICKUP_PENDING;
+        return status == CREATING || status == PICKUP_PENDING || status == UNKNOWN;
     }
 
     public static boolean canUseManualFallback(ReturnShipmentStatusEnum status) {

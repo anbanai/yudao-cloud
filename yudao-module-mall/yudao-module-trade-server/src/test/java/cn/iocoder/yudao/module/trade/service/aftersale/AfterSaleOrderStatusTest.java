@@ -20,13 +20,23 @@ import cn.iocoder.yudao.module.trade.service.message.TradeMessageService;
 import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppAfterSaleCreateReqVO;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderPageReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsAccountDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleMapper;
+import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleReturnShipmentMapper;
+import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleReturnTraceMapper;
+import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsAccountMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderItemMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderSubMapper;
 import cn.iocoder.yudao.module.trade.dal.redis.no.TradeNoRedisDAO;
 import cn.iocoder.yudao.module.trade.framework.aftersale.core.aop.AfterSaleLogAspect;
+import cn.iocoder.yudao.module.trade.enums.aftersale.AfterSaleStatusEnum;
+import cn.iocoder.yudao.module.trade.framework.logistics.returnshipment.SfReturnShipmentProvider;
+import cn.iocoder.yudao.module.trade.framework.logistics.returnshipment.ReturnShipmentProvider;
+import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfApiException;
+import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfOpenApiClient;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import cn.iocoder.yudao.module.trade.framework.order.config.TradeOrderProperties;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderQueryServiceImpl;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderUpdateServiceImpl;
@@ -65,6 +75,8 @@ class AfterSaleOrderStatusTest extends BaseDbUnitTest {
     @Resource private TradeOrderItemMapper items;
     @Resource private TradeOrderSubMapper subOrders;
     @Resource private AfterSaleMapper claims;
+    @Resource private AfterSaleReturnShipmentMapper shipments;
+    @Resource private AfterSaleReturnTraceMapper traces;
     @Resource private DataSource dataSource;
     @MockitoBean private TradeOrderUpdateServiceImpl updateProxy;
 
@@ -72,6 +84,8 @@ class AfterSaleOrderStatusTest extends BaseDbUnitTest {
     private final TradeOrderUpdateServiceImpl update = new TradeOrderUpdateServiceImpl();
     private final AfterSaleServiceImpl afterSale = new AfterSaleServiceImpl();
     private final PayRefundApi pay = mock(PayRefundApi.class);
+    private final SfOpenApiClient sf = mock(SfOpenApiClient.class);
+    private final AfterSaleReturnShipmentServiceImpl shipmentService = new AfterSaleReturnShipmentServiceImpl();
     private JdbcTemplate jdbc;
 
     @BeforeEach
@@ -88,6 +102,7 @@ class AfterSaleOrderStatusTest extends BaseDbUnitTest {
         setField(afterSale, "tradeOrderQueryService", query);
         setField(afterSale, "tradeOrderUpdateService", update);
         setField(afterSale, "tradeAfterSaleMapper", claims);
+        setField(afterSale, "transactionManager", new DataSourceTransactionManager(dataSource));
         setField(afterSale, "payRefundApi", pay);
         setField(afterSale, "returnShipmentService", mock(AfterSaleReturnShipmentService.class));
         setField(afterSale, "tradeOrderProperties", new TradeOrderProperties());
@@ -132,6 +147,171 @@ class AfterSaleOrderStatusTest extends BaseDbUnitTest {
         } finally {
             jdbc.execute("ALTER TABLE trade_order_sub RENAME COLUMN hidden_remark TO buyer_remark");
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PICKUP_PENDING", "CREATING", "UNKNOWN"})
+    void cancelAfterSale_cancelsPickupWithOriginalSfOrderBeforeClosing(String status) {
+        Long id = returnClaim(status);
+        when(sf.invoke(any(), eq("EXP_RECE_UPDATE_ORDER"), any())).thenAnswer(invocation -> {
+            assertThat(claims.selectById(id).getStatus()).isEqualTo(AfterSaleStatusEnum.SELLER_AGREE.getStatus());
+            return JsonNodeFactory.instance.objectNode().put("orderId", "YD-RET-1").put("resStatus", 2);
+        });
+
+        afterSale.cancelAfterSale(1L, id);
+
+        verify(sf).invoke(any(), eq("EXP_RECE_UPDATE_ORDER"), argThat(body ->
+                body.path("orderId").asText().equals("YD-RET-1") && body.path("dealType").asInt() == 2));
+        assertThat(shipments.selectByAfterSaleId(id).getStatus()).isEqualTo("CANCELLED");
+        assertThat(shipments.selectByAfterSaleId(id).getCancelledTime()).isNotNull();
+        assertThat(claims.selectById(id).getStatus()).isEqualTo(AfterSaleStatusEnum.BUYER_CANCEL.getStatus());
+        assertThat(items.selectById(11L).getAfterSaleId()).isNull();
+    }
+
+    @Test
+    void cancelAfterSale_rejectsAnotherBuyerBeforeContactingSf() {
+        Long id = returnClaim("PICKUP_PENDING");
+        assertThatThrownBy(() -> afterSale.cancelAfterSale(2L, id)).isInstanceOf(ServiceException.class);
+        assertThat(shipments.selectByAfterSaleId(id).getStatus()).isEqualTo("PICKUP_PENDING");
+        verifyNoInteractions(sf);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"empty", "mismatch", "rejected"})
+    void cancelAfterSale_unconfirmedCarrierResponseDoesNotCloseClaim(String scenario) {
+        Long id = returnClaim("PICKUP_PENDING");
+        var response = JsonNodeFactory.instance.objectNode();
+        if (!"empty".equals(scenario)) {
+            response.put("orderId", "mismatch".equals(scenario) ? "OTHER" : "YD-RET-1")
+                    .put("resStatus", "rejected".equals(scenario) ? 1 : 2);
+        }
+        when(sf.invoke(any(), any(), any())).thenReturn(response);
+        assertThatThrownBy(() -> afterSale.cancelAfterSale(1L, id)).isInstanceOf(ServiceException.class);
+        assertThat(items.selectById(11L).getAfterSaleId()).isEqualTo(id);
+        assertThat(shipments.selectByAfterSaleId(id).getStatus()).isEqualTo("UNKNOWN");
+    }
+
+    @Test
+    void cancelAfterSale_lateCreateResponseDoesNotReopenCancelledPickup() {
+        Long id = returnClaim("CREATE_FAILED");
+        var provider = mock(ReturnShipmentProvider.class);
+        when(provider.isAvailable()).thenReturn(true);
+        when(provider.create(any())).thenAnswer(invocation -> {
+            String orderNo = shipments.selectByAfterSaleId(id).getProviderOrderNo();
+            afterSale.cancelAfterSale(1L, id);
+            return new ReturnShipmentProvider.Result(orderNo, "SF001", "PICKUP_PENDING", "{}");
+        });
+        setField(shipmentService, "returnShipmentProvider", provider);
+        assertThat(shipmentService.retry(id).getStatus()).isEqualTo("CANCELLED");
+        verify(provider).cancel(any());
+        assertThat(shipments.selectByAfterSaleId(id).getStatus()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void cancelAfterSale_retriesInterruptedCancellationAfterTimeout() {
+        Long id = returnClaim("CANCEL_REQUESTED");
+        jdbc.update("UPDATE trade_after_sale_return_shipment SET update_time = ? WHERE after_sale_id = ?",
+                java.time.LocalDateTime.now().minusMinutes(10), id);
+        when(sf.invoke(any(), eq("EXP_RECE_UPDATE_ORDER"), any())).thenThrow(new SfApiException("8037", "订单已消单"));
+
+        afterSale.cancelAfterSale(1L, id);
+
+        verify(sf).invoke(any(), eq("EXP_RECE_UPDATE_ORDER"), any());
+        assertThat(shipments.selectByAfterSaleId(id).getStatus()).isEqualTo("CANCELLED");
+        assertThat(claims.selectById(id).getStatus()).isEqualTo(AfterSaleStatusEnum.BUYER_CANCEL.getStatus());
+    }
+
+    @Test
+    void cancelAfterSale_pickupDuringCancellationPreventsClosing() {
+        Long id = returnClaim("PICKUP_PENDING");
+        Long shipmentId = shipments.selectByAfterSaleId(id).getId();
+        when(sf.invoke(any(), eq("EXP_RECE_UPDATE_ORDER"), any())).thenAnswer(invocation -> {
+            shipmentService.syncStatus(shipmentId, "PICKED_UP", "pickup", "已揽收", null);
+            return JsonNodeFactory.instance.objectNode().put("orderId", "YD-RET-1").put("resStatus", 2);
+        });
+
+        assertThatThrownBy(() -> afterSale.cancelAfterSale(1L, id)).isInstanceOf(ServiceException.class);
+        assertThat(shipments.selectById(shipmentId).getStatus()).isEqualTo("PICKED_UP");
+        assertThat(claims.selectById(id).getStatus()).isEqualTo(AfterSaleStatusEnum.BUYER_DELIVERY.getStatus());
+        assertThat(items.selectById(11L).getAfterSaleId()).isEqualTo(id);
+    }
+
+    @Test
+    void retry_earlyPickupKeepsWaybillFromLateCreateResponse() {
+        Long id = returnClaim("CREATE_FAILED");
+        var provider = mock(ReturnShipmentProvider.class);
+        when(provider.isAvailable()).thenReturn(true);
+        when(provider.create(any())).thenAnswer(invocation -> {
+            var shipment = shipments.selectByAfterSaleId(id);
+            shipmentService.syncStatus(shipment.getId(), "PICKED_UP", "pickup", "已揽收", null);
+            return new ReturnShipmentProvider.Result(shipment.getProviderOrderNo(), "SF001", "PICKUP_PENDING", "{}");
+        });
+        setField(shipmentService, "returnShipmentProvider", provider);
+
+        var result = shipmentService.retry(id);
+        assertThat(result.getStatus()).isEqualTo("PICKED_UP");
+        assertThat(result.getWaybillNo()).isEqualTo("SF001");
+    }
+
+    @Test
+    void cancelAfterSale_timeoutKeepsClaimOpenAndAllowsRetry() {
+        Long id = returnClaim("PICKUP_PENDING");
+        when(sf.invoke(any(), any(), any())).thenThrow(new SfApiException("TIMEOUT", "timeout", true, null))
+                .thenThrow(new SfApiException("8037", "订单已消单"));
+        assertThatThrownBy(() -> afterSale.cancelAfterSale(1L, id)).isInstanceOf(ServiceException.class);
+        assertThat(claims.selectById(id).getStatus()).isEqualTo(AfterSaleStatusEnum.SELLER_AGREE.getStatus());
+        assertThat(items.selectById(11L).getAfterSaleId()).isEqualTo(id);
+        assertThat(shipments.selectByAfterSaleId(id).getErrorCode()).isEqualTo("CANCEL_UNKNOWN");
+
+        afterSale.cancelAfterSale(1L, id);
+        verify(sf, times(2)).invoke(any(), eq("EXP_RECE_UPDATE_ORDER"), any());
+        assertThat(shipments.selectByAfterSaleId(id).getStatus()).isEqualTo("CANCELLED");
+        assertThat(shipments.selectByAfterSaleId(id).getErrorCode()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PICKED_UP", "IN_TRANSIT", "DELIVERED", "CANCEL_REQUESTED"})
+    void cancelAfterSale_blocksNonCancellableShipment(String status) {
+        Long id = returnClaim(status);
+        assertThatThrownBy(() -> afterSale.cancelAfterSale(1L, id)).isInstanceOf(ServiceException.class);
+        assertThat(items.selectById(11L).getAfterSaleId()).isEqualTo(id);
+        verifyNoInteractions(sf);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"CANCELLED", "CREATE_FAILED", "NONE"})
+    void cancelAfterSale_skipsInactiveShipment(String status) {
+        Long id = returnClaim(status);
+        afterSale.cancelAfterSale(1L, id);
+        assertThat(items.selectById(11L).getAfterSaleId()).isNull();
+        verifyNoInteractions(sf);
+    }
+
+    private Long returnClaim(String status) {
+        Long id = apply(11);
+        jdbc.update("UPDATE trade_after_sale SET way = 20, status = 20 WHERE id = ?", id);
+        if (!"NONE".equals(status)) {
+            jdbc.update("""
+                    INSERT INTO trade_after_sale_return_shipment
+                        (after_sale_id, account_id, provider, provider_order_no, status, idempotency_key)
+                    VALUES (?, 9, 'SF', 'YD-RET-1', ?, 'pickup')
+                    """, id, status);
+        }
+        var accounts = mock(TradeLogisticsAccountMapper.class);
+        when(accounts.selectById(9L)).thenReturn(new TradeLogisticsAccountDO().setId(9L).setStatus(0));
+        var provider = new SfReturnShipmentProvider();
+        setField(provider, "enabled", true);
+        setField(provider, "apiServiceCode", "EXP_RECE_CREATE_ORDER");
+        setField(provider, "accountMapper", accounts);
+        setField(provider, "openApiClient", sf);
+        setField(shipmentService, "afterSaleMapper", claims);
+        setField(shipmentService, "shipmentMapper", shipments);
+        setField(shipmentService, "traceMapper", traces);
+        setField(shipmentService, "returnShipmentProvider", provider);
+        setField(shipmentService, "transactionManager", new DataSourceTransactionManager(dataSource));
+        setField(afterSale, "returnShipmentMapper", shipments);
+        setField(afterSale, "returnShipmentService", shipmentService);
+        return id;
     }
 
     @Test

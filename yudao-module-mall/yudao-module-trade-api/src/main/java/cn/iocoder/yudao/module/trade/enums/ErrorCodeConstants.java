@@ -81,6 +81,7 @@ public interface ErrorCodeConstants {
     ErrorCode RETURN_SHIPMENT_WEIGHT_INVALID = new ErrorCode(1_011_000_120, "包裹重量不符合服务商要求");
     ErrorCode RETURN_SHIPMENT_APPOINTMENT_INVALID = new ErrorCode(1_011_000_121, "预约取件时间无效");
     ErrorCode RETURN_SHIPMENT_CANCEL_NOT_ALLOWED = new ErrorCode(1_011_000_122, "当前退货物流状态不允许取消");
+    ErrorCode RETURN_SHIPMENT_CANCEL_UNCONFIRMED = new ErrorCode(1_011_000_127, "顺丰取件撤单未确认，请稍后重试或联系客服");
     ErrorCode RETURN_SHIPMENT_REFUND_FEE_NOT_READY = new ErrorCode(1_011_000_123, "退货运费尚未确认，暂不能退款");
     ErrorCode RETURN_SHIPMENT_REFUND_FEE_EXCEEDS_REFUND = new ErrorCode(1_011_000_124, "退货运费超过可退款金额，暂不能退款");
 

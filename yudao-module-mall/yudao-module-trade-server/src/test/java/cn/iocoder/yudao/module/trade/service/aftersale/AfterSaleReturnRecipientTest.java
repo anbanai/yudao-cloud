@@ -111,6 +111,7 @@ class AfterSaleReturnRecipientTest {
         when(shipments.selectByIdForUpdate(5L)).thenReturn(failed);
         when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         when(provider.create(any())).thenReturn(new ReturnShipmentProvider.Result("RET-2", "SF002", "PICKUP_PENDING", "{}"));
+        when(shipments.update(any(AfterSaleReturnShipmentDO.class), any())).thenReturn(1);
 
         assertThat(service.retry(10L).getWarehouseAddress()).isEqualTo("修改后的仓库");
     }
@@ -188,6 +189,7 @@ class AfterSaleReturnRecipientTest {
         when(feePolicy.resolve(claim)).thenReturn(ReturnShipmentFeePayerEnum.MERCHANT);
         when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         when(provider.create(any())).thenReturn(new ReturnShipmentProvider.Result("RET-1", "SF001", "PICKUP_PENDING", "{}"));
+        when(shipments.update(any(AfterSaleReturnShipmentDO.class), any())).thenReturn(1);
 
         return new AppReturnShipmentCreateReqVO().setAddressId(3L).setPackageWeight(BigDecimal.ONE)
                 .setAppointmentTime(LocalDateTime.now().plusDays(1).toLocalDate().atTime(10, 0)).setRequestNo("request-1");

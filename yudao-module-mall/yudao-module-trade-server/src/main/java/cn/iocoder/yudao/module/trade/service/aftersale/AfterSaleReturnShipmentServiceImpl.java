@@ -63,6 +63,9 @@ import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.*;
 @Slf4j
 public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipmentService {
 
+    // 超过顺丰请求超时时间后留出落库余量，允许重试因进程中断而未完成的撤单。
+    private static final int CANCEL_REQUEST_TIMEOUT_MINUTES = 2;
+
     @Value("${yudao.trade.logistics.sf.return-shipment-estimated-fee-per-kg:0}")
     private Integer estimatedFeePerKg;
 
@@ -325,8 +328,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
             shipment.setStatus(ReturnShipmentStatusEnum.UNKNOWN.name()).setErrorCode("PROVIDER_UNKNOWN")
                     .setErrorMessage("服务商响应未知，请等待系统查询或使用人工寄回");
         }
-        shipmentMapper.updateById(shipment);
-        return shipment;
+        return persistCreateResult(shipment);
     }
 
     @Override
@@ -368,34 +370,40 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
     @Override
     public void cancel(Long userId, Long afterSaleId) {
         requireAfterSaleOwner(userId, afterSaleId);
-        if (!returnShipmentProvider.isAvailable()) {
-            throw exception(RETURN_SHIPMENT_PROVIDER_UNAVAILABLE);
-        }
-        AfterSaleReturnShipmentDO shipment = markCancelRequested(afterSaleId);
-        try {
-            returnShipmentProvider.cancel(shipment);
-            shipment.setStatus(ReturnShipmentStatusEnum.CANCELLED.name()).setCancelledTime(LocalDateTime.now());
-        } catch (RuntimeException exception) {
-            shipment.setStatus(ReturnShipmentStatusEnum.UNKNOWN.name()).setErrorCode("CANCEL_UNKNOWN")
-                    .setErrorMessage(StrUtil.maxLength(exception.getMessage(), 500));
-        }
-        persistAfterProviderCall(shipment);
+        cancelPickup(afterSaleId);
     }
 
     @Override
     public void cancelAdmin(Long afterSaleId) {
+        cancelPickup(afterSaleId);
+    }
+
+    private void cancelPickup(Long afterSaleId) {
         if (!returnShipmentProvider.isAvailable()) {
-            throw exception(RETURN_SHIPMENT_PROVIDER_UNAVAILABLE);
+            throw exception(RETURN_SHIPMENT_CANCEL_UNCONFIRMED);
         }
         AfterSaleReturnShipmentDO shipment = markCancelRequested(afterSaleId);
+        LambdaUpdateWrapper<AfterSaleReturnShipmentDO> result = new LambdaUpdateWrapper<AfterSaleReturnShipmentDO>()
+                .eq(AfterSaleReturnShipmentDO::getId, shipment.getId())
+                .eq(AfterSaleReturnShipmentDO::getProviderOrderNo, shipment.getProviderOrderNo())
+                .eq(AfterSaleReturnShipmentDO::getStatus, ReturnShipmentStatusEnum.CANCEL_REQUESTED.name());
         try {
             returnShipmentProvider.cancel(shipment);
-            shipment.setStatus(ReturnShipmentStatusEnum.CANCELLED.name()).setCancelledTime(LocalDateTime.now());
         } catch (RuntimeException ex) {
-            shipment.setStatus(ReturnShipmentStatusEnum.UNKNOWN.name()).setErrorCode("CANCEL_UNKNOWN")
-                    .setErrorMessage(StrUtil.maxLength(ex.getMessage(), 500));
+            shipmentMapper.update(null, result.set(AfterSaleReturnShipmentDO::getStatus, ReturnShipmentStatusEnum.UNKNOWN.name())
+                    .set(AfterSaleReturnShipmentDO::getErrorCode, "CANCEL_UNKNOWN")
+                    .set(AfterSaleReturnShipmentDO::getErrorMessage, StrUtil.maxLength(ex.getMessage(), 500)));
+            log.warn("[cancelPickup][售后 {} 退货运单 {} 撤单未确认]", afterSaleId, shipment.getId(), ex);
+            throw exception(RETURN_SHIPMENT_CANCEL_UNCONFIRMED);
         }
-        persistAfterProviderCall(shipment);
+        int updated = shipmentMapper.update(null, result
+                .set(AfterSaleReturnShipmentDO::getStatus, ReturnShipmentStatusEnum.CANCELLED.name())
+                .set(AfterSaleReturnShipmentDO::getCancelledTime, LocalDateTime.now())
+                .set(AfterSaleReturnShipmentDO::getErrorCode, null)
+                .set(AfterSaleReturnShipmentDO::getErrorMessage, null));
+        if (updated != 1) {
+            throw exception(RETURN_SHIPMENT_CANCEL_UNCONFIRMED);
+        }
     }
 
     @Override
@@ -423,8 +431,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
             shipment.setStatus(ReturnShipmentStatusEnum.UNKNOWN.name()).setErrorCode("PROVIDER_UNKNOWN")
                     .setErrorMessage("服务商响应未知，请等待系统查询或使用人工寄回");
         }
-        persistAfterProviderCall(shipment);
-        return shipment;
+        return persistCreateResult(shipment);
     }
 
     @Override
@@ -867,11 +874,27 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
         return new TransactionTemplate(transactionManager).execute(status -> {
             AfterSaleReturnShipmentDO current = shipmentMapper.selectByAfterSaleId(afterSaleId);
             AfterSaleReturnShipmentDO shipment = current == null ? null : shipmentMapper.selectByIdForUpdate(current.getId());
-            if (shipment == null || !ReturnShipmentStateMachine.canCancel(shipment.statusEnum())) {
+            if (shipment == null) {
                 throw exception(RETURN_SHIPMENT_CANCEL_NOT_ALLOWED);
             }
+            LocalDateTime now = LocalDateTime.now();
+            if (shipment.statusEnum() == ReturnShipmentStatusEnum.CANCEL_REQUESTED) {
+                if (shipment.getUpdateTime() == null || shipment.getUpdateTime().isAfter(now.minusMinutes(CANCEL_REQUEST_TIMEOUT_MINUTES))) {
+                    throw exception(RETURN_SHIPMENT_CANCEL_UNCONFIRMED);
+                }
+            } else if (!ReturnShipmentStateMachine.canCancel(shipment.statusEnum())) {
+                throw exception(RETURN_SHIPMENT_CANCEL_NOT_ALLOWED);
+            }
+            if (StrUtil.isBlank(shipment.getProviderOrderNo())) {
+                throw exception(RETURN_SHIPMENT_CANCEL_UNCONFIRMED);
+            }
             shipment.setStatus(ReturnShipmentStatusEnum.CANCEL_REQUESTED.name());
-            shipmentMapper.updateById(shipment);
+            if (shipmentMapper.update(null, new LambdaUpdateWrapper<AfterSaleReturnShipmentDO>()
+                    .eq(AfterSaleReturnShipmentDO::getId, shipment.getId())
+                    .set(AfterSaleReturnShipmentDO::getStatus, shipment.getStatus())
+                    .set(AfterSaleReturnShipmentDO::getUpdateTime, now)) != 1) {
+                throw exception(RETURN_SHIPMENT_CANCEL_UNCONFIRMED);
+            }
             return shipment;
         });
     }
@@ -903,8 +926,25 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
         });
     }
 
-    private void persistAfterProviderCall(AfterSaleReturnShipmentDO shipment) {
-        new TransactionTemplate(transactionManager).executeWithoutResult(status -> shipmentMapper.updateById(shipment));
+    private AfterSaleReturnShipmentDO persistCreateResult(AfterSaleReturnShipmentDO shipment) {
+        // 下单和重试的迟到响应不能覆盖撤单结果、物流推进或同一行的新预约。
+        int updated = shipmentMapper.update(shipment, new LambdaUpdateWrapper<AfterSaleReturnShipmentDO>()
+                .eq(AfterSaleReturnShipmentDO::getId, shipment.getId())
+                .eq(AfterSaleReturnShipmentDO::getProviderOrderNo, shipment.getProviderOrderNo())
+                .eq(AfterSaleReturnShipmentDO::getStatus, ReturnShipmentStatusEnum.CREATING.name()));
+        if (updated == 1) {
+            return shipment;
+        }
+        // 揽收推送可能先于下单回执到达，只补齐同一次预约的运单号，不回退物流状态。
+        if (StrUtil.isNotBlank(shipment.getWaybillNo())) {
+            shipmentMapper.update(null, new LambdaUpdateWrapper<AfterSaleReturnShipmentDO>()
+                    .eq(AfterSaleReturnShipmentDO::getId, shipment.getId())
+                    .eq(AfterSaleReturnShipmentDO::getProviderOrderNo, shipment.getProviderOrderNo())
+                    .ne(AfterSaleReturnShipmentDO::getStatus, ReturnShipmentStatusEnum.CANCELLED.name())
+                    .isNull(AfterSaleReturnShipmentDO::getWaybillNo)
+                    .set(AfterSaleReturnShipmentDO::getWaybillNo, shipment.getWaybillNo()));
+        }
+        return shipmentMapper.selectById(shipment.getId());
     }
 
     private static ReceiverArea resolveArea(Integer areaId) {

@@ -47,7 +47,9 @@ import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDateTime;
@@ -81,6 +83,8 @@ public class AfterSaleServiceImpl implements AfterSaleService {
     private AfterSaleReturnShipmentMapper returnShipmentMapper;
     @Resource
     private AfterSaleReturnShipmentService returnShipmentService;
+    @Resource
+    private PlatformTransactionManager transactionManager;
     @Resource
     private TradeNoRedisDAO tradeNoRedisDAO;
 
@@ -615,12 +619,36 @@ public class AfterSaleServiceImpl implements AfterSaleService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     @AfterSaleLog(operateType = AfterSaleOperateTypeEnum.MEMBER_CANCEL)
     public void cancelAfterSale(Long userId, Long id) {
-        // 校验售后单的状态，并状态待退款
         AfterSaleDO afterSale = tradeAfterSaleMapper.selectByIdAndUserId(id, userId);
-        if (afterSale == null) {
+        validateBuyerCancellation(afterSale, userId);
+        // 顺丰调用不占用售后行锁，撤单结果独立保存，关闭售后失败后可安全重试。
+        if (hasActiveReturnShipment(afterSale)) {
+            returnShipmentService.cancel(userId, id);
+        }
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            // 预约取件和重试下单也会先锁售后单，避免并发预约后直接关闭售后。
+            AfterSaleDO locked = tradeAfterSaleMapper.selectByIdForUpdate(id);
+            validateBuyerCancellation(locked, userId);
+            if (hasActiveReturnShipment(locked)) {
+                throw exception(RETURN_SHIPMENT_CANCEL_UNCONFIRMED);
+            }
+            completeBuyerCancellation(locked);
+        });
+    }
+
+    private boolean hasActiveReturnShipment(AfterSaleDO afterSale) {
+        if (!ObjectUtil.equal(afterSale.getWay(), AfterSaleWayEnum.RETURN_AND_REFUND.getWay())) {
+            return false;
+        }
+        var shipment = returnShipmentMapper.selectByAfterSaleId(afterSale.getId());
+        return shipment != null && shipment.statusEnum() != ReturnShipmentStatusEnum.CANCELLED
+                && shipment.statusEnum() != ReturnShipmentStatusEnum.CREATE_FAILED;
+    }
+
+    private void validateBuyerCancellation(AfterSaleDO afterSale, Long userId) {
+        if (afterSale == null || ObjectUtil.notEqual(afterSale.getUserId(), userId)) {
             throw exception(AFTER_SALE_NOT_FOUND);
         }
         if (!ObjectUtils.equalsAny(afterSale.getStatus(), AfterSaleStatusEnum.APPLY.getStatus(),
@@ -628,7 +656,9 @@ public class AfterSaleServiceImpl implements AfterSaleService {
                 AfterSaleStatusEnum.BUYER_DELIVERY.getStatus())) {
             throw exception(AFTER_SALE_CANCEL_FAIL_STATUS_NOT_APPLY_OR_AGREE_OR_BUYER_DELIVERY);
         }
+    }
 
+    private void completeBuyerCancellation(AfterSaleDO afterSale) {
         // 更新售后单的状态为【已取消】
         updateAfterSaleStatus(afterSale.getId(), afterSale.getStatus(), new AfterSaleDO()
                 .setStatus(AfterSaleStatusEnum.BUYER_CANCEL.getStatus()));

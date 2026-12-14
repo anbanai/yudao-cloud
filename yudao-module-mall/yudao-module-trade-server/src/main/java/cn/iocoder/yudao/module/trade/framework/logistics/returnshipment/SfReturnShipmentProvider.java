@@ -97,7 +97,20 @@ public class SfReturnShipmentProvider implements ReturnShipmentProvider {
         TradeLogisticsAccountDO account = requireAccount(shipment);
         ObjectNode request = JsonNodeFactory.instance.objectNode().put("orderId", shipment.getProviderOrderNo())
                 .put("dealType", 2).put("language", "zh-CN");
-        openApiClient.invoke(account, SfLogisticsClient.UPDATE_ORDER, request);
+        JsonNode response;
+        try {
+            response = openApiClient.invoke(account, SfLogisticsClient.UPDATE_ORDER, request);
+        } catch (SfApiException ex) {
+            // 首次撤单成功但响应超时，重试时顺丰返回“订单已消单”。
+            if ("8037".equals(ex.getCode())) {
+                return;
+            }
+            throw ex;
+        }
+        if (response == null || response.path("resStatus").asInt() != 2
+                || !shipment.getProviderOrderNo().equals(response.path("orderId").asText())) {
+            throw new SfApiException("CANCEL_UNCONFIRMED", "顺丰未确认原订单撤单成功", true, null);
+        }
     }
 
     @Override
