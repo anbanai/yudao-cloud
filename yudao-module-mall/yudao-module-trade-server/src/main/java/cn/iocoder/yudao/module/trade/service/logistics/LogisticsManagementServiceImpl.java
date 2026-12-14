@@ -7,7 +7,6 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.infra.api.config.ConfigApi;
 import cn.iocoder.yudao.module.infra.api.file.FileApi;
-import cn.iocoder.yudao.module.product.api.merchant.ProductMerchantApi;
 import cn.iocoder.yudao.module.infra.api.file.dto.FileCreateRespDTO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.*;
 import cn.iocoder.yudao.module.trade.dal.dataobject.delivery.DeliveryExpressDO;
@@ -64,7 +63,6 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
     @Resource private TradeLogisticsPrintTaskMapper taskMapper;
     @Resource private PrintBridgeConfigFileGenerator configFileGenerator;
     @Resource private ConfigApi configApi;
-    @Resource private ProductMerchantApi productMerchantApi;
     @Value("${yudao.trade.logistics.printbridge.task-endpoint:}")
     private String printBridgeTaskEndpoint;
     @Value("${yudao.trade.logistics.printbridge.merchant-origin:}")
@@ -139,7 +137,7 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
         TradeLogisticsPrintDeviceDO device = deviceMapper.selectPendingEnrollmentForUpdate(null);
         String token = LogisticsTokenUtils.generate();
         String deviceCode = UUID.randomUUID().toString();
-        String deviceName = buildDeviceName(merchantId, deviceCode);
+        String deviceName = buildDeviceName(deviceCode);
         if (device == null) {
             device = new TradeLogisticsPrintDeviceDO().setMerchantId(null).setDeviceCode(deviceCode)
                     .setDeviceName(deviceName).setEnrollmentKey(ACTIVE_ENROLLMENT_KEY)
@@ -161,18 +159,9 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
         return toDeviceResp(device).setPending(true).setConfigFile(configFile);
     }
 
-    private String buildDeviceName(Long merchantId, String deviceCode) {
-        String suffix = deviceCode;
-        if (merchantId == null) {
-            return "打印工作站-" + suffix;
-        }
-        String merchantName = productMerchantApi.getAvailableNames(List.of(merchantId)).getCheckedData().get(merchantId);
-        if (StrUtil.isBlank(merchantName)) {
-            throw exception(LOGISTICS_DEVICE_MERCHANT_INVALID);
-        }
-        merchantName = merchantName.replaceAll("[\\p{Cc}]", " ").trim();
-        merchantName = StrUtil.sub(merchantName, 0, 91);
-        return merchantName + "-" + suffix;
+    private String buildDeviceName(String deviceCode) {
+        // PrintBridge 的设备标识统一使用 ASCII，避免商家中文名称进入桥接配置或请求头。
+        return "PrintStation-" + deviceCode;
     }
 
     @Override

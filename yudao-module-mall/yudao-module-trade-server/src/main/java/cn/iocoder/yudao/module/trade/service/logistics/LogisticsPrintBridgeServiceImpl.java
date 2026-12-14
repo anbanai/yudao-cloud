@@ -159,11 +159,8 @@ public class LogisticsPrintBridgeServiceImpl implements LogisticsPrintBridgeServ
     }
 
     private static boolean hasGeneratedWorkstationName(TradeLogisticsPrintDeviceDO device) {
-        if (StrUtil.isBlank(device.getDeviceCode()) || StrUtil.isBlank(device.getDeviceName())) {
-            return false;
-        }
-        String generatedSuffix = "-" + device.getDeviceCode();
-        return device.getDeviceName().endsWith(generatedSuffix);
+        return StrUtil.isNotBlank(device.getDeviceName())
+                && device.getDeviceName().startsWith("PrintStation-");
     }
 
     private static String sanitizeHeaderDeviceName(String value) {

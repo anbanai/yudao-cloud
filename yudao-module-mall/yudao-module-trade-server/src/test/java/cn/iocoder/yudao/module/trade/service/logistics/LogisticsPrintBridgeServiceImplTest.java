@@ -319,10 +319,10 @@ class LogisticsPrintBridgeServiceImplTest {
     }
 
     @Test
-    void pull_preservesGeneratedMerchantWorkstationName() {
+    void pull_preservesCanonicalAsciiWorkstationNameRegardlessOfDeviceCode() {
         TradeLogisticsPrintDeviceDO device = new TradeLogisticsPrintDeviceDO()
-                .setId(1L).setTenantId(9L).setStatus(0).setDeviceCode("device-123456")
-                .setDeviceName("甲的店铺-device-123456");
+                .setId(1L).setTenantId(9L).setStatus(0).setDeviceCode("adopted-device-id")
+                .setDeviceName("PrintStation-1");
         when(taskMapper.selectClaimable(eq(1L), any())).thenReturn(null);
 
         service.pull(device, "same-name-on-every-computer");

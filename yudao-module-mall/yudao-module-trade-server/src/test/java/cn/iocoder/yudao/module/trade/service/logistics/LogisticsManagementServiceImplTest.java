@@ -167,7 +167,7 @@ class LogisticsManagementServiceImplTest {
         assertThat(captor.getValue().getMerchantId()).isNull();
         assertThat(captor.getValue().getEnrollmentKey()).isEqualTo("ACTIVE");
         assertThat(captor.getValue().getDeviceCode()).doesNotStartWith("pending-");
-        assertThat(captor.getValue().getDeviceName()).startsWith("打印工作站-");
+        assertThat(captor.getValue().getDeviceName()).startsWith("PrintStation-");
         assertThat(response.getConfigFile()).isEqualTo("encrypted-config");
         assertThat(response.getEnrollmentExpiresTime()).isAfter(LocalDateTime.now().plusMinutes(9));
         verify(configFileGenerator).generate(
@@ -177,11 +177,9 @@ class LogisticsManagementServiceImplTest {
     }
 
     @Test
-    void enrollDeviceUsesMerchantNameInExportAndPersistsIt() {
+    void enrollDeviceUsesAsciiNameInExportAndPersistsIt() {
         when(deviceMapper.selectPendingEnrollmentForUpdate(null)).thenReturn(null);
         when(deviceMapper.selectDefaultEnabled(null)).thenReturn(null);
-        when(productMerchantApi.getAvailableNames(List.of(41L)))
-                .thenReturn(CommonResult.success(java.util.Map.of(41L, "甲的店铺")));
         when(configFileGenerator.generate(any(), any(), any(), any(), any(), anyLong())).thenReturn("encrypted-config");
 
         var response = service.enrollDevice(41L);
@@ -189,7 +187,8 @@ class LogisticsManagementServiceImplTest {
         var captor = org.mockito.ArgumentCaptor.forClass(TradeLogisticsPrintDeviceDO.class);
         verify(deviceMapper).insert(captor.capture());
         String deviceName = captor.getValue().getDeviceName();
-        assertThat(deviceName).startsWith("甲的店铺-");
+        assertThat(deviceName).startsWith("PrintStation-");
+        assertThat(deviceName).matches("^[A-Za-z0-9-]+$");
         assertThat(response.getDeviceName()).isEqualTo(deviceName);
         verify(configFileGenerator).generate(any(), any(), any(), eq(captor.getValue().getDeviceCode()),
                 eq(deviceName), anyLong());
