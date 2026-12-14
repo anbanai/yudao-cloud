@@ -185,6 +185,7 @@ CREATE TABLE IF NOT EXISTS "trade_after_sale"
     "refund_price"   int      NOT NULL,
     "pay_refund_id"  bigint,
     "refund_time"    varchar,
+    "return_recipient_override" varchar,
     "logistics_id"   bigint,
     "logistics_no"   varchar,
     "delivery_time"  varchar,

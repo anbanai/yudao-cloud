@@ -1,0 +1,158 @@
+package cn.iocoder.yudao.module.trade.service.aftersale;
+
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.module.member.api.address.MemberAddressApi;
+import cn.iocoder.yudao.module.member.api.address.dto.MemberAddressRespDTO;
+import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppAfterSaleReturnRecipientReqVO;
+import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppReturnShipmentCreateReqVO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnShipmentDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsAccountDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeMerchantLogisticsConfigDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
+import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleMapper;
+import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleReturnShipmentMapper;
+import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsAccountMapper;
+import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderItemMapper;
+import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderSubMapper;
+import cn.iocoder.yudao.module.trade.enums.aftersale.ReturnShipmentFeePayerEnum;
+import cn.iocoder.yudao.module.trade.framework.logistics.returnshipment.ReturnShipmentProvider;
+import cn.iocoder.yudao.module.trade.service.logistics.TradeMerchantLogisticsConfigService;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class AfterSaleReturnRecipientTest {
+
+    @InjectMocks private AfterSaleReturnShipmentServiceImpl service;
+    @Mock private AfterSaleMapper claims;
+    @Mock private AfterSaleReturnShipmentMapper shipments;
+    @Mock private TradeLogisticsAccountMapper accounts;
+    @Mock private TradeOrderItemMapper items;
+    @Mock private TradeOrderSubMapper subs;
+    @Mock private TradeMerchantLogisticsConfigService configs;
+    @Mock private MemberAddressApi addresses;
+    @Mock private ReturnShipmentProvider provider;
+    @Mock private ReturnShipmentFeePolicy feePolicy;
+    @Mock private PlatformTransactionManager transactions;
+
+    private final AfterSaleDO claim = new AfterSaleDO().setId(10L).setUserId(2L).setOrderId(1L)
+            .setOrderItemId(11L).setStatus(20).setWay(20);
+    private final AppAfterSaleReturnRecipientReqVO recipient = new AppAfterSaleReturnRecipientReqVO()
+            .setName(" 临时收件人 ").setPhone("028-12345678").setProvinceName("四川省")
+            .setCityName("成都市").setDistrictName("双流区").setDetailAddress(" 本次退货仓 ");
+
+    @Test
+    void savesOnlyOnTheOwnedClaimAndReturnsTheNormalizedAddress() {
+        when(claims.selectByIdForUpdate(10L)).thenReturn(claim);
+        var response = service.updateReturnRecipient(2L, 10L, recipient);
+        assertThat(response.address()).isEqualTo("四川省 成都市 双流区 本次退货仓");
+        assertThat(response.name()).isEqualTo("临时收件人");
+        verify(claims).updateById(argThat((AfterSaleDO update) -> update.getId() == 10L
+                && "本次退货仓".equals(update.getReturnRecipientOverride().getDetailAddress())
+                && update.getStatus() == null && update.getRefundPrice() == null));
+        verifyNoInteractions(configs, items, subs, provider);
+    }
+
+    @Test
+    void rejectsAnotherUsersClaimAndClaimsOutsideTheReturnStage() {
+        when(claims.selectByIdForUpdate(10L)).thenReturn(claim);
+        assertThatThrownBy(() -> service.updateReturnRecipient(3L, 10L, recipient)).isInstanceOf(ServiceException.class);
+        claim.setStatus(30);
+        assertThatThrownBy(() -> service.updateReturnRecipient(2L, 10L, recipient)).isInstanceOf(ServiceException.class);
+        claim.setStatus(20).setWay(10);
+        assertThatThrownBy(() -> service.updateReturnRecipient(2L, 10L, recipient)).isInstanceOf(ServiceException.class);
+        verify(claims, never()).updateById(any(AfterSaleDO.class));
+    }
+
+    @Test
+    void activeOrUnresolvedPickupMustBeCancelledBeforeEditing() {
+        when(claims.selectByIdForUpdate(10L)).thenReturn(claim);
+        for (String status : new String[]{"CREATING", "UNKNOWN", "PICKUP_PENDING", "CANCEL_REQUESTED", "PICKED_UP"}) {
+            when(shipments.selectByAfterSaleId(10L)).thenReturn(new AfterSaleReturnShipmentDO().setStatus(status));
+            assertThatThrownBy(() -> service.updateReturnRecipient(2L, 10L, recipient)).isInstanceOf(ServiceException.class);
+        }
+        verify(claims, never()).updateById(any(AfterSaleDO.class));
+    }
+
+    @Test
+    void cancelledPickupCanUseANewRecipient() {
+        when(claims.selectByIdForUpdate(10L)).thenReturn(claim);
+        when(shipments.selectByAfterSaleId(10L)).thenReturn(new AfterSaleReturnShipmentDO()
+                .setStatus("CANCELLED").setWarehouseAddress("旧地址"));
+        assertThat(service.updateReturnRecipient(2L, 10L, recipient).detailAddress()).isEqualTo("本次退货仓");
+    }
+
+    @Test
+    void retryUsesTheEditedRecipientInsteadOfTheFailedBookingAddress() {
+        claim.setReturnRecipientOverride(new AfterSaleDO.ReturnAddress().setName("新收件人")
+                .setPhone("13800000000").setProvinceName("四川省").setCityName("成都市")
+                .setDistrictName("双流区").setDetailAddress("修改后的仓库"));
+        when(provider.isAvailable()).thenReturn(true);
+        when(claims.selectById(10L)).thenReturn(claim);
+        when(claims.selectByIdForUpdate(10L)).thenReturn(claim);
+        var failed = new AfterSaleReturnShipmentDO().setId(5L).setStatus("CREATE_FAILED").setWarehouseAddress("旧仓库");
+        when(shipments.selectByAfterSaleId(10L)).thenReturn(failed);
+        when(shipments.selectByIdForUpdate(5L)).thenReturn(failed);
+        when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(provider.create(any())).thenReturn(new ReturnShipmentProvider.Result("RET-2", "SF002", "PICKUP_PENDING", "{}"));
+
+        assertThat(service.retry(10L).getWarehouseAddress()).isEqualTo("修改后的仓库");
+    }
+
+    @Test
+    void validatesRecipientFieldsAndAcceptsLandlines() {
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            var validator = factory.getValidator();
+            assertThat(validator.validate(recipient)).isEmpty();
+            recipient.setPhone("123").setDetailAddress(" ");
+            assertThat(validator.validate(recipient)).extracting(item -> item.getPropertyPath().toString())
+                    .containsExactlyInAnyOrder("phone", "detailAddress");
+        }
+    }
+
+    @Test
+    void carrierReceivesTheLatestClaimAddressWithoutChangingMerchantBilling() {
+        when(claims.selectByIdAndUserId(10L, 2L)).thenReturn(claim);
+        var lockedClaim = new AfterSaleDO().setId(10L).setUserId(2L).setStatus(20).setWay(20)
+                .setReturnRecipientOverride(new AfterSaleDO.ReturnAddress().setName("临时收件人").setPhone("028-12345678")
+                        .setProvinceName("四川省").setCityName("成都市").setDistrictName("双流区").setDetailAddress("本次退货仓"));
+        when(claims.selectByIdForUpdate(10L)).thenReturn(lockedClaim);
+        when(provider.isAvailable()).thenReturn(true);
+        when(addresses.getAddress(3L, 2L)).thenReturn(CommonResult.success(new MemberAddressRespDTO()
+                .setId(3L).setUserId(2L).setName("买家").setMobile("13800000000").setAreaId(510116).setDetailAddress("买家地址")));
+        when(accounts.selectDefaultEnabled()).thenReturn(new TradeLogisticsAccountDO().setId(4L));
+        when(items.selectById(11L)).thenReturn(new TradeOrderItemDO().setOrderId(1L).setSubOrderId(12L));
+        when(subs.selectById(12L)).thenReturn(new TradeOrderSubDO().setOrderId(1L).setMerchantId(30L));
+        var config = new TradeMerchantLogisticsConfigDO().setReturnSameAsSender(false)
+                .setReturnName("默认收件人").setReturnPhone("13900000000").setReturnAddress("默认退货仓")
+                .setMonthlyCard("merchant-card").setServiceCode("2");
+        when(configs.getRequiredReturnConfig(30L)).thenReturn(config);
+        when(feePolicy.resolve(claim)).thenReturn(ReturnShipmentFeePayerEnum.MERCHANT);
+        when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(provider.create(any())).thenReturn(new ReturnShipmentProvider.Result("RET-1", "SF001", "PICKUP_PENDING", "{}"));
+
+        var result = service.create(2L, 10L, new AppReturnShipmentCreateReqVO().setAddressId(3L)
+                .setPackageWeight(BigDecimal.ONE).setAppointmentTime(LocalDateTime.now().plusDays(1)).setRequestNo("request-1"));
+
+        assertThat(result.getWarehouseAddress()).isEqualTo("本次退货仓");
+        verify(provider).create(argThat(shipment -> "本次退货仓".equals(shipment.getWarehouseAddress())
+                && "临时收件人".equals(shipment.getWarehouseName()) && "028-12345678".equals(shipment.getWarehousePhone())
+                && "merchant-card".equals(shipment.getMonthlyCard()) && shipment.getMerchantId() == 30L));
+        assertThat(config.getReturnAddress()).isEqualTo("默认退货仓");
+    }
+}
