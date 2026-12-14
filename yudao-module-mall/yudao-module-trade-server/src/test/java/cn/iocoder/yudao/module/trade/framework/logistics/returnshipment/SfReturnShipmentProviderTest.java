@@ -49,7 +49,9 @@ class SfReturnShipmentProviderTest {
         assertThat(result.status()).isEqualTo("PICKUP_PENDING");
         var routeRegistration = ArgumentCaptor.forClass(JsonNode.class);
         verify(api).invoke(eq(account), eq(SfLogisticsClient.REGISTER_ROUTE), routeRegistration.capture());
-        assertThat(routeRegistration.getValue().path("trackingNumber").get(0).asText()).isEqualTo("SF001");
+        assertThat(routeRegistration.getValue().path("type").asText()).isEqualTo("2");
+        assertThat(routeRegistration.getValue().path("attributeNo").asText()).isEqualTo("SF001");
+        assertThat(routeRegistration.getValue().has("trackingNumber")).isFalse();
     }
 
     @Test

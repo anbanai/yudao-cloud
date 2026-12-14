@@ -125,9 +125,10 @@ public class SfReturnShipmentProvider implements ReturnShipmentProvider {
 
     /** Registers the reverse waybill for SF route pushes; route queries remain the fallback. */
     private void registerRouteBestEffort(TradeLogisticsAccountDO account, String waybillNo) {
-        ObjectNode request = JsonNodeFactory.instance.objectNode().put("trackingType", 1)
-                .put("methodType", 1).put("language", "zh-CN");
-        request.putArray("trackingNumber").add(waybillNo);
+        // EXP_RECE_REGISTER_ROUTE has its own schema. type=2 registers by SF waybill
+        // number using attributeNo. The trackingNumber array belongs to route queries.
+        ObjectNode request = JsonNodeFactory.instance.objectNode().put("type", "2")
+                .put("attributeNo", waybillNo).put("language", "zh-CN");
         try {
             openApiClient.invoke(account, SfLogisticsClient.REGISTER_ROUTE, request);
         } catch (RuntimeException exception) {
