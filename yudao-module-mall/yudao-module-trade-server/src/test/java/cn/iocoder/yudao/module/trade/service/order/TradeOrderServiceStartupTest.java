@@ -63,7 +63,7 @@ class TradeOrderServiceStartupTest {
                     PayOrderApi.class, MemberAddressApi.class, MemberLevelApi.class, ProductCommentApi.class, SocialClientApi.class,
                     PayRefundApi.class, CombinationRecordApi.class, TradeOrderProperties.class,
                     ExpressClientFactory.class, MemberUserApi.class, TradeLogisticsWaybillMapper.class,
-                    TradeLogisticsAccountMapper.class, TradeMerchantLogisticsConfigService.class,
+                    TradeLogisticsAccountMapper.class, MerchantShippingCardMapper.class, TradeMerchantLogisticsConfigService.class,
                     TradeWechatLogisticsWaybillMapper.class, TradeLogisticsPrintDeviceMapper.class,
                     MerchantShippingCardService.class,
                     TradeLogisticsPrintTaskMapper.class, TradeLogisticsTraceMapper.class, SfLogisticsClient.class,

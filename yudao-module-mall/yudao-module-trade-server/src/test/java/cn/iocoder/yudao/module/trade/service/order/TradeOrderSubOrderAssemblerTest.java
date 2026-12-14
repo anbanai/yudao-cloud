@@ -14,7 +14,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TradeOrderSubOrderAssemblerTest {
 
     @Test
-    void sameMerchantCreatesSeparateParcelsAndFreezesEachSender() {
+    void sameMerchantCreatesSeparateParcelsAndSnapshotsSenderWithoutFreezingDevice() {
         var a = new MerchantShippingCardDO().setId(7L).setName("成都仓").setMonthlyCard("SF-7")
                 .setSenderCity("成都").setSenderAddress("一号").setDefaultDeviceId(81L);
         var b = new MerchantShippingCardDO().setId(8L).setName("上海仓").setMonthlyCard("SF-8")
@@ -29,11 +29,11 @@ class TradeOrderSubOrderAssemblerTest {
         var first = groups.get(0).subOrder();
         assertThat(first.getMonthlyCard()).isEqualTo("SF-7");
         assertThat(first.getSenderCity()).isEqualTo("成都");
-        assertThat(first.getDefaultDeviceId()).isEqualTo(81L);
+        assertThat(first.getDefaultDeviceId()).isNull();
         assertThat(first.getDeliveryPrice()).isEqualTo(11);
         assertThat(first.getPayPrice()).isEqualTo(211);
         assertThat(groups.get(1).subOrder().getShippingCardId()).isEqualTo(8L);
-        assertThat(groups.get(1).subOrder().getDefaultDeviceId()).isEqualTo(82L);
+        assertThat(groups.get(1).subOrder().getDefaultDeviceId()).isNull();
     }
 
     @Test

@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsWayb
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsPrintTaskRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsTraceRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderDeliveryReqVO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
 
 import java.util.Collection;
 import java.util.List;
@@ -14,6 +15,7 @@ import java.util.Set;
 public interface LogisticsWaybillService {
     List<LogisticsPrintDeviceOptionRespVO> getPrintDeviceOptions();
     LogisticsWaybillRespVO createWaybill(LogisticsWaybillCreateReqVO request);
+    Long getCurrentDefaultDeviceId(TradeOrderSubDO subOrder);
     void reconcileWaybill(Long id);
     LogisticsWaybillRespVO getWaybill(Long id);
     List<LogisticsWaybillRespVO> getWaybills(Long orderId);

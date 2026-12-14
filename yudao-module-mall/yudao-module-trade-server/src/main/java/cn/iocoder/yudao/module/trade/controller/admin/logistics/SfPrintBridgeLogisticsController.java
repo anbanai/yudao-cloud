@@ -126,7 +126,8 @@ public class SfPrintBridgeLogisticsController {
                 result.add(new LogisticsWaybillRespVO().setOrderId(orderId).setSubOrderId(subOrder.getId())
                         .setMerchantId(subOrder.getMerchantId()).setMerchantName(subOrder.getMerchantName())
                         .setShippingCardId(subOrder.getShippingCardId()).setShippingCardName(subOrder.getShippingCardName())
-                        .setSenderCity(subOrder.getSenderCity()).setDefaultDeviceId(subOrder.getDefaultDeviceId())
+                        .setSenderCity(subOrder.getSenderCity())
+                        .setDefaultDeviceId(waybillService.getCurrentDefaultDeviceId(subOrder))
                         .setStatus("FAILED")
                         .setErrorCode(String.valueOf(exception.getCode())).setErrorMessage(exception.getMessage()));
             }

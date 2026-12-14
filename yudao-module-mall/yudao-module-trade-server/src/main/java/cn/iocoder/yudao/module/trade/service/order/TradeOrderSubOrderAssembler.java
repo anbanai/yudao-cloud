@@ -54,7 +54,7 @@ final class TradeOrderSubOrderAssembler {
             var card = first.getShippingCard();
             if (card != null) {
                 subOrder.setShippingCardId(card.getId()).setShippingCardName(card.getName())
-                        .setMonthlyCard(card.getMonthlyCard()).setDefaultDeviceId(card.getDefaultDeviceId())
+                        .setMonthlyCard(card.getMonthlyCard())
                         .setSenderName(card.getSenderName()).setSenderPhone(card.getSenderPhone())
                         .setSenderProvince(card.getSenderProvince()).setSenderCity(card.getSenderCity())
                         .setSenderDistrict(card.getSenderDistrict()).setSenderAddress(card.getSenderAddress());
