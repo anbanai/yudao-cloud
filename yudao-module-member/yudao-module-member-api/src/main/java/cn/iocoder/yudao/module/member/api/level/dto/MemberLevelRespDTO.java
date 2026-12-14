@@ -16,7 +16,7 @@ public class MemberLevelRespDTO {
     @Schema(description = "等级", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     private Integer level;
 
-    @Schema(description = "年度累计消费门槛，单位分", example = "10000")
+    @Schema(description = "等级消费门槛，单位分", example = "10000")
     private Integer consumptionThreshold;
 
     @Schema(description = "享受折扣", requiredMode = Schema.RequiredMode.REQUIRED, example = "100")

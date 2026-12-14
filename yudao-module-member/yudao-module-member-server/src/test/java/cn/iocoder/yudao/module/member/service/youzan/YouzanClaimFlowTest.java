@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.member.service.importing.*;
 import cn.iocoder.yudao.module.member.service.level.*;
 import cn.iocoder.yudao.module.member.service.point.RecoveredPointCreditService;
 import cn.iocoder.yudao.module.member.service.user.MemberUserService;
+import cn.iocoder.yudao.module.member.service.config.MemberConfigService;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -68,6 +69,7 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
     @Resource MemberLevelService levelService;
     @MockBean WeixinClaimIdentityService weixin;
     @MockBean MemberUserService profiles;
+    @MockBean MemberConfigService memberConfig;
     @MockBean MemberExperienceRecordService experience;
     private static final String MOBILE = "13800000001";
 
@@ -92,6 +94,8 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
             jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD COLUMN IF NOT EXISTS update_points BOOLEAN NOT NULL DEFAULT TRUE");
             jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD COLUMN IF NOT EXISTS update_level BOOLEAN NOT NULL DEFAULT TRUE");
         }
+        jdbc.execute("ALTER TABLE member_user ADD COLUMN IF NOT EXISTS lifetime_consumption BIGINT NOT NULL DEFAULT 0");
+        jdbc.execute("ALTER TABLE member_user ADD COLUMN IF NOT EXISTS level_cycle_start_time TIMESTAMP NULL");
         jdbc.execute("CREATE TABLE IF NOT EXISTS member_youzan_member_binding (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT NOT NULL, merchant_id BIGINT NOT NULL DEFAULT 0, mobile_hash CHAR(64) NOT NULL, user_id BIGINT NOT NULL, create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (tenant_id, merchant_id, mobile_hash))");
         jdbc.execute("create table if not exists member_point_record(id bigint auto_increment primary key,user_id bigint,biz_type int,biz_id varchar(64),point int,total_point int,title varchar(64),description varchar(255),status int,effective_time timestamp,point_calculate_price int,point_give_base int,point_give_multiplier int,creator varchar(64),updater varchar(64),create_time timestamp,update_time timestamp,deleted boolean default false,tenant_id bigint default 1)");
         jdbc.execute("create table if not exists member_level_record(id bigint auto_increment primary key,user_id bigint,level_id bigint,level int,discount_percent int,experience int,user_experience int,remark varchar(255),description varchar(255),creator varchar(64),updater varchar(64),create_time timestamp,update_time timestamp,deleted boolean default false,tenant_id bigint default 1)");

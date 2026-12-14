@@ -22,9 +22,9 @@ public class MemberLevelBaseVO {
     @NotBlank(message = "等级名称不能为空")
     private String name;
 
-    @Schema(description = "年度累计消费门槛，单位分", requiredMode = Schema.RequiredMode.REQUIRED, example = "10000")
-    @NotNull(message = "年度累计消费门槛不能为空")
-    @Range(min = 0, message = "年度消费门槛不能小于 0")
+    @Schema(description = "等级消费门槛，单位分", requiredMode = Schema.RequiredMode.REQUIRED, example = "10000")
+    @NotNull(message = "等级消费门槛不能为空")
+    @Range(min = 0, message = "等级消费门槛不能小于 0")
     private Integer consumptionThreshold;
 
     @Schema(description = "等级", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")

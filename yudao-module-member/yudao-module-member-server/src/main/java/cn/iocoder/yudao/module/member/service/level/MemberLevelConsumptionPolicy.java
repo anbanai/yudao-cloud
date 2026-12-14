@@ -10,11 +10,11 @@ final class MemberLevelConsumptionPolicy {
     private MemberLevelConsumptionPolicy() {
     }
 
-    static MemberLevelDO findHighestLevel(List<MemberLevelDO> levels, int consumption) {
+    static MemberLevelDO findHighestLevel(List<MemberLevelDO> levels, long consumption) {
         return levels.stream()
                 .filter(level -> level.getConsumptionThreshold() != null
                         && consumption >= level.getConsumptionThreshold())
-                .max(Comparator.comparing(MemberLevelDO::getLevel))
+                .max(Comparator.comparing(MemberLevelDO::getLevel, Comparator.nullsFirst(Integer::compareTo)))
                 .orElse(null);
     }
 }

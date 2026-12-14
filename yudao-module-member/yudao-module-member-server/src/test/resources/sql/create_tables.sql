@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS "member_user"
     "tag_ids"     varchar(255) NULL     DEFAULT NULL COMMENT '用户标签编号列表,以逗号分隔',
     "level_id"    bigint       NULL     DEFAULT NULL COMMENT '等级编号',
     "recovered_floor_level_id" bigint NULL,
+    "lifetime_consumption" bigint NOT NULL DEFAULT 0,
+    "level_cycle_start_time" datetime NULL,
     "experience"  bigint       NULL     DEFAULT NULL COMMENT '经验',
     "group_id"    bigint       NULL     DEFAULT NULL COMMENT '用户分组编号',
     "creator"     varchar(64)  NULL     DEFAULT '' COMMENT '创建者',

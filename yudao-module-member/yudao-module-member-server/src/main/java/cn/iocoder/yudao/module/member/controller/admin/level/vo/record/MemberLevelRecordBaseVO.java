@@ -3,6 +3,8 @@ package cn.iocoder.yudao.module.member.controller.admin.level.vo.record;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
+import java.time.LocalDateTime;
+
 import jakarta.validation.constraints.NotNull;
 
 /**
@@ -43,5 +45,18 @@ public class MemberLevelRecordBaseVO {
     @Schema(description = "描述", requiredMode = Schema.RequiredMode.REQUIRED, example = "升级为金牌会员")
     @NotNull(message = "描述不能为空")
     private String description;
+
+    @Schema(description = "保级评定周期开始时间")
+    private LocalDateTime reviewPeriodStart;
+    @Schema(description = "保级评定周期结束时间")
+    private LocalDateTime reviewPeriodEnd;
+    @Schema(description = "保级评定周期内净消费，单位分")
+    private Long reviewConsumption;
+    @Schema(description = "评定时的等级消费门槛，单位分")
+    private Integer reviewThreshold;
+    @Schema(description = "评定时的周期天数")
+    private Integer reviewPeriodDays;
+    @Schema(description = "评定结果")
+    private String reviewResult;
 
 }

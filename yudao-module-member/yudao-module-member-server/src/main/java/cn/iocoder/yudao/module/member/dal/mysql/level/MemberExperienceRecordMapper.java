@@ -25,16 +25,16 @@ public interface MemberExperienceRecordMapper extends BaseMapperX<MemberExperien
             + "WHERE user_id = #{userId} AND deleted = FALSE AND biz_type IN (11, 12, 13, 14) "
             + "AND create_time >= #{startTime}";
 
-    default Integer selectAnnualNetConsumption(Long userId) {
-        return selectNetConsumptionSince(userId, LocalDateTime.now().minusYears(1));
-    }
+    @Select("SELECT COALESCE(SUM(experience), 0) FROM member_experience_record "
+            + "WHERE user_id = #{userId} AND deleted = FALSE AND biz_type IN (11, 12, 13, 14)")
+    Long selectLifetimeNetConsumption(@Param("userId") Long userId);
 
     @Select(NET_CONSUMPTION_SINCE)
-    Integer selectNetConsumptionSince(@Param("userId") Long userId,
+    Long selectNetConsumptionSince(@Param("userId") Long userId,
                                       @Param("startTime") LocalDateTime startTime);
 
     @Select(NET_CONSUMPTION_SINCE + " AND create_time < #{endTime}")
-    Integer selectNetConsumptionBetween(@Param("userId") Long userId,
+    Long selectNetConsumptionBetween(@Param("userId") Long userId,
                                         @Param("startTime") LocalDateTime startTime,
                                         @Param("endTime") LocalDateTime endTime);
 

@@ -7,11 +7,12 @@ import cn.iocoder.yudao.module.member.dal.dataobject.level.MemberLevelRecordDO;
 import cn.iocoder.yudao.module.member.dal.dataobject.user.MemberUserDO;
 import cn.iocoder.yudao.module.member.dal.mysql.benefit.MemberBenefitDefinitionMapper;
 import cn.iocoder.yudao.module.member.dal.mysql.benefit.MemberLevelBenefitMapper;
-import cn.iocoder.yudao.module.member.dal.mysql.level.MemberExperienceRecordMapper;
 import cn.iocoder.yudao.module.member.dal.mysql.level.MemberLevelRecordMapper;
 import cn.iocoder.yudao.module.member.controller.app.benefits.vo.AppMemberBenefitRespVO;
 import cn.iocoder.yudao.module.member.service.level.MemberLevelService;
 import cn.iocoder.yudao.module.member.service.user.MemberUserService;
+import cn.iocoder.yudao.module.member.service.config.MemberConfigService;
+import cn.iocoder.yudao.module.member.dal.dataobject.config.MemberConfigDO;
 import cn.iocoder.yudao.module.member.service.youzan.YouzanAssetClaimService;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -33,13 +34,13 @@ class AppMemberBenefitsControllerTest extends BaseMockitoUnitTest {
     private AppMemberBenefitsController controller;
     @Mock
     private MemberUserService users;
+    @Mock private MemberConfigService configs;
     @Mock
     private MemberLevelService levels;
     @Mock
     private YouzanAssetClaimService claims;
     @Mock private MemberBenefitDefinitionMapper definitions;
     @Mock private MemberLevelBenefitMapper bindings;
-    @Mock private MemberExperienceRecordMapper experienceRecords;
     @Mock private MemberLevelRecordMapper levelRecords;
 
     @org.junit.jupiter.api.Test
@@ -53,7 +54,7 @@ class AppMemberBenefitsControllerTest extends BaseMockitoUnitTest {
                 .id(23L).code("FREE_SHIPPING").name("免邮权益").status(0)
                 .popupEnabled(true).popupImageUrl("/member/benefit-popup.png").build()));
         when(bindings.selectList(any())).thenReturn(List.of());
-        when(experienceRecords.selectAnnualNetConsumption(7L)).thenReturn(0);
+        when(configs.getConfig()).thenReturn(MemberConfigDO.builder().levelReviewPeriodDays(365).build());
         when(claims.hasCompletedRecovery(user)).thenReturn(false);
 
         AppMemberBenefitRespVO benefit = controller.getOverview().getCheckedData().getBenefits().get(0);
@@ -78,10 +79,10 @@ class AppMemberBenefitsControllerTest extends BaseMockitoUnitTest {
         when(levelRecords.selectOne(any())).thenReturn(record);
         when(definitions.selectList(any())).thenReturn(List.of());
         when(bindings.selectList(any())).thenReturn(List.of());
-        when(experienceRecords.selectAnnualNetConsumption(7L)).thenReturn(0);
+        when(configs.getConfig()).thenReturn(MemberConfigDO.builder().levelReviewPeriodDays(365).build());
         when(claims.hasCompletedRecovery(user)).thenReturn(false);
 
-        assertEquals(periodStart.plusYears(1), controller.getOverview().getCheckedData().getLevelExpireTime());
+        assertEquals(periodStart.plusDays(365), controller.getOverview().getCheckedData().getLevelExpireTime());
     }
 
     @ParameterizedTest
@@ -94,7 +95,7 @@ class AppMemberBenefitsControllerTest extends BaseMockitoUnitTest {
                 .id(12L).level(3).consumptionThreshold(10000).build()));
         when(definitions.selectList(any())).thenReturn(List.of());
         when(bindings.selectList(any())).thenReturn(List.of());
-        when(experienceRecords.selectAnnualNetConsumption(null)).thenReturn(0);
+        when(configs.getConfig()).thenReturn(MemberConfigDO.builder().levelReviewPeriodDays(365).build());
 
         assertEquals(expected, controller.getOverview().getCheckedData().getPointTradeGiveMultiplier());
     }

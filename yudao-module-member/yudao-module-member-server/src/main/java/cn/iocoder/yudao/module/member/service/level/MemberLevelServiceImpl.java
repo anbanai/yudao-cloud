@@ -19,6 +19,7 @@ import cn.iocoder.yudao.module.member.dal.mysql.level.MemberLevelRecordMapper;
 import cn.iocoder.yudao.module.member.dal.mysql.user.MemberUserMapper;
 import cn.iocoder.yudao.module.member.enums.MemberExperienceBizTypeEnum;
 import cn.iocoder.yudao.module.member.service.user.MemberUserService;
+import cn.iocoder.yudao.module.member.service.config.MemberConfigService;
 import com.google.common.annotations.VisibleForTesting;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -57,6 +58,8 @@ public class MemberLevelServiceImpl implements MemberLevelService {
     private MemberExperienceRecordService memberExperienceRecordService;
     @Resource
     private MemberUserService memberUserService;
+    @Resource
+    private MemberConfigService memberConfigService;
     @Resource
     private MemberUserMapper memberUserMapper;
     @Resource
@@ -202,6 +205,8 @@ public class MemberLevelServiceImpl implements MemberLevelService {
 
         memberUserService.updateUserLevel(user.getId(), updateReqVO.getLevelId(),
                 levelRecord.getUserExperience());
+        memberUserMapper.updateById(new MemberUserDO().setId(user.getId())
+                .setLevelCycleStartTime(LocalDateTime.now()));
 
         // 给会员发送等级变动消息
         notifyMemberLevelChange(user.getId(), memberLevel);
@@ -229,7 +234,7 @@ public class MemberLevelServiceImpl implements MemberLevelService {
             return null;
         }
         if (memberUserMapper.updateById(new MemberUserDO().setId(userId).setLevelId(snapshotLevelId)
-                .setRecoveredFloorLevelId(snapshotLevelId)) != 1) {
+                .setRecoveredFloorLevelId(snapshotLevelId).setLevelCycleStartTime(LocalDateTime.now())) != 1) {
             throw exception(USER_NOT_EXISTS);
         }
         MemberLevelRecordDO record = MemberLevelRecordConvert.INSTANCE.copyTo(restored, new MemberLevelRecordDO());
@@ -264,10 +269,13 @@ public class MemberLevelServiceImpl implements MemberLevelService {
         memberExperienceRecordService.createExperienceRecord(userId, experience, userExperience,
                 bizType, bizId);
 
-        // 订单支付时按近 12 个月的净消费金额检查升级。
+        // 仅订单支付影响终身累计净消费升级；退款只影响后续保级评定，不立即降级。
+        Long lifetimeConsumption = orderEvent
+                ? ObjUtil.defaultIfNull(memberExperienceRecordMapper.selectLifetimeNetConsumption(userId), 0L)
+                : null;
         MemberLevelDO newLevel = bizType == MemberExperienceBizTypeEnum.ORDER_GIVE
                 ? MemberLevelConsumptionPolicy.findHighestLevel(getEnableLevelList(),
-                        ObjUtil.defaultIfNull(memberExperienceRecordMapper.selectAnnualNetConsumption(userId), 0))
+                        ObjUtil.defaultIfNull(lifetimeConsumption, 0L))
                 : null;
         MemberLevelDO currentLevel = getLevel(user.getLevelId());
         if (newLevel != null && currentLevel != null && newLevel.getLevel() <= currentLevel.getLevel()) {
@@ -283,68 +291,85 @@ public class MemberLevelServiceImpl implements MemberLevelService {
             notifyMemberLevelChange(userId, newLevel);
         }
 
-        // 3. 更新会员表上的等级编号、经验值
+        // 3. 更新会员表上的等级、经验及累计净消费；只有等级真正变化时才重置周期起点。
         memberUserService.updateUserLevel(user.getId(), levelRecord.getLevelId(), userExperience);
+        if (orderEvent) {
+            MemberUserDO update = new MemberUserDO().setId(userId).setLifetimeConsumption(lifetimeConsumption);
+            if (newLevel != null) {
+                update.setLevelCycleStartTime(LocalDateTime.now());
+            }
+            memberUserMapper.updateById(update);
+        }
     }
 
     @Override
-    public void processAnnualRetention() {
+    public void processTierRetention() {
         LocalDateTime now = LocalDateTime.now();
+        var memberConfig = memberConfigService.getConfig();
+        Integer periodDays = memberConfig == null ? null : memberConfig.getLevelReviewPeriodDays();
+        if (periodDays == null || periodDays <= 0) {
+            throw new IllegalStateException("会员等级保级周期配置缺失或无效");
+        }
         TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
         long lastUserId = 0;
         while (true) {
             List<MemberUserDO> users = memberUserMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<MemberUserDO>()
-                    .gt(MemberUserDO::getId, lastUserId).orderByAsc(MemberUserDO::getId).last("LIMIT 500"));
+                    .gt(MemberUserDO::getId, lastUserId).isNotNull(MemberUserDO::getLevelId)
+                    .ne(MemberUserDO::getLevelId, 0L).orderByAsc(MemberUserDO::getId).last("LIMIT 500"));
             if (users.isEmpty()) {
                 return;
             }
             for (MemberUserDO listedUser : users) {
                 lastUserId = listedUser.getId();
                 try {
-                    transactionTemplate.executeWithoutResult(status -> processAnnualRetentionUser(listedUser.getId(), now));
+                    transactionTemplate.executeWithoutResult(status -> processRetentionUser(listedUser.getId(), now, periodDays));
                 } catch (RuntimeException exception) {
-                    log.warn("[processAnnualRetention][userId({}) failed]", listedUser.getId(), exception);
+                    log.warn("[processTierRetention][userId({}) failed]", listedUser.getId(), exception);
                 }
             }
         }
     }
 
-    private void processAnnualRetentionUser(Long userId, LocalDateTime now) {
+    private void processRetentionUser(Long userId, LocalDateTime now, int periodDays) {
         MemberUserDO user = memberUserService.getUserForUpdate(userId);
         MemberLevelDO current = user == null ? null : getLevel(user.getLevelId());
         if (current == null || current.getConsumptionThreshold() == null) {
             return;
         }
-        MemberLevelRecordDO latestLevelRecord = memberLevelRecordMapper.selectOne(
-                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<MemberLevelRecordDO>()
-                        .eq(MemberLevelRecordDO::getUserId, userId)
-                        .eq(MemberLevelRecordDO::getLevelId, current.getId())
-                        .orderByDesc(MemberLevelRecordDO::getId).last("LIMIT 1"));
-        LocalDateTime periodStart = latestLevelRecord == null
-                ? user.getCreateTime() : latestLevelRecord.getCreateTime();
-        if (periodStart == null || now.isBefore(periodStart.plusYears(1))) {
+        LocalDateTime periodStart = user.getLevelCycleStartTime();
+        if (periodStart == null) {
+            periodStart = user.getCreateTime();
+        }
+        if (periodStart == null || now.isBefore(periodStart.plusDays(periodDays))) {
             return;
         }
-        LocalDateTime periodEnd = periodStart.plusYears(1);
-        int annualConsumption = ObjUtil.defaultIfNull(
-                memberExperienceRecordMapper.selectNetConsumptionBetween(userId, periodStart, periodEnd), 0);
-        MemberLevelDO renewedLevel = current;
-        if (annualConsumption < current.getConsumptionThreshold()) {
-            renewedLevel = getEnableLevelList().stream()
-                    .filter(level -> level.getLevel() < current.getLevel())
+        LocalDateTime periodEnd = periodStart.plusDays(periodDays);
+        long cycleConsumption = ObjUtil.defaultIfNull(
+                memberExperienceRecordMapper.selectNetConsumptionBetween(userId, periodStart, periodEnd), 0L);
+        MemberLevelDO resultingLevel = current;
+        String description;
+        if (cycleConsumption < current.getConsumptionThreshold()) {
+            resultingLevel = getEnableLevelList().stream()
+                    .filter(level -> level.getLevel() != null && current.getLevel() != null
+                            && level.getLevel() < current.getLevel())
                     .max(Comparator.comparing(MemberLevelDO::getLevel)).orElse(null);
+            description = "保级周期消费未达标，会员等级降级";
+        } else {
+            description = "保级周期消费达标，保留会员等级";
         }
-        MemberLevelRecordDO renewalRecord = new MemberLevelRecordDO().setUserId(userId)
-                .setExperience(0).setUserExperience(ObjUtil.defaultIfNull(user.getExperience(), 0))
-                .setDescription(renewedLevel == current ? "年度消费达标，保留会员等级" : "年度消费未达标，会员等级降级");
-        if (renewedLevel != null) {
-            MemberLevelRecordConvert.INSTANCE.copyTo(renewedLevel, renewalRecord);
-        }
-        renewalRecord.setUserId(userId).setExperience(0)
+        MemberLevelRecordDO record = new MemberLevelRecordDO().setUserId(userId).setExperience(0)
                 .setUserExperience(ObjUtil.defaultIfNull(user.getExperience(), 0))
-                .setDescription(renewedLevel == current ? "年度消费达标，保留会员等级" : "年度消费未达标，会员等级降级");
-        memberLevelRecordService.createLevelRecord(renewalRecord);
-        memberUserService.updateUserLevel(userId, renewedLevel == null ? null : renewedLevel.getId(), user.getExperience());
+                .setDescription(description)
+                .setReviewPeriodStart(periodStart).setReviewPeriodEnd(periodEnd)
+                .setReviewConsumption(cycleConsumption).setReviewThreshold(current.getConsumptionThreshold())
+                .setReviewPeriodDays(periodDays)
+                .setReviewResult(resultingLevel == current ? "RETAINED" : "DOWNGRADED");
+        if (resultingLevel != null) {
+            MemberLevelRecordConvert.INSTANCE.copyTo(resultingLevel, record);
+        }
+        memberLevelRecordService.createLevelRecord(record);
+        memberUserService.updateUserLevel(userId, resultingLevel == null ? null : resultingLevel.getId(), user.getExperience());
+        memberUserMapper.updateById(new MemberUserDO().setId(userId).setLevelCycleStartTime(periodEnd));
     }
 
     private void notifyMemberLevelChange(Long userId, MemberLevelDO level) {

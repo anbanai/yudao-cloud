@@ -22,4 +22,7 @@ public class MemberConfigRespDTO {
     @Schema(description = "订单赠送积分发放时机，1 支付后，2 收货后", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     private Integer pointTradeGiveTiming;
 
+    @Schema(description = "会员等级保级评定周期，单位：天", requiredMode = Schema.RequiredMode.REQUIRED, example = "365")
+    private Integer levelReviewPeriodDays;
+
 }

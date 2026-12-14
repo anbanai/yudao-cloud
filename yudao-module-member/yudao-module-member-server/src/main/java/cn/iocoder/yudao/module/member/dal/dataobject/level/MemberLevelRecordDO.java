@@ -7,6 +7,8 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.*;
 
+import java.time.LocalDateTime;
+
 /**
  * 会员等级记录 DO
  *
@@ -67,5 +69,17 @@ public class MemberLevelRecordDO extends BaseDO {
      * 描述
      */
     private String description;
+    /** Retention review window start, null for non-review level changes. */
+    private LocalDateTime reviewPeriodStart;
+    /** Retention review window end, null for non-review level changes. */
+    private LocalDateTime reviewPeriodEnd;
+    /** Net eligible spend during the review window, in fen. */
+    private Long reviewConsumption;
+    /** Configured threshold snapshotted at review time, in fen. */
+    private Integer reviewThreshold;
+    /** Configured review period snapshotted at review time, in days. */
+    private Integer reviewPeriodDays;
+    /** Whether the member retained or downgraded in the review. */
+    private String reviewResult;
 
 }

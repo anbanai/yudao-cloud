@@ -10,11 +10,11 @@ import cn.iocoder.yudao.module.member.dal.dataobject.benefit.MemberBenefitDefini
 import cn.iocoder.yudao.module.member.dal.dataobject.benefit.MemberLevelBenefitDO;
 import cn.iocoder.yudao.module.member.dal.mysql.benefit.MemberBenefitDefinitionMapper;
 import cn.iocoder.yudao.module.member.dal.mysql.benefit.MemberLevelBenefitMapper;
-import cn.iocoder.yudao.module.member.dal.mysql.level.MemberExperienceRecordMapper;
 import cn.iocoder.yudao.module.member.dal.mysql.level.MemberLevelRecordMapper;
 import cn.iocoder.yudao.module.member.dal.dataobject.user.MemberUserDO;
 import cn.iocoder.yudao.module.member.service.level.MemberLevelService;
 import cn.iocoder.yudao.module.member.service.user.MemberUserService;
+import cn.iocoder.yudao.module.member.service.config.MemberConfigService;
 import cn.iocoder.yudao.module.member.service.youzan.YouzanAssetClaimService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -44,6 +44,8 @@ public class AppMemberBenefitsController {
     @Resource
     private MemberUserService userService;
     @Resource
+    private MemberConfigService configService;
+    @Resource
     private MemberLevelService levelService;
     @Resource
     private YouzanAssetClaimService claimService;
@@ -51,8 +53,6 @@ public class AppMemberBenefitsController {
     private MemberBenefitDefinitionMapper benefitDefinitionMapper;
     @Resource
     private MemberLevelBenefitMapper levelBenefitMapper;
-    @Resource
-    private MemberExperienceRecordMapper experienceRecordMapper;
     @Resource
     private MemberLevelRecordMapper levelRecordMapper;
 
@@ -82,11 +82,12 @@ public class AppMemberBenefitsController {
         result.setNickname(user.getNickname());
         result.setAvatar(user.getAvatar());
         result.setPoint(user.getPoint());
-        result.setConsumption(Objects.requireNonNullElse(experienceRecordMapper.selectAnnualNetConsumption(user.getId()), 0));
         result.setConsumptionThreshold(level == null ? 0 : Objects.requireNonNullElse(level.getConsumptionThreshold(), 0));
         result.setLevelIcon(level == null ? null : level.getIcon());
         result.setLevelBackgroundUrl(level == null ? null : level.getBackgroundUrl());
         result.setLevelExpireTime(findLevelExpireTime(user, level));
+        var memberConfig = configService.getConfig();
+        result.setLevelReviewPeriodDays(memberConfig == null ? null : memberConfig.getLevelReviewPeriodDays());
         result.setBenefits(level == null ? Collections.emptyList() : buildBenefits(level));
         result.setLevels(levelService.getEnableLevelList().stream()
                 .sorted(Comparator.comparing(MemberLevelDO::getLevel))
@@ -102,13 +103,21 @@ public class AppMemberBenefitsController {
         if (user.getId() == null || level == null || level.getId() == null) {
             return null;
         }
-        MemberLevelRecordDO latestRecord = levelRecordMapper.selectOne(
-                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<MemberLevelRecordDO>()
-                        .eq(MemberLevelRecordDO::getUserId, user.getId())
-                        .eq(MemberLevelRecordDO::getLevelId, level.getId())
-                        .orderByDesc(MemberLevelRecordDO::getId).last("LIMIT 1"));
-        LocalDateTime periodStart = latestRecord == null ? user.getCreateTime() : latestRecord.getCreateTime();
-        return periodStart == null ? null : periodStart.plusYears(1);
+        LocalDateTime periodStart = user.getLevelCycleStartTime();
+        if (periodStart == null) {
+            MemberLevelRecordDO latestRecord = levelRecordMapper.selectOne(
+                    new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<MemberLevelRecordDO>()
+                            .eq(MemberLevelRecordDO::getUserId, user.getId())
+                            .eq(MemberLevelRecordDO::getLevelId, level.getId())
+                            .orderByDesc(MemberLevelRecordDO::getId).last("LIMIT 1"));
+            periodStart = latestRecord == null ? user.getCreateTime() : latestRecord.getCreateTime();
+        }
+        var config = configService.getConfig();
+        if (periodStart == null || config == null || config.getLevelReviewPeriodDays() == null
+                || config.getLevelReviewPeriodDays() <= 0) {
+            return null;
+        }
+        return periodStart.plusDays(config.getLevelReviewPeriodDays());
     }
 
     private List<AppMemberBenefitRespVO> buildBenefits(MemberLevelDO level) {

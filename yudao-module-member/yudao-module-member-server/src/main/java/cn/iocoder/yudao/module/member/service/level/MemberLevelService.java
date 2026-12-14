@@ -102,7 +102,7 @@ public interface MemberLevelService {
      */
     void addExperience(Long userId, Integer experience, MemberExperienceBizTypeEnum bizType, String bizId);
 
-    /** Process annual membership retention and downgrade members who missed the current level threshold. */
-    void processAnnualRetention();
+    /** Scan members whose configured tier-retention period has elapsed and apply one-step retention/downgrade. */
+    void processTierRetention();
 
 }

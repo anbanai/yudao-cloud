@@ -18,7 +18,7 @@ public class MemberBenefitJob {
     @TenantJob
     public String processPeriods() {
         benefitService.processPeriods();
-        levelService.processAnnualRetention();
+        levelService.processTierRetention();
         return "会员权益周期任务执行完成";
     }
 }

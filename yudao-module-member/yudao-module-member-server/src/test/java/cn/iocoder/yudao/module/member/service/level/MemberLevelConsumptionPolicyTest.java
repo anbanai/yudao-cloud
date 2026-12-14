@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class MemberLevelConsumptionPolicyTest {
 
     @Test
-    void testFindHighestLevelWithinAnnualConsumption() {
+    void testFindHighestLevelWithinConfiguredConsumption() {
         List<MemberLevelDO> levels = List.of(
                 MemberLevelDO.builder().id(1L).level(1).consumptionThreshold(0).build(),
                 MemberLevelDO.builder().id(2L).level(2).consumptionThreshold(100).build(),

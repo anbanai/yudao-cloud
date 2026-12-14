@@ -34,6 +34,15 @@ public class MemberConfigServiceImpl implements MemberConfigService {
         } else if (MemberPointGiveTimingEnum.getByType(saveReqVO.getPointTradeGiveTiming()) == null) {
             throw new IllegalArgumentException("不支持的积分发放时机");
         }
+        if (saveReqVO.getLevelReviewPeriodDays() == null) {
+            if (dbConfig == null || dbConfig.getLevelReviewPeriodDays() == null) {
+                throw new IllegalArgumentException("会员等级保级周期配置缺失");
+            }
+            saveReqVO.setLevelReviewPeriodDays(dbConfig.getLevelReviewPeriodDays());
+        }
+        if (saveReqVO.getLevelReviewPeriodDays() <= 0) {
+            throw new IllegalArgumentException("会员等级保级周期必须大于 0");
+        }
         // 存在，则进行更新
         if (dbConfig != null) {
             memberConfigMapper.updateById(MemberConfigConvert.INSTANCE.convert(saveReqVO).setId(dbConfig.getId()));

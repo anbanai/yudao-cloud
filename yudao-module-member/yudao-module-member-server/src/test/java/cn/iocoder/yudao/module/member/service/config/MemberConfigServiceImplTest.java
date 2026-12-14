@@ -23,6 +23,7 @@ class MemberConfigServiceImplTest {
         when(mapper.selectList()).thenReturn(List.of(MemberConfigDO.builder()
                 .id(1L)
                 .pointTradeGiveTiming(MemberPointGiveTimingEnum.RECEIVE.getType())
+                .levelReviewPeriodDays(365)
                 .build()));
         MemberConfigServiceImpl service = new MemberConfigServiceImpl();
         ReflectionTestUtils.setField(service, "memberConfigMapper", mapper);
@@ -37,6 +38,7 @@ class MemberConfigServiceImplTest {
         ArgumentCaptor<MemberConfigDO> captor = ArgumentCaptor.forClass(MemberConfigDO.class);
         verify(mapper).updateById(captor.capture());
         assertEquals(MemberPointGiveTimingEnum.RECEIVE.getType(), captor.getValue().getPointTradeGiveTiming());
+        assertEquals(365, captor.getValue().getLevelReviewPeriodDays());
     }
 
 }

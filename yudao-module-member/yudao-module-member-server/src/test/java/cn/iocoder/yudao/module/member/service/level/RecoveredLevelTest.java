@@ -11,6 +11,8 @@ import cn.iocoder.yudao.module.member.dal.dataobject.user.MemberUserDO;
 import cn.iocoder.yudao.module.member.dal.mysql.user.MemberUserMapper;
 import cn.iocoder.yudao.module.member.enums.MemberExperienceBizTypeEnum;
 import cn.iocoder.yudao.module.member.service.user.MemberUserService;
+import cn.iocoder.yudao.module.member.service.config.MemberConfigService;
+import cn.iocoder.yudao.module.member.dal.dataobject.config.MemberConfigDO;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +33,7 @@ class RecoveredLevelTest extends BaseDbUnitTest {
     @Resource private javax.sql.DataSource dataSource;
     @Resource private PlatformTransactionManager transactions;
     @MockBean private MemberUserService userService;
+    @MockBean private MemberConfigService memberConfigService;
     @SpyBean private MemberExperienceRecordServiceImpl experienceRecords;
     @MockBean private MemberLevelRecordService levelRecords;
 
@@ -45,6 +48,7 @@ class RecoveredLevelTest extends BaseDbUnitTest {
         }
         jdbc.update("INSERT INTO member_user (id,mobile,status,register_ip,experience,level_id,point) VALUES (11,'synthetic',0,'test',120,42,30)");
         when(userService.getUserForUpdate(11L)).thenAnswer(call -> users.selectByIdForUpdate(11L));
+        when(memberConfigService.getConfig()).thenReturn(MemberConfigDO.builder().levelReviewPeriodDays(365).build());
         doAnswer(call -> users.updateById(new MemberUserDO().setId(11L).setLevelId(call.getArgument(1)).setExperience(call.getArgument(2))))
                 .when(userService).updateUserLevel(eq(11L), anyLong(), anyInt());
     }
@@ -85,18 +89,20 @@ class RecoveredLevelTest extends BaseDbUnitTest {
     }
 
     @Test
-    void onlyNetOrderPaymentsInPastTwelveMonthsQualifyForUpgrade() {
+    void lifetimeNetOrderPaymentsQualifyForUpgrade() {
         var jdbc = new JdbcTemplate(dataSource);
         jdbc.update("INSERT INTO member_experience_record (user_id,biz_type,biz_id,experience,total_experience,create_time)"
                 + " VALUES (11,11,'old',5000,5000,?)", java.time.LocalDateTime.now().minusMonths(13));
         levels.addExperience(11L, 5000, MemberExperienceBizTypeEnum.SIGN_IN, "sign");
         check(42, 5120);
         levels.addExperience(11L, 500, MemberExperienceBizTypeEnum.ORDER_GIVE, "payment1");
+        check(23, 5620);
         levels.addExperience(11L, 200, MemberExperienceBizTypeEnum.ORDER_GIVE_CANCEL_ITEM, "refund");
+        check(23, 5420);
         levels.addExperience(11L, 699, MemberExperienceBizTypeEnum.ORDER_GIVE, "payment2");
-        check(42, 6119);
+        check(23, 6119);
         levels.addExperience(11L, 1, MemberExperienceBizTypeEnum.ORDER_GIVE, "payment3");
-        check(37, 6120);
+        check(23, 6120);
     }
 
     @Test
@@ -116,10 +122,44 @@ class RecoveredLevelTest extends BaseDbUnitTest {
         check(42, 1119);
         levels.addExperience(11L, 1, MemberExperienceBizTypeEnum.ORDER_GIVE, "another");
         check(37, 1120);
+        assertEquals(1000L, users.selectById(11L).getLifetimeConsumption());
+        assertNotNull(users.selectById(11L).getLevelCycleStartTime());
         var recentPayment = new JdbcTemplate(dataSource).queryForObject(
                 "SELECT create_time FROM member_experience_record WHERE biz_id = 'another'",
                 java.sql.Timestamp.class);
         assertEquals(0, recentPayment.getNanos());
+    }
+
+    @Test
+    void retentionUsesConfiguredPeriodAndDowngradesExactlyOneTier() {
+        var jdbc = new JdbcTemplate(dataSource);
+        var cycleStart = java.time.LocalDateTime.now().minusDays(31);
+        jdbc.update("UPDATE member_user SET level_id = 23, level_cycle_start_time = ? WHERE id = 11", cycleStart);
+        jdbc.update("INSERT INTO member_experience_record (user_id,biz_type,biz_id,experience,total_experience,create_time)"
+                + " VALUES (11,11,'cycle-payment',1000,1000,?)", java.time.LocalDateTime.now().minusDays(5));
+        when(memberConfigService.getConfig()).thenReturn(MemberConfigDO.builder().levelReviewPeriodDays(30).build());
+
+        levels.processTierRetention();
+
+        verify(userService).updateUserLevel(eq(11L), eq(37L), anyInt());
+        verify(levelRecords).createLevelRecord(argThat(record -> record.getLevelId().equals(37L)
+                && record.getReviewPeriodDays() == 30 && record.getReviewThreshold() == 5000
+                && record.getReviewConsumption() == 1000L && "DOWNGRADED".equals(record.getReviewResult())
+                && record.getReviewPeriodStart().equals(cycleStart)));
+        assertEquals(cycleStart.plusDays(30), users.selectById(11L).getLevelCycleStartTime());
+    }
+
+    @Test
+    void retentionDoesNotRunBeforeConfiguredPeriod() {
+        var jdbc = new JdbcTemplate(dataSource);
+        jdbc.update("UPDATE member_user SET level_id = 23, level_cycle_start_time = ? WHERE id = 11",
+                java.time.LocalDateTime.now().minusDays(29));
+        when(memberConfigService.getConfig()).thenReturn(MemberConfigDO.builder().levelReviewPeriodDays(30).build());
+
+        levels.processTierRetention();
+
+        verify(levelRecords, never()).createLevelRecord(any(MemberLevelRecordDO.class));
+        verify(userService, never()).updateUserLevel(eq(11L), any(), any());
     }
 
     @Test

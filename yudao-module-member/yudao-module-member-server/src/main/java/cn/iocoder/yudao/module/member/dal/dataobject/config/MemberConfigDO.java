@@ -48,5 +48,7 @@ public class MemberConfigDO extends BaseDO {
      * 订单赠送积分发放时机，枚举 {@link cn.iocoder.yudao.module.member.enums.point.MemberPointGiveTimingEnum}
      */
     private Integer pointTradeGiveTiming;
+    /** Configured tier retention period in days. */
+    private Integer levelReviewPeriodDays;
 
 }
