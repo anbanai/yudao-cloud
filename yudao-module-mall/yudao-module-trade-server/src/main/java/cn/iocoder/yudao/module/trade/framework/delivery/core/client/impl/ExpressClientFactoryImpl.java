@@ -1,6 +1,6 @@
 package cn.iocoder.yudao.module.trade.framework.delivery.core.client.impl;
 
-import cn.hutool.core.lang.Assert;
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.trade.framework.delivery.config.TradeExpressProperties;
 import cn.iocoder.yudao.module.trade.framework.delivery.core.client.ExpressClient;
 import cn.iocoder.yudao.module.trade.framework.delivery.core.client.ExpressClientFactory;
@@ -28,27 +28,28 @@ public class ExpressClientFactoryImpl implements ExpressClientFactory {
 
     @Override
     public ExpressClient getDefaultExpressClient() {
-        ExpressClient defaultClient = getOrCreateExpressClient(tradeExpressProperties.getClient());
-        Assert.notNull("默认的快递客户端不能为空");
-        return defaultClient;
+        return getOrCreateExpressClient(tradeExpressProperties.getClient());
     }
 
     @Override
     public ExpressClient getOrCreateExpressClient(ExpressClientEnum clientEnum) {
-        return clientMap.computeIfAbsent(clientEnum,
-                client -> createExpressClient(client, tradeExpressProperties));
+        return clientMap.computeIfAbsent(clientEnum, this::createExpressClient);
     }
 
-    private ExpressClient createExpressClient(ExpressClientEnum queryProviderEnum,
-                                                TradeExpressProperties tradeExpressProperties) {
-        switch (queryProviderEnum) {
-            case NOT_PROVIDE:
-                return new NoProvideExpressClient();
-            case KD_NIAO:
-                return new KdNiaoExpressClient(restTemplate, tradeExpressProperties.getKdNiao());
-            case KD_100:
-                return new Kd100ExpressClient(restTemplate, tradeExpressProperties.getKd100());
-        }
-        return null;
+    private ExpressClient createExpressClient(ExpressClientEnum clientEnum) {
+        // 默认客户端在启动时创建，配置不完整时仅在查询轨迹时提示未接入。
+        return switch (clientEnum) {
+            case NOT_PROVIDE -> new NoProvideExpressClient();
+            case KD_NIAO -> {
+                TradeExpressProperties.KdNiaoConfig kdNiao = tradeExpressProperties.getKdNiao();
+                yield kdNiao == null || StrUtil.hasBlank(kdNiao.getBusinessId(), kdNiao.getApiKey(), kdNiao.getRequestType())
+                        ? new NoProvideExpressClient() : new KdNiaoExpressClient(restTemplate, kdNiao);
+            }
+            case KD_100 -> {
+                TradeExpressProperties.Kd100Config kd100 = tradeExpressProperties.getKd100();
+                yield kd100 == null || StrUtil.hasBlank(kd100.getCustomer(), kd100.getKey())
+                        ? new NoProvideExpressClient() : new Kd100ExpressClient(restTemplate, kd100);
+            }
+        };
     }
 }
