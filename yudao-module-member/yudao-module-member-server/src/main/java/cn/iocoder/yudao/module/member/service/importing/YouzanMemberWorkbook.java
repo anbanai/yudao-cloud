@@ -15,8 +15,8 @@ import java.util.Map;
 import java.util.Objects;
 
 final class YouzanMemberWorkbook {
-    private static final int MAX_FILE_BYTES = 4_000_000;
-    private static final int MAX_RECORDS = 10_001;
+    private static final int MAX_FILE_BYTES = 50_000_000;
+    private static final int MAX_RECORDS = 50_001;
     private static final int MAX_FIELD_LENGTH = 1_000_000;
     private static final List<Integer> IMPORTED_COLUMNS = List.of(2, 7, 8, 11);
 
@@ -25,12 +25,12 @@ final class YouzanMemberWorkbook {
     static List<Map<Integer, String>> read(MultipartFile file) {
         if (!Objects.toString(file.getOriginalFilename(), "").toLowerCase(Locale.ROOT).endsWith(".csv")
                 || file.getSize() > MAX_FILE_BYTES) {
-            throw new IllegalArgumentException("请上传不超过 4 MB 的有赞 CSV 文件");
+            throw new IllegalArgumentException("请上传不超过 50 MB 的有赞 CSV 文件");
         }
         try {
             byte[] bytes = file.getBytes();
             if (bytes.length > MAX_FILE_BYTES) {
-                throw new IllegalArgumentException("请上传不超过 4 MB 的有赞 CSV 文件");
+                throw new IllegalArgumentException("请上传不超过 50 MB 的有赞 CSV 文件");
             }
             String content = decodeUtf8(bytes);
             List<List<String>> records = parseCsv(content);
@@ -38,7 +38,7 @@ final class YouzanMemberWorkbook {
                 throw new IllegalArgumentException("客户 CSV 表头不匹配，请上传有赞原始导出文件");
             }
             if (records.size() > MAX_RECORDS) {
-                throw new IllegalArgumentException("单次最多导入 10000 行");
+                throw new IllegalArgumentException("单次最多导入 50000 行");
             }
             List<Map<Integer, String>> rows = new ArrayList<>(records.size());
             rows.add(headerMap(records.get(0)));
@@ -140,7 +140,7 @@ final class YouzanMemberWorkbook {
 
     private static void addRecord(List<List<String>> records, List<String> record) {
         if (records.size() >= MAX_RECORDS) {
-            throw new IllegalArgumentException("单次最多导入 10000 行");
+            throw new IllegalArgumentException("单次最多导入 50000 行");
         }
         records.add(record);
     }

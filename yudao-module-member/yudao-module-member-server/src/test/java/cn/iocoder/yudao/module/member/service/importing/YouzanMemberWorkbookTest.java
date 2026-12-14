@@ -38,6 +38,21 @@ class YouzanMemberWorkbookTest {
     }
 
     @Test
+    void acceptsFiftyThousandDataRowsAndRejectsTheNextRow() {
+        String header = String.join(",", YouzanCustomerImportRules.HEADERS) + "\n";
+        String dataRow = String.join(",", Collections.nCopies(40, "")) + "\n";
+        String fiftyThousandRows = header + dataRow.repeat(50_000);
+        var accepted = new MockMultipartFile("file", "customers.csv", "text/csv",
+                fiftyThousandRows.getBytes(StandardCharsets.UTF_8));
+        var rejected = new MockMultipartFile("file", "customers.csv", "text/csv",
+                (fiftyThousandRows + dataRow).getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(50_001, YouzanMemberWorkbook.read(accepted).size());
+        var exception = assertThrows(IllegalArgumentException.class, () -> YouzanMemberWorkbook.read(rejected));
+        assertTrue(exception.getMessage().contains("50000"));
+    }
+
+    @Test
     void rejectsNonCsvAndHeadersWithoutTheExportTrailingEmptyColumn() {
         var xlsx = new MockMultipartFile("file", "customers.xlsx", "application/octet-stream", new byte[]{1});
         var oldHeader = new MockMultipartFile("file", "customers.csv", "text/csv",

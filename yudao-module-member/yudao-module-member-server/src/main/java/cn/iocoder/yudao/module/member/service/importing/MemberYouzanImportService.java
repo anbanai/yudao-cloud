@@ -38,7 +38,7 @@ public class MemberYouzanImportService {
     private static final int STATUS_EXPIRED = 2;
     private static final int STATUS_PENDING_ASSIGNMENT = 3;
     private static final int STATUS_MIGRATION_FAILED = 4;
-    private static final int MAX_ROWS = 10_000;
+    private static final int MAX_ROWS = 50_000;
 
     @Resource
     private MemberYouzanImportBatchMapper batchMapper;
@@ -93,7 +93,7 @@ public class MemberYouzanImportService {
             throw new IllegalArgumentException("有赞客户 CSV 表头不匹配，请上传原始导出文件");
         }
         if (sourceRows.size() - 1 > MAX_ROWS) {
-            throw new IllegalArgumentException("单次最多导入 10000 行");
+            throw new IllegalArgumentException("单次最多导入 50000 行");
         }
 
         List<SnapshotPayload> payload = new ArrayList<>();
