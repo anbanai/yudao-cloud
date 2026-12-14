@@ -87,6 +87,16 @@ class SfRoutePushServiceImplTest {
     }
 
     @Test
+    void usesOfficialPickupStatusForReturnPush() {
+        var pickup = route("pickup").setOrderid("YD-RET-22-33-sample").setOpCode("54").setFirstStatusName("已揽收");
+        when(afterSaleReturnShipmentService.syncStatusByProviderRefs(pickup.getOrderid(), pickup.getMailno(),
+                "PICKED_UP", pickup.getId(), pickup.getRemark(), pickup.getAcceptAddress(), null,
+                LocalDateTime.of(2020, 5, 11, 16, 56, 54))).thenReturn(true);
+        service.process(request(pickup));
+        verifyNoInteractions(traceMapper);
+    }
+
+    @Test
     void processRejectsUnmatchedRouteSoProviderCanRetry() {
         when(waybillMapper.selectForRoutePushIgnoreTenant("SF7444400031887", "YD-RET-22-33-20260511"))
                 .thenReturn(List.of());

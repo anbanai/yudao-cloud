@@ -31,9 +31,15 @@ public interface AfterSaleReturnShipmentService {
 
     List<AfterSaleReturnTraceDO> getTraces(Long userId, Long afterSaleId);
 
+    /** 用户主动查看轨迹，查询失败时不能把空缓存当成无轨迹。 */
+    List<AfterSaleReturnTraceDO> queryBuyerTraces(Long userId, Long afterSaleId);
+
     List<AfterSaleReturnTraceDO> getAdminTraces(Long afterSaleId);
 
-    List<AfterSaleReturnTraceDO> refreshAdminTraces(Long afterSaleId);
+    AdminTraceResult refreshAdminTraces(Long afterSaleId);
+
+    record AdminTraceResult(List<AfterSaleReturnTraceDO> traces, String emptyReason) {
+    }
 
     void cancel(Long userId, Long afterSaleId);
 

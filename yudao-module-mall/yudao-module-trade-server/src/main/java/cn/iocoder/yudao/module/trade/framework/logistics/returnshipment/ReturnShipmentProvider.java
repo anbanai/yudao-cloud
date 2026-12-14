@@ -21,8 +21,9 @@ public interface ReturnShipmentProvider {
     void cancel(AfterSaleReturnShipmentDO shipment);
 
     /** Proactively queries provider traces when callbacks are delayed or unavailable. */
-    default List<Trace> queryTraces(AfterSaleReturnShipmentDO shipment) {
-        return List.of();
+    TraceResult queryTraces(AfterSaleReturnShipmentDO shipment);
+
+    record TraceResult(List<Trace> traces, String emptyReason) {
     }
 
     record Result(String providerOrderNo, String waybillNo, String status, String response,

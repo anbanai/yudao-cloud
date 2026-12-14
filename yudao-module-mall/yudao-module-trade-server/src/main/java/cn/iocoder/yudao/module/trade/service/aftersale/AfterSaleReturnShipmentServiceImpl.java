@@ -342,11 +342,20 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
 
     @Override
     public List<AfterSaleReturnTraceDO> getTraces(Long userId, Long afterSaleId) {
+        return loadBuyerTraces(userId, afterSaleId, TraceQuery.BACKGROUND);
+    }
+
+    @Override
+    public List<AfterSaleReturnTraceDO> queryBuyerTraces(Long userId, Long afterSaleId) {
+        return loadBuyerTraces(userId, afterSaleId, TraceQuery.BUYER);
+    }
+
+    private List<AfterSaleReturnTraceDO> loadBuyerTraces(Long userId, Long afterSaleId, TraceQuery query) {
         AfterSaleDO afterSale = requireAfterSaleOwner(userId, afterSaleId);
         if (hasManualReturnWaybill(afterSale)) {
-            return queryManualReturnTraces(afterSale, false);
+            return queryManualReturnTraces(afterSale, query == TraceQuery.BUYER);
         }
-        syncProviderTraces(afterSaleId, false);
+        syncProviderTraces(afterSaleId, query);
         return getAdminTraces(afterSaleId);
     }
 
@@ -442,7 +451,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
                     .setLastSyncTime(LocalDateTime.now()).setErrorCode(null).setErrorMessage(null);
             shipmentMapper.updateById(shipment);
             returnShipmentProvider.registerRoutes(shipment);
-            syncProviderTraces(shipment.getAfterSaleId(), false);
+            syncProviderTraces(shipment.getAfterSaleId(), TraceQuery.BACKGROUND);
         } catch (SfApiException exception) {
             log.warn("[recoverUnknown][query return shipment {} failed: {}]", returnShipmentId,
                     exception.getMessage());
@@ -619,14 +628,22 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
         AfterSaleReturnShipmentDO shipment = shipmentMapper.selectByProviderRefs(providerOrderNo, waybillNo,
                 resolvedTenantId);
         if (shipment == null) return false;
-        if (tenantId != null && ObjectUtil.notEqual(shipment.getTenantId(), tenantId)) {
-            log.warn("[syncStatusByProviderRefs][tenant mismatch for shipment {}, callbackTenant={}]",
-                    shipment.getId(), tenantId);
+        if (resolvedTenantId == null || ObjectUtil.notEqual(shipment.getTenantId(), resolvedTenantId)) {
+            return false;
+        }
+        // 早到的推送可能先于运单号落库，但已落库的两个编号不能与推送冲突。
+        if (conflictingReference(providerOrderNo, shipment.getProviderOrderNo())
+                || conflictingReference(waybillNo, shipment.getWaybillNo())) {
+            log.warn("[syncStatusByProviderRefs][顺丰回调与退货运单 {} 的编号不一致]", shipment.getId());
             return false;
         }
         TenantUtils.execute(shipment.getTenantId(),
                 () -> syncStatus(shipment.getId(), normalizedStatus, eventId, description, location, occurredTime));
         return true;
+    }
+
+    private static boolean conflictingReference(String incoming, String stored) {
+        return StrUtil.isNotBlank(incoming) && StrUtil.isNotBlank(stored) && !incoming.equals(stored);
     }
 
     static String normalizeManualTrackStatus(String description) {
@@ -775,14 +792,15 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
     }
 
     @Override
-    public List<AfterSaleReturnTraceDO> refreshAdminTraces(Long afterSaleId) {
+    public AdminTraceResult refreshAdminTraces(Long afterSaleId) {
         AfterSaleDO afterSale = afterSaleMapper.selectById(afterSaleId);
         if (afterSale == null) throw exception(AFTER_SALE_NOT_FOUND);
         if (hasManualReturnWaybill(afterSale)) {
-            return queryManualReturnTraces(afterSale, true);
+            return new AdminTraceResult(queryManualReturnTraces(afterSale, true), null);
         }
-        syncProviderTraces(afterSaleId, true);
-        return getAdminTraces(afterSaleId);
+        String emptyReason = syncProviderTraces(afterSaleId, TraceQuery.ADMIN);
+        List<AfterSaleReturnTraceDO> saved = getAdminTraces(afterSaleId);
+        return new AdminTraceResult(saved, saved.isEmpty() ? emptyReason : null);
     }
 
     private boolean hasManualReturnWaybill(AfterSaleDO afterSale) {
@@ -791,7 +809,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
         return shipment == null || ReturnShipmentStateMachine.canUseManualFallback(shipment.statusEnum());
     }
 
-    private List<AfterSaleReturnTraceDO> queryManualReturnTraces(AfterSaleDO afterSale, boolean adminRefresh) {
+    private List<AfterSaleReturnTraceDO> queryManualReturnTraces(AfterSaleDO afterSale, boolean reportFailure) {
         var express = deliveryExpressService.validateDeliveryExpress(afterSale.getLogisticsId());
         TradeOrderDO order = tradeOrderQueryService.getOrder(afterSale.getOrderId());
         String contactMobile = order == null ? null : order.getReceiverMobile();
@@ -802,30 +820,47 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
                             .setOccurredTime(track.getTime()).setDescription(track.getContent())).toList();
         } catch (RuntimeException cause) {
             log.warn("[queryManualReturnTraces][售后 {} 退货物流查询失败]", afterSale.getId(), cause);
-            if (adminRefresh) throw exception(RETURN_SHIPMENT_TRACE_QUERY_FAILED);
+            if (reportFailure) throw exception(RETURN_SHIPMENT_TRACE_QUERY_FAILED);
             return List.of();
         }
     }
 
-    private void syncProviderTraces(Long afterSaleId, boolean adminRefresh) {
+    private enum TraceQuery { BACKGROUND, BUYER, ADMIN }
+
+    private String syncProviderTraces(Long afterSaleId, TraceQuery query) {
         AfterSaleReturnShipmentDO shipment = shipmentMapper.selectByAfterSaleId(afterSaleId);
-        if (shipment == null || StrUtil.isBlank(shipment.getWaybillNo())) return;
+        if (shipment == null || StrUtil.isBlank(shipment.getWaybillNo())) return "未找到有效退货运单";
+        if (query != TraceQuery.ADMIN && shipment.getLastSyncTime() != null
+                && shipment.getLastSyncTime().isAfter(LocalDateTime.now().minusMinutes(5))
+                && !traceMapper.selectListByShipmentId(shipment.getId()).isEmpty()) return null;
         if (!returnShipmentProvider.isAvailable()) {
-            if (adminRefresh) throw exception(RETURN_SHIPMENT_TRACE_QUERY_FAILED);
-            return;
+            if (query != TraceQuery.BACKGROUND) throw exception(RETURN_SHIPMENT_TRACE_QUERY_FAILED);
+            return null;
         }
-        List<AfterSaleReturnTraceDO> current = traceMapper.selectListByShipmentId(shipment.getId());
-        if (!adminRefresh && !current.isEmpty() && shipment.getLastSyncTime() != null
-                && shipment.getLastSyncTime().isAfter(LocalDateTime.now().minusMinutes(5))) return;
+        ReturnShipmentProvider.TraceResult result;
         try {
-            for (ReturnShipmentProvider.Trace trace : returnShipmentProvider.queryTraces(shipment)) {
+            result = returnShipmentProvider.queryTraces(shipment);
+        } catch (RuntimeException ex) {
+            String code = ex instanceof SfApiException sf ? sf.getCode() : ex.getClass().getSimpleName();
+            log.warn("[syncProviderTraces][售后 {} 退货运单 {} 路由查询或解析失败，来源 {}，错误码 {}]",
+                    afterSaleId, shipment.getId(), query, code);
+            if (query != TraceQuery.BACKGROUND) throw exception(RETURN_SHIPMENT_TRACE_QUERY_FAILED);
+            return null;
+        }
+        List<ReturnShipmentProvider.Trace> routes = result.traces();
+        if (routes.isEmpty()) return result.emptyReason();
+        log.info("[syncProviderTraces][售后 {} 退货运单 {} 解析到 {} 条轨迹，来源 {}]",
+                afterSaleId, shipment.getId(), routes.size(), query);
+        try {
+            for (ReturnShipmentProvider.Trace trace : routes) {
                 syncStatus(shipment.getId(), trace.status(), trace.eventId(), trace.description(), trace.location(),
                         trace.occurredTime());
             }
         } catch (RuntimeException ex) {
-            log.warn("[syncProviderTraces][return shipment {} query failed]", shipment.getId(), ex);
-            if (adminRefresh) throw exception(RETURN_SHIPMENT_TRACE_QUERY_FAILED);
+            log.warn("[syncProviderTraces][售后 {} 退货运单 {} 轨迹保存失败，来源 {}]", afterSaleId, shipment.getId(), query, ex);
+            if (query != TraceQuery.BACKGROUND) throw exception(RETURN_SHIPMENT_TRACE_QUERY_FAILED);
         }
+        return null;
     }
 
     private AfterSaleReturnShipmentDO markCancelRequested(Long afterSaleId) {

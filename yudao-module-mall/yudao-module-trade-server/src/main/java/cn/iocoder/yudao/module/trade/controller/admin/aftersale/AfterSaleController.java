@@ -188,12 +188,15 @@ public class AfterSaleController {
     @Operation(summary = "获得售后逆向物流轨迹")
     @PreAuthorize("@ss.hasPermission('trade:after-sale:return-shipment:query')")
     public CommonResult<List<AppReturnShipmentRespVO.Trace>> getReturnShipmentTraces(@PathVariable("id") Long id) {
-        return success(returnShipmentService.refreshAdminTraces(id).stream().map(trace -> {
+        var result = returnShipmentService.refreshAdminTraces(id);
+        var response = success(result.traces().stream().map(trace -> {
             AppReturnShipmentRespVO.Trace item = new AppReturnShipmentRespVO.Trace();
             item.setStatus(trace.getStatus()).setDescription(trace.getDescription()).setLocation(trace.getLocation())
                     .setOccurredTime(trace.getOccurredTime());
             return item;
         }).toList());
+        if (result.emptyReason() != null) response.setMsg(result.emptyReason());
+        return response;
     }
 
     @PostMapping("/{id}/return-shipment/retry")

@@ -5,6 +5,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.trade.controller.notify.logistics.vo.SfRoutePushReqVO;
+import cn.iocoder.yudao.module.trade.framework.logistics.returnshipment.SfReturnRouteStatus;
 import cn.iocoder.yudao.module.trade.service.aftersale.AfterSaleReturnShipmentService;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsTraceDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsWaybillDO;
@@ -41,9 +42,10 @@ public class SfRoutePushServiceImpl implements SfRoutePushService {
 
     private void processRoute(SfRoutePushReqVO.Route route) {
         validateRoute(route);
+        String returnStatus = SfReturnRouteStatus.resolve(route.getFirstStatusName(), route.getOpCode());
         boolean matchedReturnShipment = afterSaleReturnShipmentService.syncStatusByProviderRefs(
                 route.getOrderid(), route.getMailno(),
-                StrUtil.blankToDefault(route.getOpCode(), "UNKNOWN"), route.getId(),
+                returnStatus != null ? returnStatus : StrUtil.blankToDefault(route.getOpCode(), "UNKNOWN"), route.getId(),
                 StrUtil.blankToDefault(route.getRemark(), route.getReasonName()), route.getAcceptAddress(), null,
                 parseTime(route.getAcceptTime()));
         List<TradeLogisticsWaybillDO> matches = waybillMapper.selectForRoutePushIgnoreTenant(

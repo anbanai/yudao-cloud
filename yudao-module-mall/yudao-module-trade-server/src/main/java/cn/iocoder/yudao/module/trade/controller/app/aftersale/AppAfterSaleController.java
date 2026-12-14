@@ -100,8 +100,10 @@ public class AppAfterSaleController {
     @GetMapping("/{id}/return-shipment")
     @Operation(summary = "获得退货上门取件")
     public CommonResult<AppReturnShipmentRespVO> getReturnShipment(@PathVariable("id") Long id) {
+        // 查询轨迹可能推进取件状态，读取同步后的运单快照。
+        var traces = returnShipmentService.getTraces(getLoginUserId(), id);
         AfterSaleReturnShipmentDO shipment = returnShipmentService.get(getLoginUserId(), id);
-        return success(toReturnShipmentResp(shipment, returnShipmentService.getTraces(getLoginUserId(), id)));
+        return success(toReturnShipmentResp(shipment, traces));
     }
 
     @PostMapping("/{id}/return-shipment/cancel")
@@ -114,7 +116,7 @@ public class AppAfterSaleController {
     @GetMapping("/{id}/return-shipment/traces")
     @Operation(summary = "获得退货物流轨迹")
     public CommonResult<List<AppReturnShipmentRespVO.Trace>> getReturnShipmentTraces(@PathVariable("id") Long id) {
-        return success(returnShipmentService.getTraces(getLoginUserId(), id).stream().map(trace -> {
+        return success(returnShipmentService.queryBuyerTraces(getLoginUserId(), id).stream().map(trace -> {
             AppReturnShipmentRespVO.Trace item = new AppReturnShipmentRespVO.Trace();
             item.setStatus(trace.getStatus());
             item.setDescription(trace.getDescription());

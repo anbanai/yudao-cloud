@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleReturnShipmentManualReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnShipmentDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnTraceDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.delivery.DeliveryExpressDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleReturnShipmentMapper;
@@ -45,6 +46,19 @@ class AfterSaleReturnShipmentMaintenanceTest {
     private final AfterSaleReturnShipmentManualReqVO correction = new AfterSaleReturnShipmentManualReqVO()
             .setPreviousLogisticsId(1L).setPreviousLogisticsNo("OLD")
             .setLogisticsId(2L).setLogisticsNo(" NEW ").setCorrectionReason("录入错误");
+
+    @Test
+    void rejectsConflictingCallbackReferencesBeforeSavingAnyTrace() {
+        var shipment = new AfterSaleReturnShipmentDO().setId(3L).setProviderOrderNo("YD-RET-1-7-A")
+                .setWaybillNo("SF001");
+        shipment.setTenantId(1L);
+        when(shipments.selectByProviderRefs(anyString(), anyString(), eq(1L))).thenReturn(shipment);
+        assertThat(service.syncStatusByProviderRefs("YD-RET-1-7-A", "SF002", "PICKED_UP", "e1",
+                "已揽收", null, null)).isFalse();
+        assertThat(service.syncStatusByProviderRefs("YD-RET-1-8-B", "SF001", "PICKED_UP", "e2",
+                "已揽收", null, null)).isFalse();
+        verifyNoInteractions(transactionManager, traces, claims);
+    }
 
     @Test
     void correctionPreservesDeliveryTimeAndAuditsBothWaybills() {
@@ -102,6 +116,27 @@ class AfterSaleReturnShipmentMaintenanceTest {
     }
 
     @Test
+    void adminRefreshPersistsPickupBeforeAppointmentAndAdvancesAfterSale() {
+        var time = java.time.LocalDateTime.of(2026, 12, 14, 20, 39);
+        var shipment = new AfterSaleReturnShipmentDO().setId(16L).setAfterSaleId(209L).setProvider("SF")
+                .setStatus("PICKUP_PENDING").setWaybillNo("SF001").setAppointmentTime(time.plusHours(12));
+        when(claims.selectById(209L)).thenReturn(new AfterSaleDO().setId(209L).setWay(20).setStatus(20));
+        when(shipments.selectByAfterSaleId(209L)).thenReturn(shipment);
+        when(shipments.selectByIdForUpdate(16L)).thenReturn(shipment);
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(returnShipmentProvider.isAvailable()).thenReturn(true);
+        when(returnShipmentProvider.queryTraces(shipment)).thenReturn(new ReturnShipmentProvider.TraceResult(
+                List.of(new ReturnShipmentProvider.Trace("event-1", "PICKED_UP", "顺丰速运 已收取快件", "成都市", time, "{}")), null));
+
+        service.refreshAdminTraces(209L);
+
+        verify(traces).insert(argThat((AfterSaleReturnTraceDO t) -> time.equals(t.getOccurredTime())
+                && "PICKED_UP".equals(t.getStatus()) && t.getReturnShipmentId().equals(16L)));
+        assertThat(shipment.getStatus()).isEqualTo("PICKED_UP");
+        verify(claims).updateByIdAndStatus(eq(209L), eq(20), argThat(update -> update.getStatus() == 30));
+    }
+
+    @Test
     void adminRefreshBypassesRecentSyncThrottleAndQueriesProvider() {
         var shipment = new AfterSaleReturnShipmentDO().setId(3L).setAfterSaleId(7L).setWaybillNo("SF1234567890")
                 .setStatus("IN_TRANSIT").setLastSyncTime(java.time.LocalDateTime.now());
@@ -111,11 +146,44 @@ class AfterSaleReturnShipmentMaintenanceTest {
         when(shipments.selectByAfterSaleId(7L)).thenReturn(shipment);
         when(traces.selectListByShipmentId(3L)).thenReturn(List.of(existingTrace));
         when(returnShipmentProvider.isAvailable()).thenReturn(true);
-        when(returnShipmentProvider.queryTraces(shipment)).thenReturn(List.of());
+        when(returnShipmentProvider.queryTraces(shipment)).thenReturn(new ReturnShipmentProvider.TraceResult(List.of(), "EMPTY"));
 
-        service.refreshAdminTraces(7L);
+        assertThat(service.refreshAdminTraces(7L).emptyReason()).isNull();
 
         verify(returnShipmentProvider).queryTraces(shipment);
+    }
+
+    @Test
+    void explicitBuyerQueryDistinguishesEmptyRoutesFromFailureWithoutBreakingDetail() {
+        var shipment = new AfterSaleReturnShipmentDO().setId(3L).setAfterSaleId(7L).setWaybillNo("SF1234567890")
+                .setStatus("PICKUP_PENDING").setLastSyncTime(java.time.LocalDateTime.now());
+        when(claims.selectByIdAndUserId(7L, 9L)).thenReturn(new AfterSaleDO().setId(7L));
+        when(shipments.selectByAfterSaleId(7L)).thenReturn(shipment);
+        when(returnShipmentProvider.isAvailable()).thenReturn(true);
+        when(returnShipmentProvider.queryTraces(shipment)).thenReturn(new ReturnShipmentProvider.TraceResult(List.of(), "EMPTY"))
+                .thenThrow(new IllegalStateException("carrier unavailable"));
+
+        assertThat(service.queryBuyerTraces(9L, 7L)).isEmpty();
+        assertThatThrownBy(() -> service.queryBuyerTraces(9L, 7L)).isInstanceOf(ServiceException.class)
+                .hasMessageContaining("暂时无法查询承运商轨迹");
+        assertThat(service.getTraces(9L, 7L)).isEmpty();
+        assertThat(shipment.getStatus()).isEqualTo("PICKUP_PENDING");
+    }
+
+    @Test
+    void explicitBuyerQueryChecksOwnershipBeforeQueryingProvider() {
+        assertThatThrownBy(() -> service.queryBuyerTraces(10L, 7L)).isInstanceOf(ServiceException.class);
+        verifyNoInteractions(shipments, returnShipmentProvider);
+    }
+
+    @Test
+    void disabledProviderDoesNotLookLikeAnEmptyBuyerQuery() {
+        when(claims.selectByIdAndUserId(7L, 9L)).thenReturn(new AfterSaleDO().setId(7L));
+        when(shipments.selectByAfterSaleId(7L)).thenReturn(new AfterSaleReturnShipmentDO().setId(3L)
+                .setWaybillNo("SF1234567890").setStatus("PICKUP_PENDING"));
+        assertThatThrownBy(() -> service.queryBuyerTraces(9L, 7L)).isInstanceOf(ServiceException.class)
+                .hasMessageContaining("暂时无法查询承运商轨迹");
+        assertThat(service.getTraces(9L, 7L)).isEmpty();
     }
 
     @Test
@@ -143,6 +211,6 @@ class AfterSaleReturnShipmentMaintenanceTest {
         when(orders.getOrder(1L)).thenReturn(new TradeOrderDO().setReceiverMobile("13800000000"));
         when(orders.getExpressTrackList("YD", "OLD", "13800000000"))
                 .thenReturn(List.of(new ExpressTrackRespDTO().setContent("已揽收")));
-        assertThat(service.refreshAdminTraces(7L)).singleElement().extracting("description").isEqualTo("已揽收");
+        assertThat(service.refreshAdminTraces(7L).traces()).singleElement().extracting("description").isEqualTo("已揽收");
     }
 }

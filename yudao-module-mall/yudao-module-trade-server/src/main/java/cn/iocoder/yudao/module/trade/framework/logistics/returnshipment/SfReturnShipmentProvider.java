@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.trade.framework.logistics.returnshipment;
 
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnShipmentDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsAccountDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsAccountMapper;
@@ -72,7 +73,7 @@ public class SfReturnShipmentProvider implements ReturnShipmentProvider {
             throw new SfApiException("WAYBILL_NOT_FOUND", "顺丰退货接口未返回运单号", true, null);
         }
         Integer estimatedFee = fee(response, "estimatedFee", "estimateFee", "fee");
-        registerRouteBestEffort(account, waybill);
+        registerRouteBestEffort(account, waybill, phoneSuffix(shipment));
         return new Result(shipment.getProviderOrderNo(), waybill, "PICKUP_PENDING",
                 response.toString(), estimatedFee, null);
     }
@@ -100,23 +101,55 @@ public class SfReturnShipmentProvider implements ReturnShipmentProvider {
     }
 
     @Override
-    public List<Trace> queryTraces(AfterSaleReturnShipmentDO shipment) {
-        if (shipment.getWaybillNo() == null || shipment.getWaybillNo().isBlank()) return List.of();
+    public TraceResult queryTraces(AfterSaleReturnShipmentDO shipment) {
+        if (StrUtil.isBlank(shipment.getWaybillNo())) return new TraceResult(List.of(), "退货运单号为空");
         TradeLogisticsAccountDO account = requireAccount(shipment);
-        ObjectNode request = JsonNodeFactory.instance.objectNode().put("trackingType", 1)
+        // 运单号单独查询依赖付款月结卡绑定。自建退货单优先使用原下单账号和 orderId。
+        TraceResult orderResult = StrUtil.isBlank(shipment.getProviderOrderNo()) ? null
+                : queryRoutes(account, shipment, 2, shipment.getProviderOrderNo(), null);
+        if (orderResult != null && !orderResult.traces().isEmpty()) return orderResult;
+        TraceResult waybillResult = queryRoutes(account, shipment, 1, shipment.getWaybillNo(), phoneSuffix(shipment));
+        if (orderResult == null || !waybillResult.traces().isEmpty()) return waybillResult;
+        return new TraceResult(List.of(), orderResult.emptyReason() + "；" + waybillResult.emptyReason());
+    }
+
+    private TraceResult queryRoutes(TradeLogisticsAccountDO account, AfterSaleReturnShipmentDO shipment,
+                                    int trackingType, String trackingNumber, String checkPhoneNo) {
+        ObjectNode request = JsonNodeFactory.instance.objectNode().put("trackingType", trackingType)
                 .put("methodType", 1).put("language", "zh-CN");
-        request.putArray("trackingNumber").add(shipment.getWaybillNo());
+        request.putArray("trackingNumber").add(trackingNumber);
+        if (checkPhoneNo != null) request.put("checkPhoneNo", checkPhoneNo);
         JsonNode response = openApiClient.invoke(account, SfLogisticsClient.SEARCH_ROUTES, request);
+        if (response != null && response.isTextual()) {
+            response = JsonUtils.parseTree(response.asText());
+        }
         List<Trace> result = new ArrayList<>();
-        collectRoutes(response, result);
-        return result;
+        collectRoutes(response, result, shipment.getWaybillNo());
+        if (!result.isEmpty()) return new TraceResult(result, null);
+        JsonNode reason = response.path("routeResps").path(0).path("reasonCode");
+        String code = (reason.isArray() ? reason.path(0) : reason).asText("");
+        // 仅输出有限格式的原因码，不透传第三方报文、手机号或 reasonRemark。
+        String reasonCode = code.matches("[a-zA-Z0-9_-]{1,32}") ? code : "未提供";
+        String mode = trackingType == 2 ? "客户订单号" : (checkPhoneNo == null ? "运单号" : "运单号+电话校验");
+        log.info("[queryRoutes][shipmentId={}, mode={}, emptyReasonCode={}]", shipment.getId(), mode, reasonCode);
+        return new TraceResult(List.of(), "顺丰按" + mode + "查询无轨迹，原因码：" + reasonCode);
+    }
+
+    private static String phoneSuffix(AfterSaleReturnShipmentDO shipment) {
+        // 仅使用创建顺丰运单时的寄收件快照，保留尾号的前导零。
+        for (String phone : new String[]{shipment.getPickupMobile(), shipment.getWarehousePhone()}) {
+            if (StrUtil.isBlank(phone)) continue;
+            String digits = phone.replaceAll("[\\s()+-]", "");
+            if (digits.matches("[0-9]{7,20}")) return digits.substring(digits.length() - 4);
+        }
+        return null;
     }
 
     @Override
     public void registerRoutes(AfterSaleReturnShipmentDO shipment) {
         if (shipment == null || StrUtil.isBlank(shipment.getWaybillNo())) return;
         try {
-            registerRouteBestEffort(requireAccount(shipment), shipment.getWaybillNo());
+            registerRouteBestEffort(requireAccount(shipment), shipment.getWaybillNo(), phoneSuffix(shipment));
         } catch (RuntimeException exception) {
             log.warn("[registerRoutes][顺丰退货运单 {} 路由注册失败，将依赖路由查询补偿]",
                     shipment.getWaybillNo(), exception);
@@ -124,11 +157,12 @@ public class SfReturnShipmentProvider implements ReturnShipmentProvider {
     }
 
     /** Registers the reverse waybill for SF route pushes; route queries remain the fallback. */
-    private void registerRouteBestEffort(TradeLogisticsAccountDO account, String waybillNo) {
+    private void registerRouteBestEffort(TradeLogisticsAccountDO account, String waybillNo, String checkPhoneNo) {
         // EXP_RECE_REGISTER_ROUTE has its own schema. type=2 registers by SF waybill
         // number using attributeNo. The trackingNumber array belongs to route queries.
         ObjectNode request = JsonNodeFactory.instance.objectNode().put("type", "2")
                 .put("attributeNo", waybillNo).put("language", "zh-CN");
+        if (checkPhoneNo != null) request.put("checkPhoneNo", checkPhoneNo);
         try {
             openApiClient.invoke(account, SfLogisticsClient.REGISTER_ROUTE, request);
         } catch (RuntimeException exception) {
@@ -196,16 +230,19 @@ public class SfReturnShipmentProvider implements ReturnShipmentProvider {
 
     /** Maps documented/common SF route opCodes to the internal lifecycle. Unknown codes are not logistics states. */
     private String routeStatus(JsonNode route) {
+        String official = SfReturnRouteStatus.resolve(text(route, "firstStatusName"),
+                text(route, "opCode", "opcode"));
+        if (official != null) return official;
         String value = text(route, "opCode", "opcode", "status", "orderStatus", "remark", "reasonName", "description");
         if (value == null) return null;
         String normalized = value.trim().toUpperCase();
         String description = text(route, "remark", "reasonName", "description");
         if (description != null) {
-            if (description.contains("签收") || description.contains("已送达")) return "DELIVERED";
             if (description.contains("问题件") || description.contains("异常") || description.contains("拒收")) {
                 return "EXCEPTION";
             }
-            if (description.contains("揽收") || description.contains("已收取快件") || description.contains("收件成功")) {
+            if (description.contains("已签收") || description.contains("已送达")) return "DELIVERED";
+            if (description.contains("已揽收") || description.contains("已收取快件") || description.contains("收件成功")) {
                 return "PICKED_UP";
             }
         }
@@ -218,11 +255,34 @@ public class SfReturnShipmentProvider implements ReturnShipmentProvider {
         };
     }
 
-    private void collectRoutes(JsonNode node, List<Trace> result) {
-        if (node == null || node.isMissingNode()) return;
-        if (node.isArray()) { node.forEach(item -> collectRoutes(item, result)); return; }
-        if (node.has("routeResps")) { collectRoutes(node.get("routeResps"), result); return; }
-        if (node.has("routes")) { collectRoutes(node.get("routes"), result); return; }
+    private void collectRoutes(JsonNode node, List<Trace> result, String waybillNo) {
+        if (node == null || node.isNull() || node.isMissingNode()) {
+            throw new SfApiException("INVALID_ROUTE_RESPONSE", "顺丰路由响应缺少轨迹数据");
+        }
+        if (node.isArray()) {
+            node.forEach(item -> collectRoutes(item, result, waybillNo));
+            return;
+        }
+        String mailNo = text(node, "mailNo", "mailno", "waybillNo");
+        if (mailNo != null && !waybillNo.equalsIgnoreCase(mailNo.trim())) {
+            throw new SfApiException("ROUTE_WAYBILL_MISMATCH", "顺丰返回运单号与查询运单不一致");
+        }
+        if (node.has("routeResps")) {
+            collectRoutes(node.get("routeResps"), result, waybillNo);
+            return;
+        }
+        if (node.has("routes")) {
+            if (node.get("routes").isNull()) return;
+            collectRoutes(node.get("routes"), result, waybillNo);
+            return;
+        }
+        // 有原因码的空路由可能省略 routes，不应当作解析失败而阻止补查。
+        if (node.hasNonNull("reasonCode") && !node.hasNonNull("acceptTime")
+                && !node.hasNonNull("opCode") && !node.hasNonNull("remark")) return;
+        String description = text(node, "remark", "reasonName", "description");
+        if (description == null) {
+            throw new SfApiException("INVALID_ROUTE_RESPONSE", "顺丰路由响应无法识别或缺少轨迹描述");
+        }
         String eventId = text(node, "id", "eventId", "event_id");
         if (eventId == null) {
             // EXP_RECE_SEARCH_ROUTES commonly returns no event identifier. Hash the full
@@ -230,8 +290,6 @@ public class SfReturnShipmentProvider implements ReturnShipmentProvider {
             // separate events that happen to share the same opcode.
             eventId = "SF-" + DigestUtil.sha256Hex(node.toString());
         }
-        String description = text(node, "remark", "reasonName", "description");
-        if (description == null) return;
         String routeStatus = routeStatus(node);
         LocalDateTime time = parseTime(text(node, "acceptTime", "operateTime", "time"));
         result.add(new Trace(eventId, routeStatus, description, text(node, "acceptAddress", "location"), time, node.toString()));
