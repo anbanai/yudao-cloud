@@ -3,7 +3,6 @@ package cn.iocoder.yudao.module.trade.service.logistics;
 import cn.iocoder.yudao.module.infra.api.file.FileApi;
 import cn.iocoder.yudao.module.infra.api.file.dto.FileCreateRespDTO;
 import cn.iocoder.yudao.module.infra.api.config.ConfigApi;
-import cn.iocoder.yudao.module.product.api.merchant.ProductMerchantApi;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.SfLogisticsAccountSaveReqVO;
@@ -36,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -52,7 +52,6 @@ class LogisticsManagementServiceImplTest {
     @Mock private TradeLogisticsPrintTaskMapper taskMapper;
     @Mock private PrintBridgeConfigFileGenerator configFileGenerator;
     @Mock private ConfigApi configApi;
-    @Mock private ProductMerchantApi productMerchantApi;
     private LogisticsManagementServiceImpl service;
 
     @BeforeEach
@@ -65,7 +64,6 @@ class LogisticsManagementServiceImplTest {
         ReflectionTestUtils.setField(service, "taskMapper", taskMapper);
         ReflectionTestUtils.setField(service, "configFileGenerator", configFileGenerator);
         ReflectionTestUtils.setField(service, "configApi", configApi);
-        ReflectionTestUtils.setField(service, "productMerchantApi", productMerchantApi);
         ReflectionTestUtils.setField(service, "printBridgeTaskEndpoint",
                 "https://api.example.test/internal-api/trade/logistics/printbridge/tasks");
         ReflectionTestUtils.setField(service, "printBridgeMerchantOrigin", "https://admin.example.test");
