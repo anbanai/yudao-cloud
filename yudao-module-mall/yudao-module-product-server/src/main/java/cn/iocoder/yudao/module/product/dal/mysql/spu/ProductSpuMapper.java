@@ -76,7 +76,7 @@ public interface ProductSpuMapper extends BaseMapperX<ProductSpuDO> {
                 .betweenIfPresent(ProductSpuDO::getCreateTime, reqVO.getCreateTime());
         appendGroupQuery(queryWrapper, reqVO.getGroupIds(), reqVO.getUngrouped());
         appendTabQuery(tabType, queryWrapper);
-        appendSortQuery(queryWrapper, reqVO.getSortField(), reqVO.getSortAsc());
+        appendAdminSortQuery(queryWrapper, reqVO.getSortField(), reqVO.getSortAsc());
         return selectPage(reqVO, queryWrapper);
     }
 
@@ -165,6 +165,15 @@ public interface ProductSpuMapper extends BaseMapperX<ProductSpuDO> {
                 .eq(ProductSpuDO::getStatus, status)
                 .eq(ProductSpuDO::getMerchantId, merchantId)
                 .orderByDesc(ProductSpuDO::getSort).orderByDesc(ProductSpuDO::getId));
+    }
+
+    static void appendAdminSortQuery(LambdaQueryWrapperX<ProductSpuDO> query, String sortField, Boolean sortAsc) {
+        if (ProductSpuPageReqVO.SORT_FIELD_ACTUAL_SALES_COUNT.equals(sortField)) {
+            query.orderBy(true, Boolean.TRUE.equals(sortAsc), ProductSpuDO::getSalesCount)
+                    .orderByDesc(ProductSpuDO::getSort).orderByDesc(ProductSpuDO::getId);
+        } else {
+            appendSortQuery(query, sortField, sortAsc);
+        }
     }
 
     static void appendSortQuery(LambdaQueryWrapperX<ProductSpuDO> query, String sortField, Boolean sortAsc) {

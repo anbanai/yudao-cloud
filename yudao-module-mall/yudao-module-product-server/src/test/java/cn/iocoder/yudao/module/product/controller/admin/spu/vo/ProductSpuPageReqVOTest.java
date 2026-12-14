@@ -16,6 +16,8 @@ class ProductSpuPageReqVOTest {
         assertTrue(reqVO.isSortFieldValid());
         reqVO.setSortField(ProductSpuPageReqVO.SORT_FIELD_SALES_COUNT);
         assertTrue(reqVO.isSortFieldValid());
+        reqVO.setSortField(ProductSpuPageReqVO.SORT_FIELD_ACTUAL_SALES_COUNT);
+        assertTrue(reqVO.isSortFieldValid());
         reqVO.setSortField(ProductSpuPageReqVO.SORT_FIELD_CREATE_TIME);
         assertTrue(reqVO.isSortFieldValid());
 

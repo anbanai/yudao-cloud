@@ -35,6 +35,12 @@ public interface ProductSpuApi {
     @Schema(description = "批量查询面客可售 SPU，过滤不可经营商家")
     CommonResult<List<ProductSpuRespDTO>> getAvailableSpuList(@RequestParam("ids") Collection<Long> ids);
 
+    @GetMapping(PREFIX + "/top-actual-sales-list")
+    @Schema(description = "查询实际销量最高的在售 SPU")
+    CommonResult<List<ProductSpuRespDTO>> getTopActualSalesSpuList(
+            @RequestParam(value = "categoryIds", required = false) Collection<Long> categoryIds,
+            @RequestParam("limit") Integer limit);
+
     /**
      * 批量查询 SPU MAP
      *

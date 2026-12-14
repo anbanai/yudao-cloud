@@ -1,6 +1,9 @@
 package cn.iocoder.yudao.module.promotion.service.coupon;
 
+import cn.iocoder.yudao.module.product.api.spu.ProductSpuApi;
+import cn.iocoder.yudao.module.product.api.spu.dto.ProductSpuRespDTO;
 import cn.iocoder.yudao.module.promotion.controller.admin.coupon.vo.CouponPromotionCreateReqVO;
+import cn.iocoder.yudao.module.promotion.controller.admin.coupon.vo.CouponPromotionPosterProductRespVO;
 import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponDO;
 import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponPromotionDO;
 import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponPromotionTakeDO;
@@ -9,12 +12,14 @@ import cn.iocoder.yudao.module.promotion.dal.mysql.coupon.CouponMapper;
 import cn.iocoder.yudao.module.promotion.dal.mysql.coupon.CouponPromotionMapper;
 import cn.iocoder.yudao.module.promotion.dal.mysql.coupon.CouponPromotionTakeMapper;
 import cn.iocoder.yudao.module.promotion.dal.mysql.coupon.CouponTemplateMapper;
+import cn.iocoder.yudao.module.promotion.enums.common.PromotionProductScopeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTakeTypeEnum;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -38,6 +43,8 @@ public class CouponPromotionService {
     private CouponPromotionTakeMapper takeMapper;
     @Resource
     private CouponService couponService;
+    @Resource
+    private ProductSpuApi productSpuApi;
 
     @Transactional(rollbackFor = Exception.class)
     public CouponPromotionDO create(CouponPromotionCreateReqVO req) {
@@ -60,6 +67,46 @@ public class CouponPromotionService {
                 .setVisitCount(0).setTakeCount(0);
         promotionMapper.insert(promotion);
         return promotion;
+    }
+
+    public List<CouponPromotionPosterProductRespVO> getPosterProducts(Long templateId) {
+        CouponTemplateDO template = templateMapper.selectById(templateId);
+        if (template == null) {
+            throw exception(COUPON_PROMOTION_TEMPLATE_CANNOT_TAKE);
+        }
+
+        List<ProductSpuRespDTO> products;
+        if (Integer.valueOf(2).equals(template.getCouponType()) && template.getExchangeSpuId() != null) {
+            products = productSpuApi.getSpuList(Collections.singletonList(template.getExchangeSpuId())).getCheckedData();
+        } else if (PromotionProductScopeEnum.isSpu(template.getProductScope())) {
+            List<Long> selectedIds = template.getProductScopeValues() == null
+                    ? Collections.emptyList()
+                    : template.getProductScopeValues().stream().limit(3).toList();
+            products = selectedIds.isEmpty()
+                    ? Collections.emptyList()
+                    : productSpuApi.getSpuList(selectedIds).getCheckedData();
+        } else {
+            List<Long> categoryIds = PromotionProductScopeEnum.isCategory(template.getProductScope())
+                    ? template.getProductScopeValues()
+                    : null;
+            products = productSpuApi.getTopActualSalesSpuList(categoryIds, 3).getCheckedData();
+        }
+
+        List<CouponPromotionPosterProductRespVO> result = new ArrayList<>(Math.min(products.size(), 3));
+        for (ProductSpuRespDTO product : products) {
+            if (product == null) {
+                continue;
+            }
+            CouponPromotionPosterProductRespVO item = new CouponPromotionPosterProductRespVO();
+            item.setId(product.getId());
+            item.setName(product.getName());
+            item.setPicUrl(product.getPicUrl());
+            result.add(item);
+            if (result.size() == 3) {
+                break;
+            }
+        }
+        return result;
     }
 
     public CouponPromotionDO resolve(String code) {

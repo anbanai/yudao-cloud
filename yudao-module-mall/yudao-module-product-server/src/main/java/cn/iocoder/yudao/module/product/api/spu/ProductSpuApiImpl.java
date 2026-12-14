@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.product.api.spu;
 
+import cn.iocoder.yudao.module.product.controller.admin.spu.vo.ProductSpuPageReqVO;
 import cn.iocoder.yudao.module.product.dal.mysql.spu.ProductSpuMapper;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
@@ -57,6 +58,18 @@ public class ProductSpuApiImpl implements ProductSpuApi {
     public CommonResult<List<ProductSpuRespDTO>> getAvailableSpuList(Collection<Long> ids) {
         List<ProductSpuDO> spus = spuService.getAvailableSpuList(ids);
         return success(convertWithMerchant(spus));
+    }
+
+    @Override
+    public CommonResult<List<ProductSpuRespDTO>> getTopActualSalesSpuList(Collection<Long> categoryIds, Integer limit) {
+        ProductSpuPageReqVO reqVO = new ProductSpuPageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(Math.min(Math.max(limit == null ? 3 : limit, 1), 100));
+        reqVO.setTabType(ProductSpuPageReqVO.FOR_SALE);
+        reqVO.setCategoryIds(categoryIds == null ? null : List.copyOf(categoryIds));
+        reqVO.setSortField(ProductSpuPageReqVO.SORT_FIELD_ACTUAL_SALES_COUNT);
+        reqVO.setSortAsc(false);
+        return success(convertWithMerchant(spuService.getSpuPage(reqVO).getList()));
     }
 
     @Override

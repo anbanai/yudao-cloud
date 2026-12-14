@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.product.dal.mysql.spu;
 
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.module.product.controller.admin.spu.vo.ProductSpuPageReqVO;
 import cn.iocoder.yudao.module.product.controller.app.spu.vo.AppProductSpuPageReqVO;
 import cn.iocoder.yudao.module.product.dal.dataobject.spu.ProductSpuDO;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
@@ -34,6 +35,14 @@ class ProductSpuMapperSortTest {
                 "sales_count + virtual_sales_count) DESC");
         assertOrderBy("unknown", true, "sort DESC");
         assertOrderBy(null, null, "sort DESC");
+    }
+
+    @Test
+    void testAppendAdminSortQuery_actualSales() {
+        LambdaQueryWrapperX<ProductSpuDO> query = new LambdaQueryWrapperX<>();
+        ProductSpuMapper.appendAdminSortQuery(query, ProductSpuPageReqVO.SORT_FIELD_ACTUAL_SALES_COUNT, false);
+        String sqlSegment = query.getSqlSegment();
+        assertTrue(sqlSegment.contains("sales_count DESC,sort DESC,id DESC"), sqlSegment);
     }
 
     private static void assertOrderBy(String sortField, Boolean sortAsc, String expectedSql) {

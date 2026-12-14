@@ -23,6 +23,7 @@ public class ProductSpuPageReqVO extends PageParam {
 
     public static final String SORT_FIELD_PRICE = "price";
     public static final String SORT_FIELD_SALES_COUNT = "salesCount";
+    public static final String SORT_FIELD_ACTUAL_SALES_COUNT = "actualSalesCount";
     public static final String SORT_FIELD_CREATE_TIME = "createTime";
 
     /**
@@ -89,7 +90,8 @@ public class ProductSpuPageReqVO extends PageParam {
         if (StrUtil.isEmpty(sortField)) {
             return true;
         }
-        return StrUtil.equalsAny(sortField, SORT_FIELD_PRICE, SORT_FIELD_SALES_COUNT, SORT_FIELD_CREATE_TIME);
+        return StrUtil.equalsAny(sortField, SORT_FIELD_PRICE, SORT_FIELD_SALES_COUNT,
+                SORT_FIELD_ACTUAL_SALES_COUNT, SORT_FIELD_CREATE_TIME);
     }
 
 }
