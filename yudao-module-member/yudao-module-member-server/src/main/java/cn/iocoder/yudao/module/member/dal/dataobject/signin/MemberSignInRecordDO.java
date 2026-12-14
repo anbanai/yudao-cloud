@@ -6,6 +6,8 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.*;
 
+import java.time.LocalDate;
+
 /**
  * 签到记录 DO
  *
@@ -42,5 +44,11 @@ public class MemberSignInRecordDO extends BaseDO {
      * 签到的经验
      */
     private Integer experience;
+    /** 周期开始日期。历史记录为空。 */
+    private LocalDate periodStart;
+    /** 周期结束日期。历史记录为空。 */
+    private LocalDate periodEnd;
+    /** 按业务时区计算的签到日期。 */
+    private LocalDate signDate;
 
 }

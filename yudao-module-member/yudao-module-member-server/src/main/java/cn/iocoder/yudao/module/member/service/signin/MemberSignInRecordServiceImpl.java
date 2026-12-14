@@ -52,9 +52,22 @@ public class MemberSignInRecordServiceImpl implements MemberSignInRecordService 
 
     @Resource
     private MemberUserService memberUserService;
+    @Resource
+    private MemberSignInRuleService signInRuleService;
 
     @Override
     public AppMemberSignInRecordSummaryRespVO getSignInRecordSummary(Long userId) {
+        if (signInRuleService.getEnabledRule() != null) {
+            var overview = signInRuleService.getOverview(userId);
+            AppMemberSignInRecordSummaryRespVO summary = new AppMemberSignInRecordSummaryRespVO();
+            summary.setTotalDay(overview.getTotalDay());
+            summary.setContinuousDay(overview.getContinuousDay());
+            summary.setTodaySignIn(overview.getTodaySignIn());
+            summary.setPeriodStart(overview.getRule().getPeriodStart());
+            summary.setPeriodEnd(overview.getRule().getPeriodEnd());
+            summary.setSignedDates(overview.getSignedDates());
+            return summary;
+        }
         // 1. 初始化默认返回信息
         AppMemberSignInRecordSummaryRespVO summary = new AppMemberSignInRecordSummaryRespVO();
         summary.setTotalDay(0);
@@ -109,6 +122,9 @@ public class MemberSignInRecordServiceImpl implements MemberSignInRecordService 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MemberSignInRecordDO createSignRecord(Long userId) {
+        if (signInRuleService.getEnabledRule() != null) {
+            return signInRuleService.createSignRecord(userId);
+        }
         // 1. 获取当前用户最近的签到
         MemberSignInRecordDO lastRecord = signInRecordMapper.selectLastRecordByUserId(userId);
         // 1.1. 判断是否重复签到

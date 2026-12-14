@@ -10,6 +10,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import org.apache.ibatis.annotations.Mapper;
 
 import java.util.List;
+import java.time.LocalDate;
 import java.util.Set;
 
 /**
@@ -60,6 +61,14 @@ public interface MemberSignInRecordMapper extends BaseMapperX<MemberSignInRecord
      */
     default List<MemberSignInRecordDO> selectListByUserId(Long userId) {
         return selectList(MemberSignInRecordDO::getUserId, userId);
+    }
+
+    default List<MemberSignInRecordDO> selectListByUserIdAndPeriod(Long userId, LocalDate periodStart, LocalDate periodEnd) {
+        return selectList(new LambdaQueryWrapperX<MemberSignInRecordDO>()
+                .eq(MemberSignInRecordDO::getUserId, userId)
+                .ge(MemberSignInRecordDO::getSignDate, periodStart)
+                .le(MemberSignInRecordDO::getSignDate, periodEnd)
+                .orderByAsc(MemberSignInRecordDO::getSignDate));
     }
 
 }

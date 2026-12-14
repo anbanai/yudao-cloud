@@ -3,6 +3,9 @@ package cn.iocoder.yudao.module.member.controller.app.signin.vo.record;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
+import java.time.LocalDate;
+import java.util.List;
+
 @Schema(description = "用户 App - 个人签到统计 Response VO")
 @Data
 public class AppMemberSignInRecordSummaryRespVO {
@@ -16,4 +19,9 @@ public class AppMemberSignInRecordSummaryRespVO {
     @Schema(description = "今天是否已签到", requiredMode = Schema.RequiredMode.REQUIRED, example = "true")
     private Boolean todaySignIn;
 
+    private LocalDate periodStart;
+
+    private LocalDate periodEnd;
+
+    private List<LocalDate> signedDates;
 }
