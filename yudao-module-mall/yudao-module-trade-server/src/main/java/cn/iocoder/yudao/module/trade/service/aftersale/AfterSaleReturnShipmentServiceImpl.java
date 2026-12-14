@@ -82,14 +82,36 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
     @Resource private PlatformTransactionManager transactionManager;
 
     @Override
+    public ReturnRecipient getPickupRecipient(AfterSaleDO afterSale) {
+        if (!AfterSaleStatusEnum.SELLER_AGREE.getStatus().equals(afterSale.getStatus())
+                || !AfterSaleWayEnum.RETURN_AND_REFUND.getWay().equals(afterSale.getWay())) return null;
+        TradeOrderItemDO item = orderItemMapper.selectById(afterSale.getOrderItemId());
+        if (item == null || !afterSale.getOrderId().equals(item.getOrderId())) return null;
+        return orderSender(findSubOrder(item));
+    }
+
+    private static ReturnRecipient orderSender(TradeOrderSubDO origin) {
+        if (origin == null || !StrUtil.isAllNotBlank(origin.getSenderName(), origin.getSenderPhone(),
+                origin.getSenderProvince(), origin.getSenderCity(), origin.getSenderAddress())) return null;
+        String address = Stream.of(origin.getSenderProvince(), origin.getSenderCity(),
+                        origin.getSenderDistrict(), origin.getSenderAddress())
+                .filter(StrUtil::isNotBlank).collect(Collectors.joining(" "));
+        return new ReturnRecipient(origin.getSenderName(), origin.getSenderPhone(), address, origin.getSenderProvince(),
+                origin.getSenderCity(), origin.getSenderDistrict(), origin.getSenderAddress());
+    }
+
+    @Override
     public ReturnRecipient getReturnRecipient(AfterSaleDO afterSale) {
         if (!AfterSaleStatusEnum.SELLER_AGREE.getStatus().equals(afterSale.getStatus())
                 || !AfterSaleWayEnum.RETURN_AND_REFUND.getWay().equals(afterSale.getWay())) {
             return null;
         }
         AfterSaleReturnShipmentDO shipment = shipmentMapper.selectByAfterSaleId(afterSale.getId());
-        if (afterSale.getReturnRecipientOverride() != null
-                && (shipment == null || ReturnShipmentStateMachine.canUseManualFallback(shipment.statusEnum()))) {
+        if (shipment != null && shipment.getStatus() != null
+                && ReturnShipmentStateMachine.canUseManualFallback(shipment.statusEnum())) {
+            shipment = null;
+        }
+        if (shipment == null && afterSale.getReturnRecipientOverride() != null) {
             shipment = applyReturnRecipient(new AfterSaleReturnShipmentDO(), afterSale);
         }
         if (shipment == null) {
@@ -210,7 +232,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
         if (request.getPackageWeight().compareTo(new java.math.BigDecimal("50")) > 0) {
             throw exception(RETURN_SHIPMENT_WEIGHT_INVALID);
         }
-        if (request.getAppointmentTime().isBefore(LocalDateTime.now())) {
+        if (!validAppointment(request.getAppointmentTime())) {
             throw exception(RETURN_SHIPMENT_APPOINTMENT_INVALID);
         }
         ReceiverArea pickupArea = resolveArea(address.getAreaId());
@@ -230,7 +252,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
         if (existing != null) {
             final AfterSaleReturnShipmentDO requestedShipment = shipment;
             AfterSaleReturnShipmentDO reserved = new TransactionTemplate(transactionManager).execute(status -> {
-                applyReturnRecipient(requestedShipment, lockEligibleAfterSale(userId, afterSaleId));
+                preparePickup(requestedShipment, lockEligibleAfterSale(userId, afterSaleId), origin, request);
                 AfterSaleReturnShipmentDO current = shipmentMapper.selectByIdForUpdate(existing.getId());
                 if (current == null || !ReturnShipmentStateMachine.canUseManualFallback(current.statusEnum())) {
                     throw exception(RETURN_SHIPMENT_ALREADY_EXISTS);
@@ -280,7 +302,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
             final AfterSaleReturnShipmentDO requestedShipment = shipment;
             try {
                 new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-                    applyReturnRecipient(requestedShipment, lockEligibleAfterSale(userId, afterSaleId));
+                    preparePickup(requestedShipment, lockEligibleAfterSale(userId, afterSaleId), origin, request);
                     shipmentMapper.insert(requestedShipment);
                 });
             } catch (DuplicateKeyException exception) {
@@ -617,6 +639,34 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
         } catch (NumberFormatException ignored) {
             return null;
         }
+    }
+
+    static boolean validAppointment(LocalDateTime time) {
+        return time != null && time.isAfter(LocalDateTime.now()) && time.getHour() >= 9 && time.getHour() < 20
+                && time.getMinute() == 0 && time.getSecond() == 0 && time.getNano() == 0;
+    }
+
+    private void preparePickup(AfterSaleReturnShipmentDO shipment, AfterSaleDO afterSale, TradeOrderSubDO origin,
+                               AppReturnShipmentCreateReqVO request) {
+        if (request.getReturnDescription() != null || request.getReturnMediaUrls() != null) {
+            afterSaleMapper.updateById(new AfterSaleDO().setId(afterSale.getId())
+                    .setReturnDescription(request.getReturnDescription()).setReturnMediaUrls(request.getReturnMediaUrls()));
+        }
+        AppAfterSaleReturnRecipientReqVO draft = request.getReturnRecipient();
+        if (draft != null) {
+            shipment.setWarehouseName(draft.getName().trim()).setWarehousePhone(draft.getPhone().trim())
+                    .setWarehouseProvince(draft.getProvinceName().trim()).setWarehouseCity(draft.getCityName().trim())
+                    .setWarehouseDistrict(draft.getDistrictName().trim()).setWarehouseAddress(draft.getDetailAddress().trim());
+            return;
+        }
+        ReturnRecipient sender = orderSender(origin);
+        if (sender == null || afterSale.getReturnRecipientOverride() != null) {
+            applyReturnRecipient(shipment, afterSale);
+            return;
+        }
+        shipment.setWarehouseName(sender.name()).setWarehousePhone(sender.phone())
+                .setWarehouseProvince(sender.provinceName()).setWarehouseCity(sender.cityName())
+                .setWarehouseDistrict(sender.districtName()).setWarehouseAddress(sender.detailAddress());
     }
 
     private AfterSaleDO lockEligibleAfterSale(Long userId, Long afterSaleId) {

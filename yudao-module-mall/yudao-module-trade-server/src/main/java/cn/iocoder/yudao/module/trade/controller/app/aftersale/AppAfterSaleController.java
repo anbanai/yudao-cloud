@@ -55,7 +55,10 @@ public class AppAfterSaleController {
     public CommonResult<AppAfterSaleRespVO> getAfterSale(@RequestParam("id") Long id) {
         AfterSaleDO afterSale = afterSaleService.getAfterSale(getLoginUserId(), id);
         AppAfterSaleRespVO response = BeanUtils.toBean(afterSale, AppAfterSaleRespVO.class);
-        if (response != null) response.setReturnRecipient(returnShipmentService.getReturnRecipient(afterSale));
+        if (response != null) {
+            response.setReturnRecipient(returnShipmentService.getReturnRecipient(afterSale));
+            response.setPickupRecipient(returnShipmentService.getPickupRecipient(afterSale));
+        }
         return success(response);
     }
 

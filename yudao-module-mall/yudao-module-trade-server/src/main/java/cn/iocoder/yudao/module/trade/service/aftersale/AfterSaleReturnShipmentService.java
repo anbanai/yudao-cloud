@@ -15,6 +15,8 @@ import java.util.List;
 
 public interface AfterSaleReturnShipmentService {
 
+    ReturnRecipient getPickupRecipient(AfterSaleDO afterSale);
+
     ReturnRecipient getReturnRecipient(AfterSaleDO afterSale);
 
     ReturnRecipient updateReturnRecipient(Long userId, Long afterSaleId, AppAfterSaleReturnRecipientReqVO request);

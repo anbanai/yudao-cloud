@@ -47,6 +47,10 @@ public class AfterSaleBaseVO {
     @Schema(description = "补充凭证图片", example = "https://www.iocoder.cn/1.png")
     private List<String> applyPicUrls;
 
+    /** 寄回商品时补充的说明及凭证，与原申请分开保存。 */
+    private String returnDescription;
+    private List<String> returnMediaUrls;
+
     @Schema(description = "订单编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "18078")
     @NotNull(message = "订单编号不能为空")
     private Long orderId;

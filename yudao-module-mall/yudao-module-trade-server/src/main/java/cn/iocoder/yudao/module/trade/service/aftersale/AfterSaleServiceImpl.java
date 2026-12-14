@@ -331,6 +331,7 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         // 更新售后单的物流信息
         updateAfterSaleStatus(afterSale.getId(), AfterSaleStatusEnum.SELLER_AGREE.getStatus(), new AfterSaleDO()
                 .setStatus(AfterSaleStatusEnum.BUYER_DELIVERY.getStatus())
+                .setReturnDescription(deliveryReqVO.getReturnDescription()).setReturnMediaUrls(deliveryReqVO.getReturnMediaUrls())
                 .setLogisticsId(deliveryReqVO.getLogisticsId()).setLogisticsNo(deliveryReqVO.getLogisticsNo())
                 .setDeliveryTime(LocalDateTime.now()));
 
