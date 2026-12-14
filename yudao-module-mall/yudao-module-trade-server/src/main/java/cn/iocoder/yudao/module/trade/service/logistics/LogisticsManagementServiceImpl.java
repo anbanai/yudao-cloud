@@ -137,10 +137,10 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
         TradeLogisticsPrintDeviceDO device = deviceMapper.selectPendingEnrollmentForUpdate(null);
         String token = LogisticsTokenUtils.generate();
         String deviceCode = UUID.randomUUID().toString();
-        String deviceName = buildDeviceName(deviceCode);
+        String deviceName;
         if (device == null) {
             device = new TradeLogisticsPrintDeviceDO().setMerchantId(null).setDeviceCode(deviceCode)
-                    .setDeviceName(deviceName).setEnrollmentKey(ACTIVE_ENROLLMENT_KEY)
+                    .setDeviceName("PrintStation-Pending").setEnrollmentKey(ACTIVE_ENROLLMENT_KEY)
                     .setDefaultFlag(deviceMapper.selectDefaultEnabled(null) == null).setStatus(0);
             device.setTokenHash(LogisticsTokenUtils.hash(token)).setTokenCreatedTime(now);
             try {
@@ -148,7 +148,11 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
             } catch (DuplicateKeyException duplicateException) {
                 throw exception(LOGISTICS_DEVICE_ENROLLMENT_PENDING);
             }
+            deviceName = buildDeviceName(device.getId());
+            device.setDeviceName(deviceName);
+            deviceMapper.updateById(device);
         } else {
+            deviceName = buildDeviceName(device.getId());
             device.setDeviceCode(deviceCode).setDeviceName(deviceName).setEnrollmentKey(ACTIVE_ENROLLMENT_KEY)
                     .setTokenHash(LogisticsTokenUtils.hash(token)).setTokenCreatedTime(now);
             deviceMapper.updateById(device);
@@ -159,9 +163,9 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
         return toDeviceResp(device).setPending(true).setConfigFile(configFile);
     }
 
-    private String buildDeviceName(String deviceCode) {
-        // PrintBridge 的设备标识统一使用 ASCII，避免商家中文名称进入桥接配置或请求头。
-        return "PrintStation-" + deviceCode;
+    private String buildDeviceName(Long deviceId) {
+        // Use the database ID as the canonical ASCII name everywhere, independent of merchant or host names.
+        return "PrintStation-" + deviceId;
     }
 
     @Override

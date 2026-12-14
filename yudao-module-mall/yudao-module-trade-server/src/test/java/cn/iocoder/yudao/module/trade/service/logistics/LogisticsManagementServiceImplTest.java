@@ -158,6 +158,10 @@ class LogisticsManagementServiceImplTest {
     void enrollDeviceUsesOnlyServerConfigurationAndDoesNotExposeToken() {
         when(deviceMapper.selectPendingEnrollmentForUpdate(null)).thenReturn(null);
         when(deviceMapper.selectDefaultEnabled(null)).thenReturn(null);
+        doAnswer(invocation -> {
+            invocation.<TradeLogisticsPrintDeviceDO>getArgument(0).setId(42L);
+            return 1;
+        }).when(deviceMapper).insert(any(TradeLogisticsPrintDeviceDO.class));
         when(configFileGenerator.generate(any(), any(), any(), any(), any(), anyLong())).thenReturn("encrypted-config");
 
         var response = service.enrollDevice();
@@ -167,7 +171,11 @@ class LogisticsManagementServiceImplTest {
         assertThat(captor.getValue().getMerchantId()).isNull();
         assertThat(captor.getValue().getEnrollmentKey()).isEqualTo("ACTIVE");
         assertThat(captor.getValue().getDeviceCode()).doesNotStartWith("pending-");
-        assertThat(captor.getValue().getDeviceName()).startsWith("PrintStation-");
+        assertThat(captor.getValue().getDeviceName()).isEqualTo("PrintStation-42");
+        var updatedCaptor = org.mockito.ArgumentCaptor.forClass(TradeLogisticsPrintDeviceDO.class);
+        verify(deviceMapper).updateById(updatedCaptor.capture());
+        assertThat(updatedCaptor.getValue().getId()).isEqualTo(42L);
+        assertThat(updatedCaptor.getValue().getDeviceName()).isEqualTo("PrintStation-42");
         assertThat(response.getConfigFile()).isEqualTo("encrypted-config");
         assertThat(response.getEnrollmentExpiresTime()).isAfter(LocalDateTime.now().plusMinutes(9));
         verify(configFileGenerator).generate(
@@ -180,6 +188,10 @@ class LogisticsManagementServiceImplTest {
     void enrollDeviceUsesAsciiNameInExportAndPersistsIt() {
         when(deviceMapper.selectPendingEnrollmentForUpdate(null)).thenReturn(null);
         when(deviceMapper.selectDefaultEnabled(null)).thenReturn(null);
+        doAnswer(invocation -> {
+            invocation.<TradeLogisticsPrintDeviceDO>getArgument(0).setId(42L);
+            return 1;
+        }).when(deviceMapper).insert(any(TradeLogisticsPrintDeviceDO.class));
         when(configFileGenerator.generate(any(), any(), any(), any(), any(), anyLong())).thenReturn("encrypted-config");
 
         var response = service.enrollDevice(41L);
@@ -187,7 +199,7 @@ class LogisticsManagementServiceImplTest {
         var captor = org.mockito.ArgumentCaptor.forClass(TradeLogisticsPrintDeviceDO.class);
         verify(deviceMapper).insert(captor.capture());
         String deviceName = captor.getValue().getDeviceName();
-        assertThat(deviceName).startsWith("PrintStation-");
+        assertThat(deviceName).isEqualTo("PrintStation-42");
         assertThat(deviceName).matches("^[A-Za-z0-9-]+$");
         assertThat(response.getDeviceName()).isEqualTo(deviceName);
         verify(configFileGenerator).generate(any(), any(), any(), eq(captor.getValue().getDeviceCode()),
