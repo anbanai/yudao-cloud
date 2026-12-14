@@ -28,6 +28,12 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
               AND (i.sub_order_id IS NULL OR s.status = 10)
             """;
 
+    String PENDING_COMMENT_ORDER_IDS = """
+            SELECT i.order_id FROM trade_order_item i
+            WHERE i.deleted = FALSE AND COALESCE(i.after_sale_status, 0) = 0
+              AND COALESCE(i.comment_status, FALSE) = FALSE
+            """;
+
     default int updateByIdAndStatus(Long id, Integer status, TradeOrderDO update) {
         return update(update, new LambdaUpdateWrapper<TradeOrderDO>()
                 .eq(TradeOrderDO::getId, id).eq(TradeOrderDO::getStatus, status));
@@ -122,6 +128,8 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
                 .eqIfPresent(TradeOrderDO::getStatus, reqVO.getStatus())
                 .eqIfPresent(TradeOrderDO::getCommentStatus, reqVO.getCommentStatus())
                 .inSql(TradeOrderStatusEnum.isUndelivered(reqVO.getStatus()), TradeOrderDO::getId, PENDING_SHIPMENT_ORDER_IDS)
+                .inSql(TradeOrderStatusEnum.isCompleted(reqVO.getStatus()) && Boolean.FALSE.equals(reqVO.getCommentStatus()),
+                        TradeOrderDO::getId, PENDING_COMMENT_ORDER_IDS)
                 .orderByDesc(TradeOrderDO::getId)); // TODO 芋艿：未来不同的 status，不同的排序
     }
 
@@ -130,7 +138,9 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
                 .eq(TradeOrderDO::getUserId, userId)
                 .eqIfPresent(TradeOrderDO::getStatus, status)
                 .eqIfPresent(TradeOrderDO::getCommentStatus, commentStatus)
-                .inSql(TradeOrderStatusEnum.isUndelivered(status), TradeOrderDO::getId, PENDING_SHIPMENT_ORDER_IDS));
+                .inSql(TradeOrderStatusEnum.isUndelivered(status), TradeOrderDO::getId, PENDING_SHIPMENT_ORDER_IDS)
+                .inSql(TradeOrderStatusEnum.isCompleted(status) && Boolean.FALSE.equals(commentStatus),
+                        TradeOrderDO::getId, PENDING_COMMENT_ORDER_IDS));
     }
 
     @org.apache.ibatis.annotations.Select("SELECT status FROM trade_order WHERE id = #{id}")

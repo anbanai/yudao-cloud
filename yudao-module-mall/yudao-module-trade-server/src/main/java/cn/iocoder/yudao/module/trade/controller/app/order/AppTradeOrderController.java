@@ -32,6 +32,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -126,10 +127,19 @@ public class AppTradeOrderController {
         // 2.3 最终组合
         AppTradeOrderDetailRespVO result = TradeOrderConvert.INSTANCE.convert02(order, orderItems, tradeOrderProperties, express);
         result.setCombinationStatus(tradeOrderQueryService.getCombinationStatuses(List.of(order)).get(id));
-        result.setSubOrders(BeanUtils.toBean(subOrders, AppTradeOrderSubRespVO.class));
+        result.setSubOrders(numberParcels(subOrders));
         fillParcelCarriers(result.getSubOrders(), express);
         result.setWechatReceipt(tradeWechatShippingService.getReceipts(List.of(order)).get(order.getId()));
         return success(result);
+    }
+
+    private List<AppTradeOrderSubRespVO> numberParcels(List<TradeOrderSubDO> subOrders) {
+        var parcels = BeanUtils.toBean(subOrders.stream()
+                .sorted(Comparator.comparing(TradeOrderSubDO::getId)).toList(), AppTradeOrderSubRespVO.class);
+        for (int index = 0; index < parcels.size(); index++) {
+            parcels.get(index).setParcelIndex(index + 1);
+        }
+        return parcels;
     }
 
     void fillParcelCarriers(List<AppTradeOrderSubRespVO> parcels, DeliveryExpressDO mainCarrier) {
@@ -182,12 +192,13 @@ public class AppTradeOrderController {
         var parcels = tradeOrderQueryService.getOrderSubListByOrderIds(convertSet(pageResult.getList(), TradeOrderDO::getId))
                 .stream().collect(Collectors.groupingBy(TradeOrderSubDO::getOrderId));
         for (var row : result.getList()) {
-            var visible = parcels.getOrDefault(row.getId(), List.of());
+            var visible = numberParcels(parcels.getOrDefault(row.getId(), List.of()));
+            row.setParcelCount(visible.size());
             if (TradeOrderStatusEnum.isUndelivered(reqVO.getStatus())) {
                 var visibleIds = convertSet(row.getItems(), AppTradeOrderItemRespVO::getSubOrderId);
                 visible = visible.stream().filter(parcel -> visibleIds.contains(parcel.getId())).toList();
             }
-            row.setSubOrders(BeanUtils.toBean(visible, AppTradeOrderSubRespVO.class));
+            row.setSubOrders(visible);
         }
         Map<Long, Integer> combinationStatuses = tradeOrderQueryService.getCombinationStatuses(pageResult.getList());
         result.getList().forEach(row -> row.setCombinationStatus(combinationStatuses.get(row.getId())));

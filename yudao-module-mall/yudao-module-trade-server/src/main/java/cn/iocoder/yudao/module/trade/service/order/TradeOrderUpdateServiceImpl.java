@@ -1223,8 +1223,9 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
             throw exception(ORDER_ITEM_NOT_FOUND);
         }
         // 1.2 校验订单相关状态
-        TradeOrderDO order = tradeOrderMapper.selectOrderByIdAndUserId(orderItem.getOrderId(), userId);
-        if (order == null) {
+        // 与售后流程按同一顺序锁定主订单和订单项，读取最新状态。
+        TradeOrderDO order = tradeOrderMapper.selectByIdForUpdate(orderItem.getOrderId());
+        if (order == null || !Objects.equals(order.getUserId(), userId)) {
             throw exception(ORDER_NOT_FOUND);
         }
         if (ObjectUtil.notEqual(order.getStatus(), TradeOrderStatusEnum.COMPLETED.getStatus())) {
@@ -1233,18 +1234,21 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
         if (ObjectUtil.notEqual(order.getCommentStatus(), Boolean.FALSE)) {
             throw exception(ORDER_COMMENT_STATUS_NOT_FALSE);
         }
+        List<TradeOrderItemDO> orderItems = tradeOrderItemMapper.selectListByOrderIdForUpdate(order.getId());
+        orderItem = orderItems.stream().filter(item -> Objects.equals(item.getId(), createReqVO.getOrderItemId()))
+                .findFirst().orElseThrow(() -> exception(ORDER_ITEM_NOT_FOUND));
+        if (!isOrderItemOutsideAfterSale(orderItem)) {
+            throw exception(ORDER_COMMENT_FAIL_ITEM_AFTER_SALE);
+        }
+        if (Boolean.TRUE.equals(orderItem.getCommentStatus())) {
+            throw exception(ORDER_COMMENT_STATUS_NOT_FALSE);
+        }
 
         // 2. 创建评价
         Long commentId = createOrderItemComment0(orderItem, createReqVO);
 
-        // 3. 如果订单项都评论了，则更新订单评价状态
-        List<TradeOrderItemDO> orderItems = tradeOrderItemMapper.selectListByOrderId(order.getId());
-        if (!anyMatch(orderItems, item -> Objects.equals(item.getCommentStatus(), Boolean.FALSE))) {
-            tradeOrderMapper.updateById(new TradeOrderDO().setId(order.getId()).setCommentStatus(Boolean.TRUE)
-                    .setFinishTime(LocalDateTime.now()));
-            // 增加订单日志。注意：只有在所有订单项都评价后，才会增加
-            TradeOrderLogUtils.setOrderInfo(order.getId(), order.getStatus(), order.getStatus());
-        }
+        // 3. 检查整单是否可以标记为评价完成
+        finishOrderCommentIfReady(order, orderItems);
         return commentId;
     }
 
@@ -1388,29 +1392,40 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
     @Transactional(rollbackFor = Exception.class)
     @TradeOrderLog(operateType = TradeOrderOperateTypeEnum.SYSTEM_COMMENT)
     public void createOrderItemCommentBySystemBySystem(TradeOrderDO order) {
-        // 1. 查询未评论的订单项
-        List<TradeOrderItemDO> orderItems = tradeOrderItemMapper.selectListByOrderIdAndCommentStatus(
-                order.getId(), Boolean.FALSE);
-        if (CollUtil.isEmpty(orderItems)) {
+        // 1. 锁定订单并重新检查状态，避免和手动评价或售后处理冲突
+        order = tradeOrderMapper.selectByIdForUpdate(order.getId());
+        if (order == null || !TradeOrderStatusEnum.isCompleted(order.getStatus())
+                || !Boolean.FALSE.equals(order.getCommentStatus())) {
             return;
         }
+        List<TradeOrderItemDO> orderItems = tradeOrderItemMapper.selectListByOrderIdForUpdate(order.getId());
 
         // 2. 逐个评论
         for (TradeOrderItemDO orderItem : orderItems) {
-            // 2.1 创建评价
+            if (!isOrderItemOutsideAfterSale(orderItem) || Boolean.TRUE.equals(orderItem.getCommentStatus())) {
+                continue;
+            }
             AppTradeOrderItemCommentCreateReqVO commentCreateReqVO = new AppTradeOrderItemCommentCreateReqVO()
                     .setOrderItemId(orderItem.getId()).setAnonymous(false).setContent("")
                     .setBenefitScores(5).setDescriptionScores(5);
             createOrderItemComment0(orderItem, commentCreateReqVO);
-
-            // 2.2 更新订单项评价状态
-            tradeOrderItemMapper.updateById(new TradeOrderItemDO().setId(orderItem.getId()).setCommentStatus(Boolean.TRUE));
         }
 
-        // 3. 所有订单项都评论了，则更新订单评价状态
+        finishOrderCommentIfReady(order, orderItems);
+    }
+
+    private boolean isOrderItemOutsideAfterSale(TradeOrderItemDO item) {
+        return item.getAfterSaleStatus() == null || TradeOrderItemAfterSaleStatusEnum.isNone(item.getAfterSaleStatus());
+    }
+
+    private void finishOrderCommentIfReady(TradeOrderDO order, List<TradeOrderItemDO> orderItems) {
+        // 售后中的商品在售后关闭后仍可评价，只有已退款的商品不参与完成判定。
+        if (orderItems.isEmpty() || orderItems.stream().anyMatch(item -> !Boolean.TRUE.equals(item.getCommentStatus())
+                && !Objects.equals(item.getAfterSaleStatus(), TradeOrderItemAfterSaleStatusEnum.SUCCESS.getStatus()))) {
+            return;
+        }
         tradeOrderMapper.updateById(new TradeOrderDO().setId(order.getId()).setCommentStatus(Boolean.TRUE)
                 .setFinishTime(LocalDateTime.now()));
-        // 增加订单日志。注意：只有在所有订单项都评价后，才会增加
         TradeOrderLogUtils.setOrderInfo(order.getId(), order.getStatus(), order.getStatus());
     }
 
@@ -1428,6 +1443,7 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
 
         // 2. 更新订单项评价状态
         tradeOrderItemMapper.updateById(new TradeOrderItemDO().setId(orderItem.getId()).setCommentStatus(Boolean.TRUE));
+        orderItem.setCommentStatus(Boolean.TRUE);
         return commentId;
     }
 
