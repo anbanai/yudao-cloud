@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.product.dal.mysql.spu;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.product.controller.admin.spu.vo.ProductSpuPageReqVO;
+import cn.iocoder.yudao.module.product.controller.app.spu.vo.AppProductSpuPageReqVO;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,14 +48,32 @@ class ProductSpuMapperTest extends BaseDbUnitTest {
                 .map(spu -> spu.getId()).toList());
     }
 
+    @Test
+    void testAppPageIncludesProductsWithMemberPriceEnabledInMemberShop() {
+        insertSpu(100L, 1, true, false);
+        insertSpu(101L, 2, false, true);
+        insertSpu(102L, 3, false, false);
+        AppProductSpuPageReqVO reqVO = new AppProductSpuPageReqVO();
+        reqVO.setMemberShop(true);
+        reqVO.setPageSize(20);
+
+        assertIterableEquals(List.of(101L, 100L), productSpuMapper
+                .selectPage(reqVO, java.util.Collections.emptySet()).getList().stream()
+                .map(spu -> spu.getId()).toList());
+    }
+
     private void insertSpu(Long id, int sort, boolean memberShopEnabled) {
+        insertSpu(id, sort, memberShopEnabled, false);
+    }
+
+    private void insertSpu(Long id, int sort, boolean memberShopEnabled, boolean memberPriceEnabled) {
         jdbc().update("INSERT INTO product_spu (id, name, keyword, introduction, description, bar_code, category_id, "
                         + "merchant_id, pic_url, unit, sort, status, spec_type, price, market_price, cost_price, stock, delivery_template_id, "
                         + "recommend_hot, recommend_benefit, recommend_best, recommend_new, recommend_good, give_integral, "
-                        + "sub_commission_type, member_shop_enabled, tenant_id) "
+                        + "sub_commission_type, member_shop_enabled, member_price_enabled, tenant_id) "
                         + "VALUES (?, ?, '', '', '', '', 1, 1, '', 0, ?, 1, FALSE, 100, 100, 100, 1, 1, "
-                        + "FALSE, FALSE, FALSE, FALSE, FALSE, 0, FALSE, ?, 1)",
-                id, "spu-" + id, sort, memberShopEnabled);
+                        + "FALSE, FALSE, FALSE, FALSE, FALSE, 0, FALSE, ?, ?, 1)",
+                id, "spu-" + id, sort, memberShopEnabled, memberPriceEnabled);
     }
 
     private JdbcTemplate jdbc() {

@@ -5,10 +5,12 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.member.api.level.MemberLevelApi;
 import cn.iocoder.yudao.module.member.api.user.MemberUserApi;
 import cn.iocoder.yudao.module.product.controller.app.spu.vo.AppProductSpuPageReqVO;
+import cn.iocoder.yudao.module.product.dal.dataobject.sku.ProductSkuDO;
 import cn.iocoder.yudao.module.product.dal.dataobject.spu.ProductSpuDO;
 import cn.iocoder.yudao.module.product.dal.mysql.spu.ProductSpuMapper;
 import cn.iocoder.yudao.module.product.enums.spu.ProductSpuStatusEnum;
 import cn.iocoder.yudao.module.product.service.group.ProductGroupService;
+import cn.iocoder.yudao.module.product.service.sku.ProductSkuService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -21,6 +23,7 @@ import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.Mockito.mock;
@@ -48,6 +51,19 @@ class ProductSpuVisiblePaginationTest {
     }
 
     @Test
+    void memberShopIncludesProductsWithMemberPriceEnabled() {
+        ProductSpuServiceImpl service = createService(3, 0L, true);
+
+        AppProductSpuPageReqVO req = new AppProductSpuPageReqVO();
+        req.setMemberShop(true);
+        req.setPageSize(10);
+        PageResult<ProductSpuDO> page = service.getVisibleSpuPage(req, null);
+
+        assertThat(page.getTotal()).isEqualTo(2);
+        assertThat(page.getList()).extracting(ProductSpuDO::getId).containsExactly(1L, 2L);
+    }
+
+    @Test
     void returnsExactTotalForOutOfRangeVisiblePage() {
         ProductSpuServiceImpl service = createService(205, 200L);
 
@@ -61,6 +77,10 @@ class ProductSpuVisiblePaginationTest {
     }
 
     private ProductSpuServiceImpl createService(int count, long restrictedId) {
+        return createService(count, restrictedId, false);
+    }
+
+    private ProductSpuServiceImpl createService(int count, long restrictedId, boolean memberShop) {
         TenantContextHolder.setTenantId(1L);
         ProductSpuServiceImpl service = new ProductSpuServiceImpl();
         ProductSpuMapper mapper = mock(ProductSpuMapper.class);
@@ -69,6 +89,8 @@ class ProductSpuVisiblePaginationTest {
         ReflectionTestUtils.setField(service, "productGroupService", groups);
         ReflectionTestUtils.setField(service, "memberUserApi", mock(MemberUserApi.class));
         ReflectionTestUtils.setField(service, "memberLevelApi", mock(MemberLevelApi.class));
+        ProductSkuService skus = mock(ProductSkuService.class);
+        ReflectionTestUtils.setField(service, "productSkuService", skus);
 
         List<ProductSpuDO> all = LongStream.rangeClosed(1, count).mapToObj(id -> {
             ProductSpuDO spu = new ProductSpuDO();
@@ -76,7 +98,14 @@ class ProductSpuVisiblePaginationTest {
             spu.setStatus(ProductSpuStatusEnum.ENABLE.getStatus());
             return spu;
         }).collect(Collectors.toList());
-        all.get((int) restrictedId - 1).setBuyLimitLevel("L0");
+        if (restrictedId > 0) all.get((int) restrictedId - 1).setBuyLimitLevel("L0");
+        if (memberShop) {
+            all.get(0).setMemberShopEnabled(true);
+            all.get(1).setMemberPriceEnabled(true);
+            when(skus.getAvailableSkuListBySpuId(anyCollection())).thenReturn(List.of(
+                    new ProductSkuDO().setSpuId(1L).setPrice(100),
+                    new ProductSkuDO().setSpuId(2L).setPrice(100)));
+        }
         when(groups.getGroupIdsBySpuId(anyLong())).thenReturn(Collections.emptyList());
         when(mapper.selectPage(any(AppProductSpuPageReqVO.class), anySet())).thenAnswer(invocation -> {
             AppProductSpuPageReqVO req = invocation.getArgument(0);

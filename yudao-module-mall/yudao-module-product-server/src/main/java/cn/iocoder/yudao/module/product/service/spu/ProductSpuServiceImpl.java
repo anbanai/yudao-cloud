@@ -637,7 +637,9 @@ public class ProductSpuServiceImpl implements ProductSpuService {
         Map<Long, List<cn.iocoder.yudao.module.product.dal.dataobject.sku.ProductSkuDO>> skuMap = convertMultiMap(
                 productSkuService.getAvailableSkuListBySpuId(spuIds),
                 cn.iocoder.yudao.module.product.dal.dataobject.sku.ProductSkuDO::getSpuId);
-        Set<Long> enabledIds = spus.stream().filter(spu -> Boolean.TRUE.equals(spu.getMemberShopEnabled()))
+        Set<Long> enabledIds = spus.stream()
+                .filter(spu -> Boolean.TRUE.equals(spu.getMemberShopEnabled())
+                        || Boolean.TRUE.equals(spu.getMemberPriceEnabled()))
                 .map(ProductSpuDO::getId).collect(java.util.stream.Collectors.toSet());
         Set<Long> eligible = new HashSet<>();
         for (Long spuId : enabledIds) {
