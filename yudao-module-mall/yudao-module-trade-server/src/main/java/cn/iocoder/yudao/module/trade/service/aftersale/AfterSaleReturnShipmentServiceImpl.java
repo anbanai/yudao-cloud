@@ -40,6 +40,7 @@ import cn.iocoder.yudao.module.trade.enums.aftersale.ReturnShipmentStatusEnum;
 import cn.iocoder.yudao.module.trade.framework.logistics.returnshipment.ReturnShipmentProvider;
 import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfApiException;
 import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressService;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
