@@ -9,6 +9,8 @@ import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import com.fasterxml.jackson.core.type.TypeReference;
 import jakarta.annotation.Resource;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -23,6 +25,7 @@ import java.util.Objects;
 import java.util.Set;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.member.dal.mysql.level.MemberLevelMapper;
+import cn.iocoder.yudao.module.member.service.youzan.YouzanAssetClaimService;
 import cn.iocoder.yudao.module.member.dal.dataobject.level.MemberLevelDO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,7 +41,7 @@ public class MemberYouzanImportService {
     private static final int STATUS_EXPIRED = 2;
     private static final int STATUS_PENDING_ASSIGNMENT = 3;
     private static final int STATUS_MIGRATION_FAILED = 4;
-    private static final int MAX_ROWS = 50_000;
+    private static final int MAX_ROWS = 10_000;
 
     @Resource
     private MemberYouzanImportBatchMapper batchMapper;
@@ -46,8 +49,12 @@ public class MemberYouzanImportService {
     private MemberYouzanPointSnapshotMapper snapshotMapper;
     @Resource
     private MemberLevelMapper levelMapper;
+    @Autowired(required = false)
+    private YouzanAssetClaimService assetClaims;
     @Resource
     private JdbcTemplate jdbc;
+    @Resource
+    private Environment environment;
     @Value("${mybatis-plus.encryptor.password}")
     private String hashSecret;
 
@@ -82,6 +89,11 @@ public class MemberYouzanImportService {
     }
 
     public PreviewResult preview(MultipartFile file, Long merchantId) throws IOException {
+        return preview(file, merchantId, true, true);
+    }
+
+    public PreviewResult preview(MultipartFile file, Long merchantId, boolean updatePoints, boolean updateLevel) throws IOException {
+        if (!updatePoints && !updateLevel) throw new IllegalArgumentException("至少选择积分或等级一项");
         if (merchantId != null) {
             requireGrant(merchantId, false);
         }
@@ -93,66 +105,71 @@ public class MemberYouzanImportService {
             throw new IllegalArgumentException("有赞客户 CSV 表头不匹配，请上传原始导出文件");
         }
         if (sourceRows.size() - 1 > MAX_ROWS) {
-            throw new IllegalArgumentException("单次最多导入 50000 行");
+            throw new IllegalArgumentException("单次最多导入 10000 行");
         }
 
         List<SnapshotPayload> payload = new ArrayList<>();
         List<PreviewRow> resultRows = new ArrayList<>();
-        Map<String, Integer> firstPointByMobile = new HashMap<>();
         Map<String, Long> levels = enabledLevels(false);
         Set<String> conflicts = YouzanCustomerImportRules.conflictingMobiles(sourceRows.stream().skip(1)
                 .filter(row -> !isBlank(row)).map(row -> new YouzanCustomerImportRules.SourceAsset(
-                        YouzanCustomerImportRules.normalizeMobile(get(row, 2)), YouzanCustomerImportRules.parseLegacyPoints(get(row, 11)),
-                        get(row, 7), get(row, 8))).toList());
+                        YouzanCustomerImportRules.normalizeMobile(get(row, 2)),
+                        updatePoints ? YouzanCustomerImportRules.parseLegacyPoints(get(row, 11)) : null,
+                        updateLevel ? get(row, 7) : null, updateLevel ? get(row, 8) : null)).toList());
+        Map<String, String> firstAssetsByMobile = new HashMap<>();
         int validCount = 0;
         int invalidCount = 0;
         for (int index = 1; index < sourceRows.size(); index++) {
             Map<Integer, String> row = sourceRows.get(index);
-            if (isBlank(row)) {
-                continue;
-            }
+            if (isBlank(row)) continue;
             String mobile = get(row, 2);
             String points = get(row, 11);
-            Integer legacyPoints = YouzanCustomerImportRules.parseLegacyPoints(points);
-            String error = YouzanCustomerImportRules.validateIdentityAndPoints(mobile, points);
-            String level = get(row, 8);
+            Integer legacyPoints = updatePoints ? YouzanCustomerImportRules.parseLegacyPoints(points) : Integer.valueOf(0);
+            String error = YouzanCustomerImportRules.normalizeMobile(mobile) == null ? "手机号缺失或格式无效" : null;
+            if (error == null && updatePoints && legacyPoints == null) error = "客户积分必须为非负整数";
+            String level = updateLevel ? get(row, 8) : null;
             Long mappedLevelId = level == null || level.isBlank() ? null : levels.get(level);
             if (error == null && conflicts.contains(YouzanCustomerImportRules.normalizeMobile(mobile))) error = "同一手机号的资产记录冲突，整组跳过";
-            if (error == null && level != null && !level.isBlank() && mappedLevelId == null) error = "免费等级未匹配到唯一的启用等级";
-            if (error == null && get(row, 7) != null && !get(row, 7).isBlank() && parseNonNegativeInteger(get(row, 7)) == null) error = "成长值必须为非负整数";
-            String outcome = "待导入快照";
-            YouzanCustomerImportRules.SnapshotDisposition disposition = error == null
-                    ? YouzanCustomerImportRules.classifySnapshot(mobile, points, firstPointByMobile)
-                    : YouzanCustomerImportRules.SnapshotDisposition.INVALID;
-            if (disposition == YouzanCustomerImportRules.SnapshotDisposition.CONFLICT) {
-                error = "同一手机号对应不同积分快照";
-            } else if (disposition == YouzanCustomerImportRules.SnapshotDisposition.DUPLICATE) {
-                error = "重复快照，已跳过";
+            if (error == null && updateLevel && level != null && !level.isBlank() && mappedLevelId == null) error = "免费等级未匹配到唯一的启用等级";
+            if (error == null && updateLevel && get(row, 7) != null && !get(row, 7).isBlank()
+                    && parseNonNegativeInteger(get(row, 7)) == null) error = "成长值必须为非负整数";
+
+            String selectedAssets = JsonUtils.toJsonString(java.util.Arrays.asList(
+                    updatePoints ? legacyPoints : null, updateLevel ? get(row, 7) : null,
+                    updateLevel ? level : null, updateLevel ? mappedLevelId : null));
+            String mobileKey = YouzanCustomerImportRules.normalizeMobile(mobile);
+            String previousAssets = mobileKey == null ? null : firstAssetsByMobile.putIfAbsent(mobileKey, selectedAssets);
+            if (error == null && previousAssets != null) {
+                error = previousAssets.equals(selectedAssets) ? "同批次重复手机号，已跳过" : "同一手机号对应不同资产，整组跳过";
             }
-            boolean accepted = disposition == YouzanCustomerImportRules.SnapshotDisposition.NEW;
+            boolean accepted = error == null;
+            String outcome = accepted ? "待用户首次验证手机号领取" : error;
             if (accepted) {
                 validCount++;
                 SnapshotPayload item = new SnapshotPayload();
-                item.setMobile(YouzanCustomerImportRules.normalizeMobile(mobile));
+                item.setMobile(mobileKey);
                 item.setPoints(legacyPoints);
-                item.setGrowthValue(parseNonNegativeInteger(get(row, 7)));
+                item.setGrowthValue(updateLevel ? parseNonNegativeInteger(get(row, 7)) : null);
                 item.setFreeLevel(level);
                 item.setMappedLevelId(mappedLevelId);
-                if (merchantId != null) {
-                    String mobileHash = YouzanCustomerImportRules.keyedHash(item.getMobile(), hashSecret);
-                    var existing = snapshotMapper.findSource(merchantId, mobileHash, false);
-                    item.setObserved(observed(existing));
-                    if (existing != null) {
-                        outcome = Objects.equals(existing.getSnapshotHash(), fingerprint(item)) ? "重复快照，跳过" : "来源快照已变化，仅报告";
-                    }
-                }
+                item.setUpdatePoints(updatePoints);
+                item.setUpdateLevel(updateLevel);
+                item.setObserved("absent");
                 item.setRowNumber(index + 1);
                 payload.add(item);
+                Long configuredSource = environment == null ? null : environment.getProperty(
+                        "yudao.member.youzan.claim-source." + TenantContextHolder.getRequiredTenantId(), Long.class);
+                long sourceId = merchantId == null ? Objects.requireNonNullElse(configuredSource, 0L) : merchantId;
+                if (!jdbc.queryForList("SELECT id FROM member_youzan_member_binding WHERE tenant_id=? AND merchant_id=? AND mobile_hash=?",
+                        Long.class, TenantContextHolder.getRequiredTenantId(), sourceId,
+                        YouzanCustomerImportRules.keyedHash(item.getMobile(), hashSecret)).isEmpty()) {
+                    outcome = "已关联会员，确认后自动分配";
+                }
             } else {
                 invalidCount++;
             }
             resultRows.add(new PreviewRow(index + 1, YouzanCustomerImportRules.maskMobile(mobile),
-                    legacyPoints, mappedLevelId == null ? null : level, accepted ? outcome : error));
+                    updatePoints ? legacyPoints : null, updateLevel && mappedLevelId != null ? level : null, outcome));
         }
 
         if (resultRows.isEmpty()) throw new IllegalArgumentException("客户模板没有数据行");
@@ -161,6 +178,8 @@ public class MemberYouzanImportService {
         batch.setTenantId(TenantContextHolder.getRequiredTenantId());
         batch.setMaskedRows(JsonUtils.toJsonString(resultRows));
         batch.setMerchantId(merchantId);
+        batch.setUpdatePoints(updatePoints);
+        batch.setUpdateLevel(updateLevel);
         batch.setStatus(STATUS_PREVIEW);
         batch.setTotalRows(validCount + invalidCount);
         batch.setValidRows(validCount);
@@ -168,7 +187,7 @@ public class MemberYouzanImportService {
         batch.setExpiresAt(LocalDateTime.now().plusMinutes(30));
         batch.setEncryptedPayload(JsonUtils.toJsonString(payload));
         batchMapper.insert(batch);
-        return new PreviewResult(batch.getId(), batch.getExpiresAt(), validCount, invalidCount, resultRows);
+        return new PreviewResult(batch.getId(), batch.getExpiresAt(), validCount, invalidCount, updatePoints, updateLevel, resultRows);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -225,11 +244,24 @@ public class MemberYouzanImportService {
         int changed = 0;
         var levels = enabledLevels(true);
         for (SnapshotPayload item : payload) {
+            // Batch options are the authoritative, immutable confirmation choice. Legacy staged
+            // batches predate these payload fields and inherit their migrated batch defaults.
+            boolean batchUpdatesPoints = Boolean.TRUE.equals(batch.getUpdatePoints());
+            boolean batchUpdatesLevel = Boolean.TRUE.equals(batch.getUpdateLevel());
+            boolean payloadUpdatesPoints = item.getUpdatePoints() == null && isConfirmedStaging(batch)
+                    ? batchUpdatesPoints : Boolean.TRUE.equals(item.getUpdatePoints());
+            boolean payloadUpdatesLevel = item.getUpdateLevel() == null && isConfirmedStaging(batch)
+                    ? batchUpdatesLevel : Boolean.TRUE.equals(item.getUpdateLevel());
+            if (payloadUpdatesPoints != batchUpdatesPoints || payloadUpdatesLevel != batchUpdatesLevel) {
+                throw new IllegalStateException("批次资产选择与预览数据不一致，请重新预览");
+            }
+            item.setUpdatePoints(batchUpdatesPoints);
+            item.setUpdateLevel(batchUpdatesLevel);
             String mobileHash = YouzanCustomerImportRules.keyedHash(item.getMobile(), hashSecret);
             String snapshotHash = fingerprint(item);
-            MemberYouzanPointSnapshotDO existing = snapshotMapper.findSource(batch.getMerchantId(), mobileHash, true);
-            if ((!direct && !observed(existing).equals(item.getObserved()))
-                    || (!isConfirmedStaging(batch) && item.getMappedLevelId() != null && !Objects.equals(levels.get(item.getFreeLevel()), item.getMappedLevelId()))) {
+            MemberYouzanPointSnapshotDO existing = snapshotMapper.findBatchSnapshot(batch.getId(), batch.getMerchantId(), mobileHash, true);
+            if ((!isConfirmedStaging(batch) && item.getMappedLevelId() != null
+                    && !Objects.equals(levels.get(item.getFreeLevel()), item.getMappedLevelId()))) {
                 throw new IllegalStateException("预览后数据已变化，请重新预览");
             }
             if (existing != null) {
@@ -255,19 +287,18 @@ public class MemberYouzanImportService {
             snapshot.setFreeLevel(item.getFreeLevel());
             snapshot.setSnapshotHash(snapshotHash);
             snapshot.setRestoreStatus(0);
+            snapshot.setUpdatePoints(item.getUpdatePoints() == null || item.getUpdatePoints());
+            snapshot.setUpdateLevel(item.getUpdateLevel() == null || item.getUpdateLevel());
             snapshotMapper.insert(snapshot);
-            if (direct) {
-                directOutcomes.put(item.getRowNumber(), "已导入快照");
-            }
+            boolean assigned = assetClaims != null && assetClaims.applyBoundSnapshot(snapshot.getId(), item.getMobile());
+            directOutcomes.put(item.getRowNumber(), assigned ? "已自动分配给已关联会员" : "待用户首次验证手机号领取");
             imported++;
         }
-        if (direct) {
-            batch.setExpiresAt(null);
-            List<PreviewRow> rows = maskedRows(batch).stream()
-                    .map(row -> new PreviewRow(row.rowNumber(), row.maskedMobile(), row.legacyPoints(), row.levelName(),
-                            directOutcomes.getOrDefault(row.rowNumber(), row.outcome()))).toList();
-            batch.setMaskedRows(JsonUtils.toJsonString(rows));
-        }
+        if (direct) batch.setExpiresAt(null);
+        List<PreviewRow> rows = maskedRows(batch).stream()
+                .map(row -> new PreviewRow(row.rowNumber(), row.maskedMobile(), row.legacyPoints(), row.levelName(),
+                        directOutcomes.getOrDefault(row.rowNumber(), row.outcome()))).toList();
+        batch.setMaskedRows(JsonUtils.toJsonString(rows));
         batch.setStatus(STATUS_IMPORTED);
         batch.setImportedRows(imported);
         batch.setSkippedRows(skipped);
@@ -287,7 +318,7 @@ public class MemberYouzanImportService {
     }
 
     private String fingerprint(SnapshotPayload item) {
-        return YouzanCustomerImportRules.keyedHash(JsonUtils.toJsonString(java.util.Arrays.asList(item.getMobile(), item.getPoints(), item.getGrowthValue(), item.getFreeLevel(), item.getMappedLevelId())), hashSecret);
+        return YouzanCustomerImportRules.keyedHash(JsonUtils.toJsonString(java.util.Arrays.asList(item.getMobile(), item.getPoints(), item.getGrowthValue(), item.getFreeLevel(), item.getMappedLevelId(), item.getUpdatePoints(), item.getUpdateLevel())), hashSecret);
     }
 
     private void validateOwner(MemberYouzanImportBatchDO batch) {
@@ -299,7 +330,8 @@ public class MemberYouzanImportService {
     private ImportResult toImportResult(MemberYouzanImportBatchDO batch) {
         return new ImportResult(batch.getId(), batch.getStatus(), batch.getTotalRows(), batch.getValidRows(),
                 batch.getInvalidRows(), batch.getImportedRows(), batch.getSkippedRows(), batch.getChangedRows(),
-                batch.getExpiresAt(), maskedRows(batch), batch.getMerchantId() == null ? null : batch.getMerchantId().toString());
+                batch.getUpdatePoints(), batch.getUpdateLevel(), batch.getExpiresAt(), maskedRows(batch),
+                batch.getMerchantId() == null ? null : batch.getMerchantId().toString());
     }
 
     private List<PreviewRow> maskedRows(MemberYouzanImportBatchDO batch) {
@@ -348,12 +380,14 @@ public class MemberYouzanImportService {
         private Long mappedLevelId;
         private String observed;
         private Integer rowNumber;
+        private Boolean updatePoints;
+        private Boolean updateLevel;
     }
 
     public record PreviewRow(int rowNumber, String maskedMobile, Integer legacyPoints, String levelName, String outcome) { }
     public record PreviewResult(Long batchId, LocalDateTime expiresAt, int validCount, int invalidCount,
-                                List<PreviewRow> rows) { }
+                                boolean updatePoints, boolean updateLevel, List<PreviewRow> rows) { }
     public record ImportResult(Long batchId, Integer status, Integer totalRows, Integer validRows,
                                Integer invalidRows, Integer importedRows, Integer skippedRows, Integer changedRows,
-                               LocalDateTime expiresAt, List<PreviewRow> rows, String merchantId) { }
+                               Boolean updatePoints, Boolean updateLevel, LocalDateTime expiresAt, List<PreviewRow> rows, String merchantId) { }
 }

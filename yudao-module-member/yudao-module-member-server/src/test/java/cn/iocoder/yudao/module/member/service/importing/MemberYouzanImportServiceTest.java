@@ -67,6 +67,49 @@ class MemberYouzanImportServiceTest {
                 ("\uFEFF" + String.join("\r\n", lines) + "\r\n").getBytes(StandardCharsets.UTF_8));
     }
 
+
+    @Test
+    void selectionIsSavedWithPreviewAndUnselectedAssetIsNotValidated() throws Exception {
+        var batches = mock(MemberYouzanImportBatchMapper.class);
+        var snapshots = mock(MemberYouzanPointSnapshotMapper.class);
+        var levels = mock(MemberLevelMapper.class);
+        var jdbc = mock(JdbcTemplate.class);
+        var service = new MemberYouzanImportService();
+        ReflectionTestUtils.setField(service, "batchMapper", batches);
+        ReflectionTestUtils.setField(service, "snapshotMapper", snapshots);
+        ReflectionTestUtils.setField(service, "levelMapper", levels);
+        ReflectionTestUtils.setField(service, "jdbc", jdbc);
+        ReflectionTestUtils.setField(service, "hashSecret", "synthetic-only");
+        var saved = new AtomicReference<MemberYouzanImportBatchDO>();
+        when(batches.insert(any(MemberYouzanImportBatchDO.class))).thenAnswer(call -> {
+            MemberYouzanImportBatchDO batch = call.getArgument(0);
+            batch.setId(21L); saved.set(batch); return 1;
+        });
+        when(levels.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
+                MemberLevelDO.builder().id(1L).name("合成等级1").build()));
+        TenantContextHolder.setTenantId(1L);
+        when(jdbc.queryForList(anyString(), eq(Long.class), eq(1L), eq(9L), eq(2L))).thenReturn(List.of(2L));
+        var levelRow = new ArrayList<>(Collections.nCopies(YouzanCustomerImportRules.HEADERS.size(), ""));
+        levelRow.set(2, "13800000001");
+        levelRow.set(8, "合成等级1");
+        var csv = new MockMultipartFile("file", "level-only.csv", "text/csv",
+                ("\uFEFF" + String.join(",", YouzanCustomerImportRules.HEADERS) + "\r\n"
+                        + String.join(",", levelRow) + "\r\n").getBytes(StandardCharsets.UTF_8));
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(2L);
+            var preview = service.preview(csv, 9L, false, true);
+            assertEquals(1, preview.validCount());
+            assertFalse(preview.updatePoints());
+            assertTrue(preview.updateLevel());
+            assertFalse(saved.get().getUpdatePoints());
+            assertTrue(saved.get().getUpdateLevel());
+            assertFalse(service.preview(csv, 9L, false, true).rows().get(0).outcome().contains("积分"));
+            assertThrows(IllegalArgumentException.class, () -> service.preview(csv, 9L, false, false));
+        } finally {
+            TenantContextHolder.clear();
+        }
+    }
+
     @Test
     void sixRowsRejectConflictsAndBindTheConfirmation() throws Exception {
         var batches = mock(MemberYouzanImportBatchMapper.class);
@@ -107,12 +150,8 @@ class MemberYouzanImportServiceTest {
             TenantContextHolder.setTenantId(3L);
             assertThrows(AccessDeniedException.class, () -> service.confirm(12L));
             TenantContextHolder.setTenantId(1L);
-            var existing = new MemberYouzanPointSnapshotDO();
-            existing.setId(100L); existing.setRestoreStatus(1); existing.setSnapshotHash("changed");
-            when(snapshots.findSource(eq(9L), anyString(), eq(true))).thenReturn(existing);
-            assertThrows(IllegalStateException.class, () -> service.confirm(12L));
-            verify(snapshots, never()).insert(any(MemberYouzanPointSnapshotDO.class));
-            when(snapshots.findSource(eq(9L), anyString(), eq(true))).thenReturn(null);
+            // Prior batches for the same source mobile no longer block a new batch.
+            when(snapshots.findBatchSnapshot(eq(12L), eq(9L), anyString(), eq(true))).thenReturn(null);
             assertEquals(1, service.confirm(12L).importedRows());
             assertEquals(result.rows(), service.confirm(12L).rows());
             when(batches.selectResult(12L)).thenReturn(saved.get());

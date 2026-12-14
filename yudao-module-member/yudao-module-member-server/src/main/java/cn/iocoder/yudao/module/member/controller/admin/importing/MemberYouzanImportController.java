@@ -51,11 +51,13 @@ public class MemberYouzanImportController {
 
     @PostMapping("/preview")
     @ApiAccessLog(requestEnable = false, responseEnable = false)
-    @Operation(summary = "上传并校验有赞客户积分快照")
+    @Operation(summary = "上传并校验有赞客户积分和等级快照")
     @PreAuthorize("@ss.hasPermission('member:youzan-import:import')")
-    public CommonResult<MemberYouzanImportService.PreviewResult> preview(@RequestParam("file") MultipartFile file, @RequestParam(value = "merchantId", required = false) Long merchantId)
-            throws IOException {
-        return success(importService.preview(file, merchantId));
+    public CommonResult<MemberYouzanImportService.PreviewResult> preview(@RequestParam("file") MultipartFile file,
+            @RequestParam(value = "merchantId", required = false) Long merchantId,
+            @RequestParam(value = "updatePoints", defaultValue = "true") boolean updatePoints,
+            @RequestParam(value = "updateLevel", defaultValue = "true") boolean updateLevel) throws IOException {
+        return success(importService.preview(file, merchantId, updatePoints, updateLevel));
     }
 
     @PostMapping("/confirm")

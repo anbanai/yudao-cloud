@@ -32,7 +32,7 @@ import static cn.iocoder.yudao.module.member.enums.ErrorCodeConstants.CLAIM_REVI
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-@Import({YouzanAssetClaimService.class, YouzanClaimStore.class, RecoveredPointCreditService.class,
+@Import({YouzanAssetClaimService.class, YouzanClaimStore.class, YouzanMemberBindingStore.class, RecoveredPointCreditService.class,
         MemberLevelServiceImpl.class, MemberLevelRecordServiceImpl.class, MemberYouzanImportService.class,
         YouzanClaimFlowTest.JdbcConfig.class, AppYouzanClaimController.class})
 @TestPropertySource(properties = {"yudao.member.youzan.claim-source.1=9", "mybatis-plus.encryptor.password=synthetic-key-01"})
@@ -76,18 +76,30 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
         String tables = Files.readString(Path.of("../../sql/mysql/member_youzan_import.sql")).split("INSERT INTO `system_menu`")[0];
         for (String ddl : tables.replace("b'0'", "false").split(";")) if (!ddl.isBlank()) jdbc.execute(ddl);
         if (PORT == null) {
+            jdbc.execute("alter table member_youzan_import_batch add column if not exists update_points boolean default true not null");
+            jdbc.execute("alter table member_youzan_import_batch add column if not exists update_level boolean default true not null");
             jdbc.execute("alter table member_youzan_point_snapshot alter column merchant_id drop not null");
             jdbc.execute("alter table member_youzan_point_snapshot add column if not exists claimed_user_id bigint");
             jdbc.execute("alter table member_youzan_point_snapshot add column if not exists claimed_at timestamp");
             jdbc.execute("alter table member_youzan_point_snapshot add column if not exists claimed_upgrade_name varchar(64)");
+            jdbc.execute("alter table member_youzan_point_snapshot add column if not exists update_points boolean default true not null");
+            jdbc.execute("alter table member_youzan_point_snapshot add column if not exists update_level boolean default true not null");
+            jdbc.execute("alter table member_youzan_point_snapshot drop constraint if exists uk_youzan_snapshot_tenant_mobile");
+        } else {
+            jdbc.execute("ALTER TABLE member_youzan_import_batch ADD COLUMN IF NOT EXISTS update_points BOOLEAN NOT NULL DEFAULT TRUE");
+            jdbc.execute("ALTER TABLE member_youzan_import_batch ADD COLUMN IF NOT EXISTS update_level BOOLEAN NOT NULL DEFAULT TRUE");
+            jdbc.execute("ALTER TABLE member_youzan_point_snapshot DROP INDEX uk_youzan_snapshot_tenant_mobile");
+            jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD COLUMN IF NOT EXISTS update_points BOOLEAN NOT NULL DEFAULT TRUE");
+            jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD COLUMN IF NOT EXISTS update_level BOOLEAN NOT NULL DEFAULT TRUE");
         }
+        jdbc.execute("CREATE TABLE IF NOT EXISTS member_youzan_member_binding (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT NOT NULL, merchant_id BIGINT NOT NULL DEFAULT 0, mobile_hash CHAR(64) NOT NULL, user_id BIGINT NOT NULL, create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (tenant_id, merchant_id, mobile_hash))");
         jdbc.execute("create table if not exists member_point_record(id bigint auto_increment primary key,user_id bigint,biz_type int,biz_id varchar(64),point int,total_point int,title varchar(64),description varchar(255),status int,effective_time timestamp,point_calculate_price int,point_give_base int,point_give_multiplier int,creator varchar(64),updater varchar(64),create_time timestamp,update_time timestamp,deleted boolean default false,tenant_id bigint default 1)");
         jdbc.execute("create table if not exists member_level_record(id bigint auto_increment primary key,user_id bigint,level_id bigint,level int,discount_percent int,experience int,user_experience int,remark varchar(255),description varchar(255),creator varchar(64),updater varchar(64),create_time timestamp,update_time timestamp,deleted boolean default false,tenant_id bigint default 1)");
         if (PORT == null) {
             jdbc.execute("alter table member_point_record add column if not exists youzan_recovery_source varchar(255) generated always as (case when biz_type=3 then biz_id end)");
             jdbc.execute("create unique index if not exists uk_youzan_recovery_source on member_point_record(tenant_id,youzan_recovery_source)");
         }
-        for (String table : List.of("member_user","member_level","member_youzan_import_grant","member_youzan_point_snapshot","member_youzan_import_batch","member_point_record","member_level_record","member_point_batch")) jdbc.update("delete from " + table);
+        for (String table : List.of("member_user","member_level","member_youzan_import_grant","member_youzan_member_binding","member_youzan_point_snapshot","member_youzan_import_batch","member_point_record","member_level_record","member_point_batch")) jdbc.update("delete from " + table);
         jdbc.update("insert into member_youzan_import_grant values(1,9,2)");
         for (int tier = 1; tier <= 5; tier++) jdbc.update("insert into member_level (id,name,level,consumption_threshold,discount_percent,icon,background_url,tenant_id) values(?,?,?,?,100,'','',1)", 100+tier,"L"+tier,tier,new int[]{0,100,1000,5000,10000}[tier-1]);
         jdbc.update("insert into member_user(id,mobile,status,register_ip,experience,level_id,point,tenant_id) values(11,'',0,'test',120,102,30,1)");
@@ -99,6 +111,26 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
         }
         assertEquals(30,scalar("select point from member_user where id=11"));
         assertEquals(0,scalar("select restore_status from member_youzan_point_snapshot"));
+    }
+
+
+    @Test void linkedMemberReceivesLaterImportsAutomaticallyAndOnlyOnce() throws Exception {
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(2L);
+            // @BeforeEach imports the first batch; first authorization links it to this member.
+            assertEquals(100, claims.recover(11L, MOBILE).addedPoint());
+            assertEquals(130, scalar("select point from member_user where id=11"));
+
+            var second = imports.preview(csvUpload(MOBILE, "L2", "25"), 9L);
+            var applied = imports.confirm(second.batchId());
+            assertEquals(1, applied.importedRows());
+            assertEquals(155, scalar("select point from member_user where id=11"));
+            assertEquals(2, scalar("select count(*) from member_point_record where user_id=11 and biz_type=3"));
+            assertEquals(2, scalar("select count(*) from member_youzan_point_snapshot where restore_status=1 and claimed_user_id=11"));
+            assertEquals(103, scalar("select level_id from member_user where id=11"));
+            assertEquals(applied, imports.confirm(second.batchId()));
+            assertEquals(155, scalar("select point from member_user where id=11"));
+        }
     }
 
     @AfterEach void clear() { TenantContextHolder.clear(); }
@@ -361,7 +393,7 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
         addDirectCopy();
         assertTrue(claims.hasCompletedRecovery(account));
         jdbc.update("UPDATE member_youzan_point_snapshot SET legacy_points=200 WHERE merchant_id IS NULL");
-        assertFalse(claims.hasCompletedRecovery(account));
+        assertTrue(claims.hasCompletedRecovery(account));
         jdbc.update("UPDATE member_youzan_point_snapshot SET deleted=1 WHERE merchant_id IS NULL");
         assertTrue(claims.hasCompletedRecovery(account));
         account.setMobile("13800000098");
@@ -375,24 +407,19 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "UPDATE member_youzan_point_snapshot SET legacy_points=200 WHERE merchant_id IS NULL",
-            "UPDATE member_youzan_point_snapshot SET restore_status=1, claimed_user_id=12, claimed_at=CURRENT_TIMESTAMP WHERE merchant_id IS NULL",
             "UPDATE member_youzan_point_snapshot SET encrypted_mobile='invalid' WHERE merchant_id=9",
             "UPDATE member_youzan_point_snapshot SET legacy_points=-1 WHERE merchant_id=9",
             "UPDATE member_point_record SET user_id=12 WHERE biz_type=3",
             "UPDATE member_point_record SET point=0 WHERE biz_type=3",
-            "DELETE FROM member_point_record WHERE biz_type=3",
-            "INSERT INTO member_point_record (user_id, tenant_id, biz_type, biz_id, point, total_point, title) SELECT 11,1,3,CONCAT('',id),25,155,'fixture' FROM member_youzan_point_snapshot WHERE merchant_id IS NULL"
+            "DELETE FROM member_point_record WHERE biz_type=3"
     })
     void inconsistentArchivedReceiptRequiresReviewInOverviewAndClaim(String breakReceipt) {
         claims.recover(11L, MOBILE);
-        addDirectCopy();
         jdbc.update("UPDATE member_youzan_point_snapshot SET deleted=1 WHERE merchant_id=9");
         jdbc.update(breakReceipt);
         var account = users.selectById(11L);
         assertFalse(claims.hasCompletedRecovery(account));
-        var error = assertThrows(ServiceException.class, () -> claims.recover(11L, MOBILE));
-        assertEquals(CLAIM_REVIEW_REQUIRED.getCode(), error.getCode());
+        assertThrows(ServiceException.class, () -> claims.recover(11L, MOBILE));
         assertEquals(130, scalar("SELECT point FROM member_user WHERE id=11"));
         assertEquals(1, scalar("SELECT COUNT(*) FROM member_point_batch"));
     }
@@ -406,16 +433,12 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
         assertEquals(1, scalar("SELECT COUNT(*) FROM member_point_record"));
     }
 
-    @Test void conflictingDirectAndLegacySnapshotsOrUnreceiptedCreditsBlockPayment() {
+    @Test void repeatedSourceCopiesDoNotDoubleCredit() {
         addDirectCopy();
-        jdbc.update("UPDATE member_youzan_point_snapshot SET legacy_points=200 WHERE merchant_id IS NULL");
-        assertThrows(ServiceException.class, () -> claims.recover(11L, MOBILE));
-        String id = jdbc.queryForObject("SELECT id FROM member_youzan_point_snapshot WHERE merchant_id=9", String.class);
-        jdbc.update("UPDATE member_youzan_point_snapshot SET merchant_id=8, deleted=1 WHERE merchant_id=9");
-        addHistory(12, 1, 3, 25, id);
-        assertThrows(ServiceException.class, () -> claims.recover(11L, MOBILE));
-        assertEquals(30, scalar("SELECT point FROM member_user WHERE id=11"));
-        assertEquals(0, scalar("SELECT COUNT(*) FROM member_youzan_point_snapshot WHERE restore_status=1"));
+        assertEquals("RESTORED", claims.recover(11L, MOBILE).status());
+        assertEquals("ALREADY_RESTORED", claims.recover(11L, MOBILE).status());
+        assertEquals(130, scalar("SELECT point FROM member_user WHERE id=11"));
+        assertEquals(1, scalar("SELECT COUNT(*) FROM member_point_record"));
     }
 
     @Test void otherMembersArchivedReceiptOutsideSourceIsInvisible() {

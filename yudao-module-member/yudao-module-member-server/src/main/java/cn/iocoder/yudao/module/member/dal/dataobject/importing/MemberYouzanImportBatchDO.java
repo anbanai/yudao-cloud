@@ -30,6 +30,8 @@ public class MemberYouzanImportBatchDO extends TenantBaseDO {
     private Integer importedRows;
     private Integer skippedRows;
     private Integer changedRows;
+    private Boolean updatePoints;
+    private Boolean updateLevel;
     @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private LocalDateTime expiresAt;
     @TableField(typeHandler = EncryptTypeHandler.class, updateStrategy = FieldStrategy.ALWAYS)

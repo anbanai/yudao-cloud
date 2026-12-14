@@ -17,6 +17,15 @@ public interface MemberYouzanPointSnapshotMapper extends BaseMapperX<MemberYouza
                 .eq(MemberYouzanPointSnapshotDO::getMobileHash, mobileHash).last(lock, "FOR UPDATE"));
     }
 
+    default MemberYouzanPointSnapshotDO findBatchSnapshot(Long batchId, Long merchantId, String mobileHash, boolean lock) {
+        return selectOne(new LambdaQueryWrapper<MemberYouzanPointSnapshotDO>()
+                .eq(MemberYouzanPointSnapshotDO::getBatchId, batchId)
+                .eq(merchantId != null, MemberYouzanPointSnapshotDO::getMerchantId, merchantId)
+                .isNull(merchantId == null, MemberYouzanPointSnapshotDO::getMerchantId)
+                .eq(MemberYouzanPointSnapshotDO::getMobileHash, mobileHash)
+                .last(lock, "FOR UPDATE"));
+    }
+
     default List<MemberYouzanPointSnapshotDO> selectBySnapshotHash(String snapshotHash) {
         return selectList(new LambdaQueryWrapper<MemberYouzanPointSnapshotDO>()
                 .eq(MemberYouzanPointSnapshotDO::getSnapshotHash, snapshotHash));

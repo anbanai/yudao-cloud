@@ -49,11 +49,29 @@ class YouzanMemberAssignmentTest extends BaseDbUnitTest {
             if (!statement.isBlank()) jdbc.execute(statement);
         }
         if (YouzanClaimFlowTest.PORT == null) {
+            jdbc.execute("ALTER TABLE member_youzan_import_batch ADD COLUMN IF NOT EXISTS update_points BOOLEAN NOT NULL DEFAULT TRUE");
+            jdbc.execute("ALTER TABLE member_youzan_import_batch ADD COLUMN IF NOT EXISTS update_level BOOLEAN NOT NULL DEFAULT TRUE");
+            jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD COLUMN IF NOT EXISTS update_points BOOLEAN NOT NULL DEFAULT TRUE");
+            jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD COLUMN IF NOT EXISTS update_level BOOLEAN NOT NULL DEFAULT TRUE");
             jdbc.execute("ALTER TABLE member_youzan_point_snapshot ALTER COLUMN merchant_id DROP NOT NULL");
             jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD COLUMN IF NOT EXISTS direct_mobile_hash CHAR(64) "
                     + "GENERATED ALWAYS AS (CASE WHEN merchant_id IS NULL THEN mobile_hash END)");
-            jdbc.execute("CREATE UNIQUE INDEX IF NOT EXISTS uk_youzan_direct_mobile ON member_youzan_point_snapshot(tenant_id, direct_mobile_hash)");
+            jdbc.execute("ALTER TABLE member_youzan_point_snapshot DROP CONSTRAINT IF EXISTS uk_youzan_snapshot_tenant_mobile");
+            jdbc.execute("DROP INDEX IF EXISTS uk_youzan_direct_mobile");
+            jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD COLUMN IF NOT EXISTS direct_batch_mobile_key VARCHAR(100) GENERATED ALWAYS AS (CASE WHEN merchant_id IS NULL THEN CONCAT(batch_id, ':', mobile_hash) END)");
+            jdbc.execute("CREATE UNIQUE INDEX IF NOT EXISTS uk_youzan_direct_batch_mobile ON member_youzan_point_snapshot(tenant_id, direct_batch_mobile_key)");
+        } else {
+            jdbc.execute("ALTER TABLE member_youzan_import_batch ADD COLUMN IF NOT EXISTS update_points BOOLEAN NOT NULL DEFAULT TRUE");
+            jdbc.execute("ALTER TABLE member_youzan_import_batch ADD COLUMN IF NOT EXISTS update_level BOOLEAN NOT NULL DEFAULT TRUE");
+            jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD COLUMN IF NOT EXISTS update_points BOOLEAN NOT NULL DEFAULT TRUE");
+            jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD COLUMN IF NOT EXISTS update_level BOOLEAN NOT NULL DEFAULT TRUE");
+            jdbc.execute("ALTER TABLE member_youzan_point_snapshot DROP INDEX uk_youzan_snapshot_tenant_mobile");
+            jdbc.execute("ALTER TABLE member_youzan_point_snapshot DROP INDEX uk_youzan_direct_mobile");
+            jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD COLUMN direct_batch_mobile_key VARCHAR(100) GENERATED ALWAYS AS (CASE WHEN merchant_id IS NULL THEN CONCAT(batch_id, ':', mobile_hash) END) VIRTUAL");
+            jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD UNIQUE KEY uk_youzan_direct_batch_mobile (tenant_id, direct_batch_mobile_key)");
         }
+        jdbc.execute("CREATE TABLE IF NOT EXISTS member_youzan_member_binding (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT NOT NULL, merchant_id BIGINT NOT NULL DEFAULT 0, mobile_hash CHAR(64) NOT NULL, user_id BIGINT NOT NULL, create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (tenant_id, merchant_id, mobile_hash))");
+        jdbc.update("DELETE FROM member_youzan_member_binding");
         jdbc.update("DELETE FROM member_youzan_point_snapshot");
         jdbc.update("DELETE FROM member_youzan_import_batch");
         jdbc.update("DELETE FROM member_youzan_import_grant");
@@ -95,17 +113,17 @@ class YouzanMemberAssignmentTest extends BaseDbUnitTest {
             assertNull(jdbc.queryForObject("SELECT encrypted_payload FROM member_youzan_import_batch WHERE id=?", String.class, result.batchId()));
             assertEquals(2, countSnapshots());
             var repeat = imports.confirm(imports.preview(csv(12, 99), null).batchId());
-            assertEquals(2, repeat.skippedRows());
-            assertEquals(1, repeat.changedRows());
-            assertEquals(List.of("重复快照，跳过", "来源快照已变化，仅报告"), repeat.rows().stream()
+            assertEquals(2, repeat.importedRows());
+            assertEquals(0, repeat.skippedRows());
+            assertEquals(List.of("待用户首次验证手机号领取", "待用户首次验证手机号领取"), repeat.rows().stream()
                     .map(MemberYouzanImportService.PreviewRow::outcome).toList());
-            assertEquals(2, countSnapshots());
+            assertEquals(4, countSnapshots());
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(3L);
             assertThrows(AccessDeniedException.class, () -> imports.getResult(result.batchId()));
             TenantContextHolder.setTenantId(2L);
             assertThrows(AccessDeniedException.class, () -> imports.confirm(result.batchId()));
             assertEquals(2, imports.confirm(imports.preview(csv(12, 18), null).batchId()).importedRows());
-            assertEquals(4, countSnapshots());
+            assertEquals(6, countSnapshots());
         }
     }
 
@@ -134,7 +152,7 @@ class YouzanMemberAssignmentTest extends BaseDbUnitTest {
             assertEquals(4, imports.getResult(corrupt).status());
             jdbc.update("UPDATE member_youzan_import_batch SET encrypted_payload=? WHERE id=?", encrypted, corrupt);
             assertEquals(1, imports.confirm(corrupt).status());
-            assertEquals(2, countSnapshots());
+            assertEquals(3, countSnapshots());
         }
     }
 

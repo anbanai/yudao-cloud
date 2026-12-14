@@ -28,4 +28,6 @@ public class MemberYouzanPointSnapshotDO extends TenantBaseDO {
     private String freeLevel;
     private String snapshotHash;
     private Integer restoreStatus;
+    private Boolean updatePoints;
+    private Boolean updateLevel;
 }
