@@ -7,9 +7,16 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
+import java.util.List;
+
 @Schema(description = "用户 App - 交易售后退回货物 Request VO")
 @Data
 public class AppAfterSaleDeliveryReqVO {
+
+    @Size(max = 200)
+    private String returnDescription;
+    @Size(max = 4)
+    private List<@NotBlank @Size(max = 2048) String> returnMediaUrls;
 
     @Schema(description = "售后编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1024")
     @NotNull(message = "售后编号不能为空")

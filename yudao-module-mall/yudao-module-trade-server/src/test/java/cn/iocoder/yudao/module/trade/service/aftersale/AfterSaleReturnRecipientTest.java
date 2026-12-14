@@ -30,6 +30,7 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -126,7 +127,49 @@ class AfterSaleReturnRecipientTest {
     }
 
     @Test
-    void carrierReceivesTheLatestClaimAddressWithoutChangingMerchantBilling() {
+    void cancelledPickupRestoresManualWarehouseAndUsesOrderSenderForNextPickup() {
+        when(shipments.selectByAfterSaleId(10L)).thenReturn(new AfterSaleReturnShipmentDO()
+                .setStatus("CANCELLED").setWarehouseAddress("临时收件地址"));
+        when(items.selectById(11L)).thenReturn(new TradeOrderItemDO().setOrderId(1L).setSubOrderId(12L));
+        when(subs.selectById(12L)).thenReturn(new TradeOrderSubDO().setOrderId(1L).setMerchantId(30L)
+                .setSenderName("发货人").setSenderPhone("13800000000").setSenderProvince("四川省")
+                .setSenderCity("成都市").setSenderDistrict("双流区").setSenderAddress("原发货地址"));
+        when(configs.getReturnAddressConfig(30L)).thenReturn(new TradeMerchantLogisticsConfigDO()
+                .setReturnSameAsSender(false).setReturnAddress("默认退货仓"));
+        assertThat(service.getReturnRecipient(claim).detailAddress()).isEqualTo("默认退货仓");
+        assertThat(service.getPickupRecipient(claim).detailAddress()).isEqualTo("原发货地址");
+    }
+
+    @Test
+    void rejectsInvalidPickupSlotsAndOversizedReturnNotes() {
+        var tomorrow = LocalDateTime.now().plusDays(1).toLocalDate();
+        assertThat(AfterSaleReturnShipmentServiceImpl.validAppointment(tomorrow.atTime(9, 0))).isTrue();
+        assertThat(AfterSaleReturnShipmentServiceImpl.validAppointment(tomorrow.atTime(19, 0))).isTrue();
+        assertThat(AfterSaleReturnShipmentServiceImpl.validAppointment(tomorrow.atTime(8, 0))).isFalse();
+        assertThat(AfterSaleReturnShipmentServiceImpl.validAppointment(tomorrow.atTime(20, 0))).isFalse();
+        assertThat(AfterSaleReturnShipmentServiceImpl.validAppointment(tomorrow.atTime(10, 1))).isFalse();
+        assertThat(AfterSaleReturnShipmentServiceImpl.validAppointment(tomorrow.minusDays(2).atTime(10, 0))).isFalse();
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            var request = new AppReturnShipmentCreateReqVO().setReturnDescription("a".repeat(201))
+                    .setReturnMediaUrls(List.of("1", "2", "3", "4", "5")).setReturnRecipient(recipient.setPhone("123"));
+            assertThat(factory.getValidator().validate(request)).extracting(v -> v.getPropertyPath().toString())
+                    .contains("returnDescription", "returnMediaUrls", "returnRecipient.phone");
+        }
+    }
+
+    @Test
+    void pickupDraftIsSentOnlyToCarrierAndSupplementIsSaved() {
+        var request = prepareBooking().setReturnRecipient(recipient.setDetailAddress("新地址"))
+                .setReturnDescription("请检查包装").setReturnMediaUrls(List.of("https://example.org/1.jpg"));
+        assertThat(service.create(2L, 10L, request).getWarehouseAddress()).isEqualTo("新地址");
+        verify(claims).updateById(argThat((AfterSaleDO update) -> update.getId() == 10L
+                && update.getReturnRecipientOverride() == null && "请检查包装".equals(update.getReturnDescription())
+                && request.getReturnMediaUrls().equals(update.getReturnMediaUrls())));
+    }
+
+    private TradeMerchantLogisticsConfigDO config;
+
+    private AppReturnShipmentCreateReqVO prepareBooking() {
         when(claims.selectByIdAndUserId(10L, 2L)).thenReturn(claim);
         var lockedClaim = new AfterSaleDO().setId(10L).setUserId(2L).setStatus(20).setWay(20)
                 .setReturnRecipientOverride(new AfterSaleDO.ReturnAddress().setName("临时收件人").setPhone("028-12345678")
@@ -138,7 +181,7 @@ class AfterSaleReturnRecipientTest {
         when(accounts.selectDefaultEnabled()).thenReturn(new TradeLogisticsAccountDO().setId(4L));
         when(items.selectById(11L)).thenReturn(new TradeOrderItemDO().setOrderId(1L).setSubOrderId(12L));
         when(subs.selectById(12L)).thenReturn(new TradeOrderSubDO().setOrderId(1L).setMerchantId(30L));
-        var config = new TradeMerchantLogisticsConfigDO().setReturnSameAsSender(false)
+        config = new TradeMerchantLogisticsConfigDO().setReturnSameAsSender(false)
                 .setReturnName("默认收件人").setReturnPhone("13900000000").setReturnAddress("默认退货仓")
                 .setMonthlyCard("merchant-card").setServiceCode("2");
         when(configs.getRequiredReturnConfig(30L)).thenReturn(config);
@@ -146,9 +189,13 @@ class AfterSaleReturnRecipientTest {
         when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         when(provider.create(any())).thenReturn(new ReturnShipmentProvider.Result("RET-1", "SF001", "PICKUP_PENDING", "{}"));
 
-        var result = service.create(2L, 10L, new AppReturnShipmentCreateReqVO().setAddressId(3L)
-                .setPackageWeight(BigDecimal.ONE).setAppointmentTime(LocalDateTime.now().plusDays(1)).setRequestNo("request-1"));
+        return new AppReturnShipmentCreateReqVO().setAddressId(3L).setPackageWeight(BigDecimal.ONE)
+                .setAppointmentTime(LocalDateTime.now().plusDays(1).toLocalDate().atTime(10, 0)).setRequestNo("request-1");
+    }
 
+    @Test
+    void carrierReceivesTheLatestClaimAddressWithoutChangingMerchantBilling() {
+        var result = service.create(2L, 10L, prepareBooking());
         assertThat(result.getWarehouseAddress()).isEqualTo("本次退货仓");
         verify(provider).create(argThat(shipment -> "本次退货仓".equals(shipment.getWarehouseAddress())
                 && "临时收件人".equals(shipment.getWarehouseName()) && "028-12345678".equals(shipment.getWarehousePhone())

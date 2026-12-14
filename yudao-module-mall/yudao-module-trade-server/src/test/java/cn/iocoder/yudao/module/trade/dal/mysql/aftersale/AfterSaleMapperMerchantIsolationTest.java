@@ -20,6 +20,17 @@ class AfterSaleMapperMerchantIsolationTest extends BaseDbUnitTest {
     @Resource
     private DataSource dataSource;
 
+    @Test
+    void testReturnSupplementDoesNotReplaceOriginalApplication() {
+        afterSaleMapper.updateById(new AfterSaleDO().setId(10L).setApplyDescription("原申请"));
+        afterSaleMapper.updateById(new AfterSaleDO().setId(10L).setReturnDescription("退货说明")
+                .setReturnMediaUrls(java.util.List.of("https://example.org/1.jpg")));
+        var claim = afterSaleMapper.selectById(10L);
+        assertThat(claim.getApplyDescription()).isEqualTo("原申请");
+        assertThat(claim.getReturnDescription()).isEqualTo("退货说明");
+        assertThat(claim.getReturnMediaUrls()).containsExactly("https://example.org/1.jpg");
+    }
+
     @BeforeEach
     void seedOrdersAndAfterSales() {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);

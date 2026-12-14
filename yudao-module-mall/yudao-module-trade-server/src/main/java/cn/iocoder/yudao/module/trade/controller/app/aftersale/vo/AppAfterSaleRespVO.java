@@ -35,6 +35,10 @@ public class AppAfterSaleRespVO {
     @Schema(description = "补充凭证图片", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     private List<String> applyPicUrls;
 
+    /** 寄回商品时补充的说明及凭证，与原申请分开保存。 */
+    private String returnDescription;
+    private List<String> returnMediaUrls;
+
     @Schema(description = "创建时间", requiredMode = Schema.RequiredMode.REQUIRED)
     private LocalDateTime createTime;
 
@@ -96,6 +100,9 @@ public class AppAfterSaleRespVO {
 
     @Schema(description = "待买家寄回商品时使用的退货收件信息")
     private ReturnRecipient returnRecipient;
+
+    @Schema(description = "上门取件默认收件人，来自原订单发货信息")
+    private ReturnRecipient pickupRecipient;
 
     public record ReturnRecipient(String name, String phone, String address, String provinceName,
                                   String cityName, String districtName, String detailAddress) {}

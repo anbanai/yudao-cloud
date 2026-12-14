@@ -78,6 +78,11 @@ public class AfterSaleDO extends BaseDO {
     @TableField(typeHandler = JacksonTypeHandler.class)
     private List<String> applyPicUrls;
 
+    /** 寄回商品时补充的说明及凭证，与原申请分开保存。 */
+    private String returnDescription;
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private List<String> returnMediaUrls;
+
     // ========== 交易订单相关 ==========
     /**
      * 交易订单编号
