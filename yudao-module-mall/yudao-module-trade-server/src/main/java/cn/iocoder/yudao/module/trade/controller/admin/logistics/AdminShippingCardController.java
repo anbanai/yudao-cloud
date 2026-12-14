@@ -20,10 +20,4 @@ public class AdminShippingCardController {
     public CommonResult<List<ShippingCardRespVO>> list(@RequestParam Long merchantId) {
         return success(cards.list(merchantId));
     }
-
-    @PreAuthorize("@ss.hasAnyPermissions('trade:delivery:express-template:create','trade:delivery:express-template:update')")
-    @PutMapping("/confirm")
-    public CommonResult<ShippingCardRespVO> confirm(@RequestParam Long merchantId, @RequestParam Long id) {
-        return success(cards.confirm(merchantId, id));
-    }
 }

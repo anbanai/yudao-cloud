@@ -24,11 +24,6 @@ public class MerchantShippingCardController {
         return success(cards.list(security.requireOperatingMerchantId()));
     }
 
-    @PutMapping("/confirm")
-    public CommonResult<ShippingCardRespVO> confirm(@RequestParam Long id) {
-        return success(cards.confirm(security.requireOperatingMerchantId(), id));
-    }
-
     @PutMapping("/update")
     @ApiAccessLog(requestEnable = false)
     public CommonResult<ShippingCardRespVO> update(@RequestParam Long id, @Valid @RequestBody ShippingCardUpdateReqVO request) {

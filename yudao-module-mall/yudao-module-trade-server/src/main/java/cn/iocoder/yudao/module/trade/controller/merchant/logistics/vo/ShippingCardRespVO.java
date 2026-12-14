@@ -9,8 +9,6 @@ public class ShippingCardRespVO {
     private Long defaultDeviceId;
     private String maskedMonthlyCard;
     private boolean shippingDetailsComplete;
-    private String status;
-    private String verificationMessage;
     private String name;
     private String senderName;
     private String senderPhone;
