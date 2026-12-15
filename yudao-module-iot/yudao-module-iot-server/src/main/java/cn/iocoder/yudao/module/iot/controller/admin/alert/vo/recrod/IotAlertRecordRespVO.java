@@ -28,6 +28,12 @@ public class IotAlertRecordRespVO {
     @Schema(description = "设备编号", example = "21727")
     private Long deviceId;
 
+    @Schema(description = "设备名称")
+    private String deviceName;
+
+    @Schema(description = "设备本地显示名称")
+    private String nickname;
+
     @Schema(description = "触发的设备消息")
     private IotDeviceMessage deviceMessage;
 

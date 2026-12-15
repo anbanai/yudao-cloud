@@ -24,6 +24,9 @@ public class IotOtaTaskRecordRespVO {
     @Schema(description = "设备名称", example = "智能开关")
     private String deviceName;
 
+    @Schema(description = "设备本地显示名称")
+    private String nickname;
+
     @Schema(description = "来源的固件编号", example = "1023")
     private Long fromFirmwareId;
 

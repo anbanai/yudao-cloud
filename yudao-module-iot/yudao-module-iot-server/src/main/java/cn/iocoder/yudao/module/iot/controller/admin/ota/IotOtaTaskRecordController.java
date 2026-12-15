@@ -73,8 +73,10 @@ public class IotOtaTaskRecordController {
         return success(BeanUtils.toBean(pageResult, IotOtaTaskRecordRespVO.class, (vo) -> {
             MapUtils.findAndThen(firmwareMap, vo.getFromFirmwareId(), firmware ->
                 vo.setFromFirmwareVersion(firmware.getVersion()));
-            MapUtils.findAndThen(deviceMap, vo.getDeviceId(), device ->
-                vo.setDeviceName(device.getDeviceName()));
+            MapUtils.findAndThen(deviceMap, vo.getDeviceId(), device -> {
+                vo.setDeviceName(device.getDeviceName());
+                vo.setNickname(device.getNickname());
+            });
         }));
     }
 
@@ -84,7 +86,16 @@ public class IotOtaTaskRecordController {
     @Parameter(name = "id", description = "升级记录编号", required = true, example = "1024")
     public CommonResult<IotOtaTaskRecordRespVO> getOtaTaskRecord(@RequestParam("id") Long id) {
         IotOtaTaskRecordDO upgradeRecord = otaTaskRecordService.getOtaTaskRecord(id);
-        return success(BeanUtils.toBean(upgradeRecord, IotOtaTaskRecordRespVO.class));
+        IotOtaTaskRecordRespVO respVO = BeanUtils.toBean(upgradeRecord, IotOtaTaskRecordRespVO.class);
+        if (upgradeRecord == null) {
+            return success(respVO);
+        }
+        IotDeviceDO device = deviceService.getDevice(upgradeRecord.getDeviceId());
+        if (device != null) {
+            respVO.setDeviceName(device.getDeviceName());
+            respVO.setNickname(device.getNickname());
+        }
+        return success(respVO);
     }
 
     @PutMapping("/cancel")
