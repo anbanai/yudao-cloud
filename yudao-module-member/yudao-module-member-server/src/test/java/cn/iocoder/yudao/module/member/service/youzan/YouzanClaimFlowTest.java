@@ -525,6 +525,21 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
         assertEquals(1, scalar("SELECT COUNT(*) FROM member_point_record"));
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void onlyLegacyCopiesAcrossBatchesAreDeduplicated(boolean legacy) {
+        addDirectCopy();
+        jdbc.update("UPDATE member_youzan_point_snapshot SET batch_id=batch_id+1 WHERE merchant_id IS NULL");
+        if (legacy) {
+            String legacyHash = YouzanCustomerImportRules.keyedHash("[\"13800000001\",100,7,\"L3\",103]", "synthetic-key-01");
+            jdbc.update("UPDATE member_youzan_point_snapshot SET growth_value=7, free_level='L3', snapshot_hash=?", legacyHash);
+        }
+        int expected = legacy ? 100 : 200;
+        assertEquals(expected, claims.recover(11L, MOBILE).addedPoint());
+        assertEquals(0, claims.recover(11L, MOBILE).addedPoint());
+        assertEquals(30 + expected, scalar("SELECT point FROM member_user WHERE id=11"));
+    }
+
     @Test void repeatedSourceCopiesDoNotDoubleCredit() {
         addDirectCopy();
         assertEquals("RESTORED", claims.recover(11L, MOBILE).status());

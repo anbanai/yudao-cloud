@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.member.service.youzan;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.mybatis.core.type.EncryptTypeHandler;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.member.dal.dataobject.point.MemberPointRecordDO;
@@ -20,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -69,8 +71,14 @@ public class YouzanAssetClaimService {
         String encryptedMobile = EncryptTypeHandler.encrypt(mobile);
         // A historical merchant row and its direct copy represent one import. Later batches are independent.
         var merchantBatches = new HashSet<Long>();
+        var paidFingerprints = new HashSet<String>();
+        var sourceFingerprints = new HashSet<String>();
         for (Snapshot row : all) {
             if (row.merchantId() != null) merchantBatches.add(row.batchId());
+            if (row.status() == 1) paidFingerprints.add(row.fingerprint());
+            if (!row.deleted() && source != null && source.equals(row.merchantId())) {
+                sourceFingerprints.add(row.fingerprint());
+            }
         }
         List<Snapshot> result = new ArrayList<>();
         for (Snapshot row : all) {
@@ -88,10 +96,22 @@ public class YouzanAssetClaimService {
                 }
             } else if (row.status() != 0 || row.dated() || row.claimant() != null || history != null) {
                 throw exception(CLAIM_REVIEW_REQUIRED);
+            } else if ((paidFingerprints.contains(row.fingerprint())
+                    || (row.merchantId() == null && sourceFingerprints.contains(row.fingerprint())))
+                    && isLegacySnapshot(mobile, row)) {
+                continue;
             }
             result.add(row);
         }
         return result;
+    }
+
+    // Before repeat imports, direct and merchant copies shared a five-field digest without the batch options.
+    private boolean isLegacySnapshot(String mobile, Snapshot row) {
+        String payload = JsonUtils.toJsonString(Arrays.asList(mobile, row.points(), row.growthValue(),
+                row.freeLevel(), row.levelId()));
+        return row.fingerprint().equals(YouzanCustomerImportRules.keyedHash(payload,
+                environment.getProperty("mybatis-plus.encryptor.password")));
     }
 
     private static boolean matchesReceipt(MemberPointRecordDO history, Snapshot receipt) {
