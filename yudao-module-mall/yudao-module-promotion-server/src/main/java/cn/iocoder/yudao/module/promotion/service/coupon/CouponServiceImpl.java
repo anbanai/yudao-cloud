@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponDO;
 import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponTemplateDO;
 import cn.iocoder.yudao.module.promotion.dal.mysql.coupon.CouponMapper;
 import cn.iocoder.yudao.module.promotion.dal.mysql.coupon.CouponTemplateMapper;
+import cn.iocoder.yudao.module.promotion.enums.coupon.CouponIssueTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponStatusEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTakeTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTypeEnum;
@@ -171,38 +172,6 @@ public class CouponServiceImpl implements CouponService {
         couponTemplateService.updateCouponTemplateTakeCount(coupon.getTemplateId(), -1);
     }
 
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public Map<Long, List<Long>> takeCoupon(Long templateId, Set<Long> userIds, CouponTakeTypeEnum takeType) {
-        CouponTemplateDO template = lockTemplate(templateId);
-        if (template == null) {
-            throw exception(COUPON_TEMPLATE_NOT_EXISTS);
-        }
-        userIds = new HashSet<>(userIds);
-        if (takeType == CouponTakeTypeEnum.USER) {
-            // Legacy batch callers skip members at their ordinary per-user limit.
-            Map<Long, List<Long>> issued = new HashMap<>();
-            for (Long userId : userIds) {
-                CouponClaimResult claim = claimLockedTemplate(template, userId);
-                if (claim.status() != CouponClaimStatus.TAKE_LIMIT_REACHED) {
-                    claim.status().requireAvailable();
-                    issued.put(userId, List.of(claim.couponId()));
-                }
-            }
-            if (issued.isEmpty()) {
-                throw exception(COUPON_TEMPLATE_USER_ALREADY_TAKE);
-            }
-            return issued;
-        }
-        CouponClaimStatus.issuance(template, takeType).requireAvailable();
-        removeTakeLimitUser(userIds, template);
-        if (userIds.isEmpty()) {
-            throw exception(COUPON_TEMPLATE_USER_ALREADY_TAKE);
-        }
-        CouponClaimStatus.availability(template, userIds.size()).requireAvailable();
-        return issueCoupons(template, userIds);
-    }
-
     private CouponTemplateDO lockTemplate(Long templateId) {
         return couponTemplateMapper.selectOne(new LambdaQueryWrapperX<CouponTemplateDO>()
                 .eq(CouponTemplateDO::getId, templateId).last("FOR UPDATE"));
@@ -234,21 +203,45 @@ public class CouponServiceImpl implements CouponService {
         if (status != CouponClaimStatus.AVAILABLE) {
             return new CouponClaimResult(template, status, null, false);
         }
-        Long couponId = issueCoupons(template, Set.of(userId)).get(userId).get(0);
+        Long couponId = issueCoupons(template, Set.of(userId), CouponIssueTypeEnum.USER).get(userId).get(0);
         template.setTakeCount(template.getTakeCount() + 1);
         boolean canTakeAgain = CouponClaimStatus.forUser(template, userId, taken + 1, member) == CouponClaimStatus.AVAILABLE;
         return new CouponClaimResult(template, status, couponId, canTakeAgain);
     }
 
-    private Map<Long, List<Long>> issueCoupons(CouponTemplateDO template, Set<Long> userIds) {
+    private Map<Long, List<Long>> issueCoupons(CouponTemplateDO template, Set<Long> userIds, CouponIssueTypeEnum issueType) {
         couponTemplateService.updateCouponTemplateTakeCount(template.getId(), userIds.size());
 
         // 3. 批量保存优惠劵
-        List<CouponDO> couponList = convertList(userIds, userId -> CouponConvert.INSTANCE.convert(template, userId));
+        List<CouponDO> couponList = convertList(userIds, userId -> CouponConvert.INSTANCE.convert(template, userId, issueType));
         couponMapper.insertBatch(couponList);
 
         // 4. 增加优惠劵模板的领取数量
         return convertMultiMap(couponList, CouponDO::getUserId, CouponDO::getId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Map<Long, List<Long>> takeCouponByAdmin(Long templateId, Set<Long> userIds) {
+        return issueToUsers(templateId, userIds, CouponIssueTypeEnum.ADMIN, CouponTakeTypeEnum.USER);
+    }
+
+    private Map<Long, List<Long>> issueToUsers(Long templateId, Set<Long> userIds, CouponIssueTypeEnum issueType,
+                                              CouponTakeTypeEnum templateType) {
+        CouponTemplateDO template = lockTemplate(templateId);
+        if (template == null) {
+            throw exception(COUPON_TEMPLATE_NOT_EXISTS);
+        }
+        CouponClaimStatus.issuance(template, templateType).requireAvailable();
+        Set<Long> recipients = new HashSet<>(userIds);
+        if (!recipients.isEmpty()) {
+            removeTakeLimitUser(recipients, template);
+        }
+        if (recipients.isEmpty()) {
+            throw exception(COUPON_TEMPLATE_USER_ALREADY_TAKE);
+        }
+        CouponClaimStatus.availability(template, recipients.size()).requireAvailable();
+        return issueCoupons(template, recipients, issueType);
     }
 
     @Override
@@ -262,8 +255,8 @@ public class CouponServiceImpl implements CouponService {
         for (Map.Entry<Long, Integer> entry : giveCoupons.entrySet()) {
             try {
                 for (int i = 0; i < entry.getValue(); i++) {
-                    Map<Long, List<Long>> userCouponIdsMap = getSelf().takeCoupon(entry.getKey(), CollUtil.newHashSet(userId),
-                            CouponTakeTypeEnum.ADMIN);
+                    Map<Long, List<Long>> userCouponIdsMap = getSelf().takeCouponByAdmin(
+                            entry.getKey(), CollUtil.newHashSet(userId));
                     findAndThen(userCouponIdsMap, userId, couponIds::addAll);
                 }
             } catch (Exception e) {
@@ -300,7 +293,7 @@ public class CouponServiceImpl implements CouponService {
             }
             return existing.getId();
         }
-        List<Long> ids = getSelf().takeCoupon(templateId, CollUtil.newHashSet(userId), CouponTakeTypeEnum.ADMIN).get(userId);
+        List<Long> ids = getSelf().takeCouponByAdmin(templateId, CollUtil.newHashSet(userId)).get(userId);
         if (ids == null || ids.size() != 1) {
             throw new IllegalStateException("权益优惠券发放失败");
         }
@@ -372,7 +365,7 @@ public class CouponServiceImpl implements CouponService {
 
     @Transactional(rollbackFor = Exception.class, propagation = Propagation.REQUIRES_NEW)
     public void takeCouponByRegisterTemplate(Long templateId, Long userId) {
-        takeCoupon(templateId, Set.of(userId), CouponTakeTypeEnum.REGISTER);
+        issueToUsers(templateId, Set.of(userId), CouponIssueTypeEnum.REGISTER, CouponTakeTypeEnum.REGISTER);
     }
 
     @Override
@@ -428,7 +421,11 @@ public class CouponServiceImpl implements CouponService {
             return;
         }
         // 查询已领过券的用户
-        List<CouponDO> alreadyTakeCoupons = couponMapper.selectListByTemplateIdAndUserId(couponTemplate.getId(), userIds);
+        List<CouponDO> alreadyTakeCoupons = couponMapper.selectList(new LambdaQueryWrapperX<CouponDO>()
+                .select(CouponDO::getUserId)
+                .eq(CouponDO::getTemplateId, couponTemplate.getId())
+                .in(CouponDO::getUserId, userIds)
+                .last("FOR UPDATE"));
         if (CollUtil.isEmpty(alreadyTakeCoupons)) {
             return;
         }
@@ -494,6 +491,14 @@ public class CouponServiceImpl implements CouponService {
             return Collections.emptyMap();
         }
         return couponMapper.selectCountByUserIdAndTemplateIdIn(userId, templateIds);
+    }
+
+    @Override
+    public Map<Long, Integer> getTakeCountMapByTemplateIdAndUserIds(Long templateId, Collection<Long> userIds) {
+        if (CollUtil.isEmpty(userIds)) {
+            return Collections.emptyMap();
+        }
+        return couponMapper.selectCountByTemplateIdAndUserIds(templateId, userIds);
     }
 
     @Override

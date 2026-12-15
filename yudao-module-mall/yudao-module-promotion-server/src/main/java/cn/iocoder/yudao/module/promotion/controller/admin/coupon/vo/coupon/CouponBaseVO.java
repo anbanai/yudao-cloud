@@ -42,9 +42,9 @@ public class CouponBaseVO {
     @NotNull(message = "用户编号不能为空")
     private Long userId;
 
-    @Schema(description = "领取方式", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
-    @NotNull(message = "领取方式不能为空")
-    private Integer takeType;
+    @Schema(description = "发放来源", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
+    @NotNull(message = "发放来源不能为空")
+    private Integer issueType;
     // ========== 领取情况 END ==========
 
     // ========== 使用规则 BEGIN ==========

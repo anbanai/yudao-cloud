@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponDO;
 import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponTemplateDO;
 import cn.iocoder.yudao.module.promotion.dal.mysql.coupon.CouponMapper;
 import cn.iocoder.yudao.module.promotion.dal.mysql.coupon.CouponTemplateMapper;
+import cn.iocoder.yudao.module.promotion.enums.coupon.CouponIssueTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTakeTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTemplateValidityTypeEnum;
 import jakarta.annotation.Resource;
@@ -47,6 +48,36 @@ class CouponServiceImplTest extends BaseDbUnitTest {
     private cn.iocoder.yudao.module.product.api.sku.ProductSkuApi skuApi;
     @MockitoBean
     private CouponNewcomerService newcomerService;
+
+    @Test
+    void normalCouponCanBeIssuedByAdmin() {
+        CouponTemplateDO template = insertTermTemplate("normal", 0, 7)
+                .setTakeType(CouponTakeTypeEnum.USER.getType()).setTakeLimitCount(1);
+        couponTemplateMapper.updateById(template);
+
+        Long couponId = couponService.takeCouponByAdmin(template.getId(), Set.of(7L)).get(7L).get(0);
+
+        assertEquals(CouponTakeTypeEnum.USER.getType(), couponTemplateMapper.selectById(template.getId()).getTakeType());
+        assertEquals(CouponIssueTypeEnum.ADMIN.getType(), couponMapper.selectById(couponId).getIssueType());
+    }
+
+    @Test
+    void manualClaimAndAdminIssuanceShareInventoryAndPerMemberLimit() {
+        CouponTemplateDO template = insertTermTemplate("normal", 0, 7)
+                .setTakeType(CouponTakeTypeEnum.USER.getType()).setTakeLimitCount(1).setTotalCount(3);
+        couponTemplateMapper.updateById(template);
+
+        CouponClaimResult claim = couponService.claimUserCoupon(template.getId(), 7L, false);
+        assertEquals(CouponIssueTypeEnum.USER.getType(), couponMapper.selectById(claim.couponId()).getIssueType());
+        var issued = couponService.takeCouponByAdmin(template.getId(), Set.of(7L, 8L));
+        assertEquals(Set.of(8L), issued.keySet());
+        assertEquals(CouponClaimStatus.TAKE_LIMIT_REACHED,
+                couponService.claimUserCoupon(template.getId(), 8L, false).status());
+        couponService.takeCouponByAdmin(template.getId(), Set.of(9L));
+        assertEquals(CouponClaimStatus.TEMPLATE_EXHAUSTED,
+                couponService.claimUserCoupon(template.getId(), 10L, false).status());
+        assertEquals(3, couponTemplateMapper.selectById(template.getId()).getTakeCount());
+    }
 
     @Test
     void registrationCouponCannotBeClaimedFromAUserFacingPage() {

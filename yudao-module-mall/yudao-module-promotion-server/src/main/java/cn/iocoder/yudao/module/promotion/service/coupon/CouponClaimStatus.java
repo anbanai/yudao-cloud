@@ -20,8 +20,7 @@ public enum CouponClaimStatus {
     LOGIN_REQUIRED("登录后可领取", COUPON_TEMPLATE_CANNOT_TAKE),
     TEMPLATE_NOT_CLAIMABLE("该优惠券暂不可领取", COUPON_TEMPLATE_CANNOT_TAKE),
     TEMPLATE_DISABLED("优惠券已停用", COUPON_TEMPLATE_CANNOT_TAKE),
-    REGISTER_AUTO_ISSUE("该优惠券在注册时自动发放", COUPON_TEMPLATE_CANNOT_TAKE),
-    ADMIN_ISSUE("该优惠券由商家指定发放", COUPON_TEMPLATE_CANNOT_TAKE),
+    REGISTER_AUTO_ISSUE("注册即送，无需领取", COUPON_TEMPLATE_CANNOT_TAKE),
     TEMPLATE_EXHAUSTED("优惠券已领完", COUPON_TEMPLATE_NOT_ENOUGH),
     TEMPLATE_EXPIRED("优惠券已过期", COUPON_TEMPLATE_EXPIRED),
     ORDER_HISTORY_EXISTS("已有历史订单", COUPON_TEMPLATE_CANNOT_TAKE),
@@ -40,7 +39,7 @@ public enum CouponClaimStatus {
     public boolean showNewcomerEntry() {
         return this != LOGIN_REQUIRED && this != ORDER_HISTORY_EXISTS && this != USER_NOT_FOUND
                 && this != TEMPLATE_DISABLED && this != TEMPLATE_NOT_CLAIMABLE
-                && this != REGISTER_AUTO_ISSUE && this != ADMIN_ISSUE;
+                && this != REGISTER_AUTO_ISSUE;
     }
 
     public void requireAvailable() {
@@ -59,9 +58,6 @@ public enum CouponClaimStatus {
         if (channel == CouponTakeTypeEnum.USER) {
             if (CouponTakeTypeEnum.REGISTER.getType().equals(template.getTakeType())) {
                 return REGISTER_AUTO_ISSUE;
-            }
-            if (CouponTakeTypeEnum.ADMIN.getType().equals(template.getTakeType())) {
-                return ADMIN_ISSUE;
             }
         }
         return TEMPLATE_NOT_CLAIMABLE;

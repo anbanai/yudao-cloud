@@ -18,6 +18,7 @@ public class CouponSendBatchDO extends BaseDO {
     private Long operatorId;
     private Integer status;
     private String idempotencyKey;
+    private String requestFingerprint;
     private Integer totalCount;
     private Integer successCount;
     private Integer failureCount;

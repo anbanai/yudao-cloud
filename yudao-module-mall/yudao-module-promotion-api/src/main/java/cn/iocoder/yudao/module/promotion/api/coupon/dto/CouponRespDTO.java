@@ -2,7 +2,7 @@ package cn.iocoder.yudao.module.promotion.api.coupon.dto;
 
 import cn.iocoder.yudao.module.promotion.enums.common.PromotionDiscountTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponStatusEnum;
-import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTakeTypeEnum;
+import cn.iocoder.yudao.module.promotion.enums.coupon.CouponIssueTypeEnum;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -54,9 +54,9 @@ public class CouponRespDTO {
     /**
      * 领取类型
      *
-     * 枚举 {@link CouponTakeTypeEnum}
+     * 枚举 {@link CouponIssueTypeEnum}
      */
-    private Integer takeType;
+    private Integer issueType;
     // ========== 领取情况 END ==========
 
     // ========== 使用规则 BEGIN ==========

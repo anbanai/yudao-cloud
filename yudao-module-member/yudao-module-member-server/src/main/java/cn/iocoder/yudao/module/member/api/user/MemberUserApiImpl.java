@@ -50,6 +50,11 @@ public class MemberUserApiImpl implements MemberUserApi {
     }
 
     @Override
+    public CommonResult<List<MemberUserRespDTO>> getUserListByMobiles(Collection<String> mobiles) {
+        return success(MemberUserConvert.INSTANCE.convertList2(userService.getUserListByMobiles(mobiles)));
+    }
+
+    @Override
     public CommonResult<List<MemberUserRespDTO>> getUserListByTags(Collection<Long> tagIds) {
         return success(MemberUserConvert.INSTANCE.convertList2(userService.getUserListByTagIds(tagIds)));
     }

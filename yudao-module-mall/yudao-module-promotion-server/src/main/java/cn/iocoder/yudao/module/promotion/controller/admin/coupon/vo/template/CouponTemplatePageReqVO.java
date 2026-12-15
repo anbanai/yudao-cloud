@@ -30,6 +30,9 @@ public class CouponTemplatePageReqVO extends PageParam {
     @Schema(description = "是否新人专享券", example = "true")
     private Boolean newcomerOnly;
 
+    @Schema(description = "仅查询新人专区可用模板")
+    private Boolean newcomerZone;
+
     @Schema(description = "优惠类型", example = "1")
     private Integer discountType;
 
@@ -37,8 +40,8 @@ public class CouponTemplatePageReqVO extends PageParam {
     @DateTimeFormat(pattern = FORMAT_YEAR_MONTH_DAY_HOUR_MINUTE_SECOND)
     private LocalDateTime[] createTime;
 
-    @Schema(description = "可以领取的类型", example = "[1, 2, 3]")
-    @InEnum(value = CouponTakeTypeEnum.class, message = "可以领取的类型，必须是 {value}")
+    @Schema(description = "优惠券模板类型", example = "[1, 3]")
+    @InEnum(value = CouponTakeTypeEnum.class, message = "优惠券模板类型，必须是 {value}")
     private List<Integer> canTakeTypes;
 
     @Schema(description = "商品范围", example = "1")

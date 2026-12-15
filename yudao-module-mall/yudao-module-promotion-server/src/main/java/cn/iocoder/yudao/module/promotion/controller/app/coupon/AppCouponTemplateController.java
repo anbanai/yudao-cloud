@@ -91,8 +91,9 @@ public class AppCouponTemplateController {
     @Operation(summary = "首页新人券配置与当前领取资格")
     @Parameter(name = "id", description = "首页 DIY 配置的优惠券模板编号", required = true, example = "1024")
     @PermitAll
-    public CommonResult<AppNewcomerCouponRespVO> getNewcomerCoupon(@RequestParam("id") Long id) {
-        return success(newcomerService.qualification(id, getLoginUserId()));
+    public CommonResult<AppNewcomerCouponRespVO> getNewcomerCoupon(@RequestParam("id") Long id,
+                                                                  @RequestParam(defaultValue = "false") boolean newcomerZone) {
+        return success(newcomerService.qualification(id, getLoginUserId(), newcomerZone));
     }
 
     @GetMapping("/list")

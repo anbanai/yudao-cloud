@@ -74,6 +74,7 @@ public class CouponTemplateServiceImpl implements CouponTemplateService {
         if (couponTemplate.getStackWithPromotion() == null) {
             couponTemplate.setStackWithPromotion(true);
         }
+        normalizeRegistrationTemplate(couponTemplate);
         setStackLimit(couponTemplate);
         couponTemplateMapper.insert(couponTemplate);
         // 返回
@@ -99,8 +100,15 @@ public class CouponTemplateServiceImpl implements CouponTemplateService {
         validateExchange(updateReqVO);
         // 更新
         CouponTemplateDO updateObj = CouponTemplateConvert.INSTANCE.convert(updateReqVO);
+        normalizeRegistrationTemplate(updateObj);
         setStackLimit(updateObj);
         couponTemplateMapper.updateById(updateObj);
+    }
+
+    private void normalizeRegistrationTemplate(CouponTemplateDO template) {
+        if (CouponTakeTypeEnum.REGISTER.getType().equals(template.getTakeType())) {
+            template.setNewcomerOnly(false).setTakeLimitCount(1);
+        }
     }
 
     private void setStackLimit(CouponTemplateDO template) {

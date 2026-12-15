@@ -28,6 +28,15 @@ public interface MemberUserMapper extends BaseMapperX<MemberUserDO> {
         return selectOne(MemberUserDO::getMobile, mobile);
     }
 
+    default List<MemberUserDO> selectListByMobiles(Collection<String> mobiles) {
+        if (CollUtil.isEmpty(mobiles)) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapperX<MemberUserDO>()
+                .in(MemberUserDO::getMobile, mobiles)
+                .orderByAsc(MemberUserDO::getId));
+    }
+
     /**
      * 查询并锁定会员行，确保积分记录幂等检查与余额更新在同一事务内串行执行。
      */

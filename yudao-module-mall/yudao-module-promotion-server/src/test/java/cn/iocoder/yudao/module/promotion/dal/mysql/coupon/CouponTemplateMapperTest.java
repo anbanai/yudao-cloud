@@ -22,6 +22,21 @@ class CouponTemplateMapperTest extends BaseDbUnitTest {
     private CouponTemplateMapper couponTemplateMapper;
 
     @Test
+    void newcomerZoneReturnsRegistrationGiftsAndOrdinaryCoupons() {
+        CouponTemplateDO registration = buildTemplate("registration", 2)
+                .setTakeType(CouponTakeTypeEnum.REGISTER.getType()).setNewcomerOnly(false);
+        CouponTemplateDO manual = buildTemplate("manual", 2)
+                .setTakeType(CouponTakeTypeEnum.USER.getType()).setNewcomerOnly(true);
+        CouponTemplateDO ordinary = buildTemplate("ordinary", 2)
+                .setTakeType(CouponTakeTypeEnum.USER.getType()).setNewcomerOnly(false);
+        couponTemplateMapper.insertBatch(List.of(registration, manual, ordinary));
+
+        var result = couponTemplateMapper.selectPage(new CouponTemplatePageReqVO().setNewcomerZone(true));
+        assertEquals(Set.of(registration.getId(), manual.getId(), ordinary.getId()), result.getList().stream()
+                .map(CouponTemplateDO::getId).collect(Collectors.toSet()));
+    }
+
+    @Test
     void testSelectListByTakeType_excludesExpiredFixedDateTemplate() {
         CouponTemplateDO expiredTemplate = buildTemplate("expired", CouponTemplateValidityTypeEnum.DATE.getType())
                 .setValidStartTime(LocalDateTime.now().minusDays(2))

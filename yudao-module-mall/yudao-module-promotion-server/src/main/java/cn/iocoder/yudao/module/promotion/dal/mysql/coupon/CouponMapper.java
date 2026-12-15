@@ -88,6 +88,21 @@ public interface CouponMapper extends BaseMapperX<CouponDO> {
         return convertMap(list, map -> MapUtil.getLong(map, templateIdAlias), map -> MapUtil.getInt(map, countAlias));
     }
 
+    default Map<Long, Integer> selectCountByTemplateIdAndUserIds(Long templateId, Collection<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Map.of();
+        }
+        String userIdAlias = "userId";
+        String countAlias = "count";
+        List<Map<String, Object>> list = selectMaps(MPJWrappers.lambdaJoin(CouponDO.class)
+                .selectAs(CouponDO::getUserId, userIdAlias)
+                .selectCount(CouponDO::getId, countAlias)
+                .eq(CouponDO::getTemplateId, templateId)
+                .in(CouponDO::getUserId, userIds)
+                .groupBy(CouponDO::getUserId));
+        return convertMap(list, map -> MapUtil.getLong(map, userIdAlias), map -> MapUtil.getInt(map, countAlias));
+    }
+
     default List<CouponDO> selectListByStatusAndValidEndTimeLe(Integer status, LocalDateTime validEndTime) {
         return selectList(new LambdaQueryWrapperX<CouponDO>()
                 .eq(CouponDO::getStatus, status)

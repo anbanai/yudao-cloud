@@ -5,7 +5,6 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.promotion.controller.admin.coupon.vo.coupon.CouponPageReqVO;
 import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponDO;
 import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponTemplateDO;
-import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTakeTypeEnum;
 
 import java.util.*;
 
@@ -43,25 +42,13 @@ public interface CouponService {
     void deleteCoupon(Long id);
 
     /**
-     * 领取优惠券
-     *
-     * @param templateId 优惠券模板编号
-     * @param userIds    用户编号列表
-     * @param takeType   领取方式
-     * @return key: userId, value: 优惠券编号列表
-     */
-    Map<Long, List<Long>> takeCoupon(Long templateId, Set<Long> userIds, CouponTakeTypeEnum takeType);
-
-    /**
      * 【管理员】给用户发送优惠券
      *
      * @param templateId 优惠券模板编号
      * @param userIds    用户编号列表
      * @return key: userId, value: 优惠券编号列表
      */
-    default Map<Long, List<Long>> takeCouponByAdmin(Long templateId, Set<Long> userIds) {
-        return takeCoupon(templateId, userIds, CouponTakeTypeEnum.ADMIN);
-    }
+    Map<Long, List<Long>> takeCouponByAdmin(Long templateId, Set<Long> userIds);
 
     /**
      * 【管理员】给指定用户批量发送优惠券
@@ -139,6 +126,8 @@ public interface CouponService {
      * @return 领取优惠券的数量
      */
     Map<Long, Integer> getTakeCountMapByTemplateIds(Collection<Long> templateIds, Long userId);
+
+    Map<Long, Integer> getTakeCountMapByTemplateIdAndUserIds(Long templateId, Collection<Long> userIds);
 
     /**
      * 获取会员领取指定优惠券的数量

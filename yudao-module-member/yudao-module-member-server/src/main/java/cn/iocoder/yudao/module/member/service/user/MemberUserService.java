@@ -90,6 +90,9 @@ public interface MemberUserService {
      */
     List<MemberUserDO> getUserList(Collection<Long> ids);
 
+    /** Returns users matching the given mobile numbers. */
+    List<MemberUserDO> getUserListByMobiles(Collection<String> mobiles);
+
     /** Returns at most 5001 users matching any requested tag. */
     List<MemberUserDO> getUserListByTagIds(Collection<Long> tagIds);
 

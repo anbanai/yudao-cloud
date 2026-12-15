@@ -22,19 +22,39 @@ class CouponNewcomerServiceTest {
 
     @Test
     void unidentifiedVisitorCannotSeeEntry() {
-        var qualification = service.qualification(1L, null);
+        var qualification = service.qualification(1L, null, false);
         assertFalse(qualification.getShowEntry());
         assertEquals("LOGIN_REQUIRED", qualification.getReasonCode());
     }
 
     @Test
+    void registrationCouponShowsAsAutomaticForVisitorsWithoutAClaimAction() {
+        template.setTakeType(CouponTakeTypeEnum.REGISTER.getType()).setNewcomerOnly(false);
+        var qualification = service.qualification(1L, null, false);
+        assertTrue(qualification.getShowEntry());
+        assertFalse(qualification.getCanTake());
+        assertEquals("REGISTER_AUTO_ISSUE", qualification.getReasonCode());
+        assertEquals("注册即送，无需领取", qualification.getReason());
+    }
+
+    @Test
+    void placingAnOrdinaryCouponInTheNewcomerZoneDoesNotChangeItsEligibility() {
+        template.setNewcomerOnly(false);
+        when(orders.hasOrderHistory(9L)).thenReturn(CommonResult.success(true));
+        var qualification = service.qualification(1L, 9L, true);
+        assertTrue(qualification.getShowEntry());
+        assertTrue(qualification.getCanTake());
+        assertFalse(qualification.getNewcomerOnly());
+    }
+
+    @Test
     void firstOrderHidesEntryEvenForAutomaticTemplates() {
-        assertTrue(service.qualification(1L, 9L).getShowEntry());
-        assertTrue(service.qualification(1L, 9L).getCanTake());
+        assertTrue(service.qualification(1L, 9L, false).getShowEntry());
+        assertTrue(service.qualification(1L, 9L, false).getCanTake());
         when(orders.hasOrderHistory(9L)).thenReturn(CommonResult.success(true));
         for (var type : List.of(CouponTakeTypeEnum.USER, CouponTakeTypeEnum.REGISTER)) {
             template.setTakeType(type.getType());
-            var qualification = service.qualification(1L, 9L);
+            var qualification = service.qualification(1L, 9L, false);
             assertFalse(qualification.getShowEntry());
             assertFalse(qualification.getCanTake());
             assertEquals(type == CouponTakeTypeEnum.USER ? "ORDER_HISTORY_EXISTS" : "REGISTER_AUTO_ISSUE", qualification.getReasonCode());
@@ -44,26 +64,26 @@ class CouponNewcomerServiceTest {
     @Test
     void unknownOrderHistoryHidesEntry() {
         when(orders.hasOrderHistory(9L)).thenReturn(CommonResult.success(null));
-        assertFalse(service.qualification(1L, 9L).getShowEntry());
+        assertFalse(service.qualification(1L, 9L, false).getShowEntry());
     }
 
     @Test
     void upgradedMemberWithNoOrdersCanSeeButCannotClaim() {
         when(levels.getMemberLevel(10L)).thenReturn(CommonResult.success(new MemberLevelRespDTO().setLevel(1)));
-        var qualification = service.qualification(1L, 9L);
+        var qualification = service.qualification(1L, 9L, false);
         assertTrue(qualification.getShowEntry());
         assertFalse(qualification.getCanTake());
         when(levels.getMemberLevel(10L)).thenReturn(CommonResult.success(null));
-        assertFalse(service.qualification(1L, 9L).getCanTake());
+        assertFalse(service.qualification(1L, 9L, false).getCanTake());
     }
- @Test void alreadyTakenAndUnavailableTemplatesCannotTake(){doReturn(Map.of(1L, 1)).when(coupons).getTakeCountMapByTemplateIds(anyCollection(), anyLong());assertEquals("ALREADY_TAKEN",service.qualification(1L,9L).getReasonCode());template.setStatus(1);assertNull(service.qualification(1L,9L));}
- @Test void ordinaryTemplatesCannotBeClaimedAsNewcomer(){template.setNewcomerOnly(false);assertNull(service.qualification(1L,9L));}
+ @Test void alreadyTakenAndUnavailableTemplatesCannotTake(){doReturn(Map.of(1L, 1)).when(coupons).getTakeCountMapByTemplateIds(anyCollection(), anyLong());assertEquals("ALREADY_TAKEN",service.qualification(1L, 9L, false).getReasonCode());template.setStatus(1);assertNull(service.qualification(1L, 9L, false));}
+ @Test void ordinaryTemplatesCannotBeClaimedAsNewcomer(){template.setNewcomerOnly(false);assertNull(service.qualification(1L, 9L, false));}
 
     @Test
     void claimedCouponRemainsVisibleAfterLevelUpgrade() {
         doReturn(Map.of(1L, 1)).when(coupons).getTakeCountMapByTemplateIds(anyCollection(), anyLong());
         when(levels.getMemberLevel(10L)).thenReturn(CommonResult.success(new MemberLevelRespDTO().setLevel(1)));
-        var qualification = service.qualification(1L, 9L);
+        var qualification = service.qualification(1L, 9L, false);
         assertTrue(qualification.getShowEntry());
         assertFalse(qualification.getCanTake());
         assertEquals("ALREADY_TAKEN", qualification.getReasonCode());

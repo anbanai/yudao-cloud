@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.promotion.controller.admin.coupon.vo.*;
 import cn.iocoder.yudao.module.promotion.dal.mysql.coupon.*;
 import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.*;
+import cn.iocoder.yudao.module.promotion.enums.coupon.CouponIssueTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTakeTypeEnum;
 import cn.iocoder.yudao.module.member.api.user.MemberUserApi;
 import cn.iocoder.yudao.module.member.api.user.dto.MemberUserRespDTO;
@@ -28,15 +29,22 @@ class CouponMarketingIntegrationTest extends BaseDbUnitTest {
     private JdbcTemplate jdbc;
  @MockBean private CouponTemplateService templateService;
  @MockBean private CouponNewcomerService newcomer;
+ @MockBean private cn.iocoder.yudao.module.product.api.spu.ProductSpuApi productSpuApi;
  @MockBean private MemberUserApi users;
  @MockBean private cn.iocoder.yudao.module.trade.api.order.TradeOrderApi orderApi;
  @Resource private cn.iocoder.yudao.module.promotion.job.coupon.CouponOrphanUseRecoveryJob recovery;
  @BeforeEach void init(){
   jdbc = new JdbcTemplate(dataSource);
   jdbc.update("INSERT INTO promotion_coupon_template(id,name,status,total_count,take_limit_count,take_type,use_price,product_scope,validity_type,fixed_start_term,fixed_end_term,discount_type,discount_price) " +
-          "VALUES(1,'召回券',0,100,-1,?,0,1,2,0,30,1,100)",CouponTakeTypeEnum.ADMIN.getType());
+          "VALUES(1,'召回券',0,100,-1,?,0,1,2,0,30,1,100)",CouponTakeTypeEnum.USER.getType());
   when(users.getUser(anyLong())).thenAnswer(i->CommonResult.success(new MemberUserRespDTO().setId(i.getArgument(0))));
+  when(users.getUserList(anyCollection())).thenAnswer(i -> CommonResult.success(
+          ((Collection<Long>) i.getArgument(0)).stream().map(id -> new MemberUserRespDTO().setId(id)).toList()));
   when(users.getUserByMobile("13800000000")).thenReturn(CommonResult.success(new MemberUserRespDTO().setId(1L)));
+  when(users.getUserListByMobiles(anyCollection())).thenAnswer(i -> CommonResult.success(
+          ((Collection<String>) i.getArgument(0)).stream()
+                  .filter(mobile -> mobile.equals("13800000000"))
+                  .map(mobile -> new MemberUserRespDTO().setId(1L).setMobile(mobile)).toList()));
   when(users.getUserListByTags(anyCollection())).thenReturn(CommonResult.success(Arrays.asList(new MemberUserRespDTO().setId(1L),new MemberUserRespDTO().setId(2L))));
   when(templateService.isTakeLimitCountUnlimited(-1)).thenReturn(true);
   when(templateService.isTotalCountUnlimited(-1)).thenReturn(true);
@@ -48,6 +56,26 @@ class CouponMarketingIntegrationTest extends BaseDbUnitTest {
   assertEquals(2,b.getTotalCount());assertEquals(0L,mapper.selectCount());assertNotNull(b.getTemplateSnapshot());
   assertEquals(2,batches.submit(b.getId(),9L).getSuccessCount());batches.submit(b.getId(),9L);assertEquals(2L,mapper.selectCount());
   assertEquals(2,templates.selectById(1L).getTakeCount());
+ }
+ @Test void idempotencyKeyCannotBeReusedForDifferentAudience(){
+  CouponSendBatchDO original=batches.preview(req("same-key"),9L);
+  assertThrows(IllegalArgumentException.class,()->batches.preview(
+          new CouponSendBatchReqVO().setTemplateId(1L).setUserIds(Collections.singletonList(3L)).setIdempotencyKey("same-key"),9L));
+  assertEquals(original.getId(),batches.preview(req("same-key").setUserIds(Arrays.asList(2L,1L,1L)),9L).getId());
+ }
+ @Test void previewResolvesLargeAudiencesWithBatchedLookups(){
+  CouponSendBatchDO batch=batches.preview(req("bulk").setUserIds(Arrays.asList(1L,2L,3L))
+          .setMobiles(Arrays.asList("13800000000","13900000000","bad")),9L);
+  assertEquals(3,batch.getTotalCount());
+  assertTrue(batch.getFailureDetails().contains("MOBILE_NOT_FOUND:13900000000"));
+  assertTrue(batch.getFailureDetails().contains("INVALID_MOBILE:bad"));
+  verify(users).getUserList(Arrays.asList(1L,2L,3L));
+  verify(users).getUserListByMobiles(Arrays.asList("13800000000","13900000000"));
+ }
+ @Test void batchReadIsRestrictedToPreviewingOperator(){
+  CouponSendBatchDO batch=batches.preview(req("private-batch"),9L);
+  assertEquals(batch.getId(),batches.get(batch.getId(),9L).getId());
+  assertThrows(IllegalArgumentException.class,()->batches.get(batch.getId(),10L));
  }
  @Test void invalidListOrChangedTemplateNeverIssues(){
   CouponSendBatchDO invalid=batches.preview(req("bad").setMobiles(Collections.singletonList("invalid")),9L);
@@ -64,6 +92,12 @@ class CouponMarketingIntegrationTest extends BaseDbUnitTest {
   assertEquals(failed.getId(),batches.submit(b.getId(),9L).getId());
   assertEquals(0L,mapper.selectCount());assertEquals(99,templates.selectById(1L).getTakeCount());
  }
+ @Test void normalCouponCanBeIssuedByAdminAndKeepsAdminIssuanceSource(){
+  Long id=coupons.takeCouponByAdmin(1L,Collections.singleton(1L)).get(1L).get(0);
+  CouponDO coupon=mapper.selectById(id);
+  assertEquals(CouponIssueTypeEnum.ADMIN.getType(),coupon.getIssueType());
+  assertEquals(CouponTakeTypeEnum.USER.getType(),templates.selectById(1L).getTakeType());
+ }
  @Test void capAndDisabledTemplateAreCheckedBeforeIssuance(){
   jdbc.update("UPDATE promotion_coupon_template SET total_count=1 WHERE id=1");
   assertThrows(RuntimeException.class,()->coupons.takeCouponByAdmin(1L,new HashSet<>(Arrays.asList(1L,2L))));
@@ -71,7 +105,6 @@ class CouponMarketingIntegrationTest extends BaseDbUnitTest {
   assertThrows(RuntimeException.class,()->coupons.takeCouponByAdmin(1L,Collections.singleton(1L)));
  }
  @Test void promotionRetryRetainsOriginalAttributionEvenAfterRevocation(){
-  jdbc.update("UPDATE promotion_coupon_template SET take_type=? WHERE id=1",CouponTakeTypeEnum.USER.getType());
   CouponPromotionDO p=promotions.create(new CouponPromotionCreateReqVO().setTemplateId(1L).setSource("recall").setChannel("wechat").setIdempotencyKey("promo"));
   List<Long> first=promotions.claim(p.getShortCode(),1L);assertEquals(first,promotions.claim(p.getShortCode(),1L));
   coupons.deleteCoupon(first.get(0));assertEquals(first,promotions.claim(p.getShortCode(),1L));assertEquals(1,promotions.resolve(p.getShortCode()).getTakeCount());

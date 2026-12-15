@@ -5,7 +5,7 @@ import cn.iocoder.yudao.framework.mybatis.core.type.LongListTypeHandler;
 import cn.iocoder.yudao.module.promotion.enums.common.PromotionDiscountTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.common.PromotionProductScopeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponStatusEnum;
-import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTakeTypeEnum;
+import cn.iocoder.yudao.module.promotion.enums.coupon.CouponIssueTypeEnum;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
@@ -77,11 +77,11 @@ public class CouponDO extends BaseDO {
      */
     private Long userId;
     /**
-     * 领取类型
+     * 实际发放来源
      *
-     * 枚举 {@link CouponTakeTypeEnum}
+     * 枚举 {@link CouponIssueTypeEnum}
      */
-    private Integer takeType;
+    private Integer issueType;
     /** 幂等发券业务单号；普通领券为空。 */
     private String sourceBizId;
     // ========== 领取情况 END ==========

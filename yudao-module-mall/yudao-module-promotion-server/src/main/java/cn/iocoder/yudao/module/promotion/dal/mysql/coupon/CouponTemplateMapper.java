@@ -41,6 +41,10 @@ public interface CouponTemplateMapper extends BaseMapperX<CouponTemplateDO> {
                 .and(reqVO.getProductScopeValue() != null, w -> w.apply(MyBatisUtils.findInSet("product_scope_values"),
                         reqVO.getProductScopeValue()))
                 .and(canTakeConsumer != null, canTakeConsumer)
+                .eq(Boolean.TRUE.equals(reqVO.getNewcomerZone()), CouponTemplateDO::getStatus,
+                        CommonStatusEnum.ENABLE.getStatus())
+                .in(Boolean.TRUE.equals(reqVO.getNewcomerZone()), CouponTemplateDO::getTakeType,
+                        List.of(CouponTakeTypeEnum.ARRAYS))
                 .orderByDesc(CouponTemplateDO::getId));
     }
 

@@ -5,6 +5,7 @@ import cn.hutool.core.util.ObjectUtil;
 import cn.iocoder.yudao.framework.common.validation.InEnum;
 import cn.iocoder.yudao.module.promotion.enums.common.PromotionDiscountTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.common.PromotionProductScopeEnum;
+import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTakeTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTemplateValidityTypeEnum;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -70,8 +71,9 @@ public class CouponTemplateBaseVO {
     @NotNull(message = "每人限领个数不能为空")
     private Integer takeLimitCount;
 
-    @Schema(description = "领取方式", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
-    @NotNull(message = "领取方式不能为空")
+    @Schema(description = "优惠券模板类型：1 普通优惠券，3 新人券", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
+    @NotNull(message = "优惠券模板类型不能为空")
+    @InEnum(CouponTakeTypeEnum.class)
     private Integer takeType;
 
     @Schema(description = "是否设置满多少金额可用", requiredMode = Schema.RequiredMode.REQUIRED, example = "100") // 单位：分；0 - 不限制

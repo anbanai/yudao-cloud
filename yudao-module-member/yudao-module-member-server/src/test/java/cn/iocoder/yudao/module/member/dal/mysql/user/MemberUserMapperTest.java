@@ -28,6 +28,17 @@ class MemberUserMapperTest extends BaseDbUnitTest {
         assertEquals(1, memberUserMapper.selectListByTagIds(Arrays.asList(1L, 2L), 1).size());
     }
 
+    @Test
+    void selectListByMobiles_returnsOnlyRequestedUsersInStableOrder() {
+        MemberUserDO first = insertUser("13800000011", List.of());
+        MemberUserDO second = insertUser("13800000012", List.of());
+
+        List<MemberUserDO> matched = memberUserMapper.selectListByMobiles(List.of("13800000012", "13800000011"));
+        assertEquals(Arrays.asList(first.getId(), second.getId()), matched.stream()
+                .map(MemberUserDO::getId).collect(Collectors.toList()));
+        assertEquals(List.of(), memberUserMapper.selectListByMobiles(List.of()));
+    }
+
     private MemberUserDO insertUser(String mobile, List<Long> tagIds) {
         MemberUserDO user = new MemberUserDO().setNickname("测试会员").setStatus(0)
                 .setMobile(mobile).setPassword("").setRegisterIp("127.0.0.1").setTagIds(tagIds);

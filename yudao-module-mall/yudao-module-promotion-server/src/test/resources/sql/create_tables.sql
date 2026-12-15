@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS "promotion_coupon"
     "name"                 varchar  NOT NULL,
     "status"               int      NOT NULL,
     "user_id"              bigint   NOT NULL,
-    "take_type"            int      NOT NULL,
+    "issue_type"           int      NOT NULL,
     "source_biz_id"        varchar(64),
     "use_price"            int      NOT NULL,
     "valid_start_time"     datetime NOT NULL,
@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS "promotion_coupon"
     PRIMARY KEY ("id"),
     UNIQUE ("source_biz_id", "tenant_id")
 ) COMMENT '优惠劵';
-CREATE TABLE IF NOT EXISTS promotion_coupon(id bigint AUTO_INCREMENT PRIMARY KEY,creator varchar(64) DEFAULT '',create_time datetime DEFAULT CURRENT_TIMESTAMP,updater varchar(64) DEFAULT '',update_time datetime DEFAULT CURRENT_TIMESTAMP,deleted boolean DEFAULT false,tenant_id bigint DEFAULT 0,template_id bigint,name varchar(100),use_url varchar(512),coupon_type int DEFAULT 1,exchange_spu_id bigint,exchange_sku_id bigint,can_stack boolean DEFAULT false,stack_limit int DEFAULT 1,stack_with_promotion boolean DEFAULT false,status int DEFAULT 0,user_id bigint,take_type int,use_price int DEFAULT 0,valid_start_time datetime,valid_end_time datetime,product_scope int,product_scope_values varchar(2000),discount_type int,discount_percent int,discount_price int,discount_limit_price int,use_order_id bigint,use_time datetime,promotion_id bigint);
+CREATE TABLE IF NOT EXISTS promotion_coupon(id bigint AUTO_INCREMENT PRIMARY KEY,creator varchar(64) DEFAULT '',create_time datetime DEFAULT CURRENT_TIMESTAMP,updater varchar(64) DEFAULT '',update_time datetime DEFAULT CURRENT_TIMESTAMP,deleted boolean DEFAULT false,tenant_id bigint DEFAULT 0,template_id bigint,name varchar(100),use_url varchar(512),coupon_type int DEFAULT 1,exchange_spu_id bigint,exchange_sku_id bigint,can_stack boolean DEFAULT false,stack_limit int DEFAULT 1,stack_with_promotion boolean DEFAULT false,status int DEFAULT 0,user_id bigint,issue_type int,use_price int DEFAULT 0,valid_start_time datetime,valid_end_time datetime,product_scope int,product_scope_values varchar(2000),discount_type int,discount_percent int,discount_price int,discount_limit_price int,use_order_id bigint,use_time datetime,promotion_id bigint);
 ALTER TABLE promotion_coupon_template ADD COLUMN IF NOT EXISTS tenant_id bigint DEFAULT 0;
 ALTER TABLE promotion_coupon_template ADD COLUMN IF NOT EXISTS coupon_type int DEFAULT 1;
 ALTER TABLE promotion_coupon_template ADD COLUMN IF NOT EXISTS exchange_spu_id bigint;
@@ -378,7 +378,7 @@ CREATE TABLE IF NOT EXISTS `promotion_seckill_activity`  (
   PRIMARY KEY (`id`)
 );
 
-CREATE TABLE IF NOT EXISTS promotion_coupon_send_batch(id bigint AUTO_INCREMENT PRIMARY KEY,creator varchar(64) DEFAULT '',create_time datetime DEFAULT CURRENT_TIMESTAMP,updater varchar(64) DEFAULT '',update_time datetime DEFAULT CURRENT_TIMESTAMP,deleted boolean DEFAULT false,tenant_id bigint DEFAULT 0,template_id bigint,operator_id bigint,status int,idempotency_key varchar(64),total_count int,success_count int,failure_count int,mobile_snapshot clob,user_snapshot clob,failure_details clob,template_snapshot clob,UNIQUE(tenant_id,idempotency_key));
+CREATE TABLE IF NOT EXISTS promotion_coupon_send_batch(id bigint AUTO_INCREMENT PRIMARY KEY,creator varchar(64) DEFAULT '',create_time datetime DEFAULT CURRENT_TIMESTAMP,updater varchar(64) DEFAULT '',update_time datetime DEFAULT CURRENT_TIMESTAMP,deleted boolean DEFAULT false,tenant_id bigint DEFAULT 0,template_id bigint,operator_id bigint,status int,idempotency_key varchar(64),request_fingerprint varchar(64),total_count int,success_count int,failure_count int,mobile_snapshot clob,user_snapshot clob,failure_details clob,template_snapshot clob,UNIQUE(tenant_id,idempotency_key));
 CREATE TABLE IF NOT EXISTS promotion_coupon_promotion(id bigint AUTO_INCREMENT PRIMARY KEY,creator varchar(64) DEFAULT '',create_time datetime DEFAULT CURRENT_TIMESTAMP,updater varchar(64) DEFAULT '',update_time datetime DEFAULT CURRENT_TIMESTAMP,deleted boolean DEFAULT false,tenant_id bigint DEFAULT 0,template_id bigint,source varchar(128),channel varchar(64),short_code varchar(64),mini_program_path varchar(512),visit_count int,take_count int,idempotency_key varchar(64),UNIQUE(tenant_id,idempotency_key));
 CREATE TABLE IF NOT EXISTS promotion_coupon_promotion_take(id bigint AUTO_INCREMENT PRIMARY KEY,creator varchar(64) DEFAULT '',create_time datetime DEFAULT CURRENT_TIMESTAMP,updater varchar(64) DEFAULT '',update_time datetime DEFAULT CURRENT_TIMESTAMP,deleted boolean DEFAULT false,tenant_id bigint DEFAULT 0,promotion_id bigint,user_id bigint,coupon_id bigint,UNIQUE(tenant_id,promotion_id,user_id));
 CREATE TABLE IF NOT EXISTS promotion_coupon_exchange_record(id bigint AUTO_INCREMENT PRIMARY KEY,creator varchar(64) DEFAULT '',create_time datetime DEFAULT CURRENT_TIMESTAMP,updater varchar(64) DEFAULT '',update_time datetime DEFAULT CURRENT_TIMESTAMP,deleted boolean DEFAULT false,tenant_id bigint DEFAULT 0,coupon_id bigint,user_id bigint,spu_id bigint,sku_id bigint,status int,order_id bigint,fulfilled_time datetime,cancel_time datetime,idempotency_key varchar(64),UNIQUE(tenant_id,idempotency_key));

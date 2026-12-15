@@ -53,7 +53,7 @@ public class CouponController {
     @GetMapping("/send-batch")
     @PreAuthorize("@ss.hasPermission('promotion:coupon:query')")
     public CommonResult<cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponSendBatchDO> batch(@RequestParam("id") Long id) {
-        return success(batchService.get(id));
+        return success(batchService.get(id, cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId()));
     }
 
     @Resource

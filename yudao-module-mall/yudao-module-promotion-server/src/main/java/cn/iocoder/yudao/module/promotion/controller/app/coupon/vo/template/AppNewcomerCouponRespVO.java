@@ -44,6 +44,8 @@ public class AppNewcomerCouponRespVO {
     private Integer fixedEndTerm;
     @Schema(description = "是否展示首页入口")
     private Boolean showEntry;
+    @Schema(description = "是否仅限新人主动领取")
+    private Boolean newcomerOnly;
     @Schema(description = "当前是否可领取")
     private Boolean canTake;
     @Schema(description = "不可领取原因代码")

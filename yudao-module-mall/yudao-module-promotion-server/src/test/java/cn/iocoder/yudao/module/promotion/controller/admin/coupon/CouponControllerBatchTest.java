@@ -51,9 +51,13 @@ class CouponControllerBatchTest {
 
     @Test
     void batchReadRequiresQueryPermission() throws Exception {
-        when(batchService.get(23L)).thenReturn(new CouponSendBatchDO().setId(23L));
+        LoginUser loginUser = new LoginUser();
+        loginUser.setId(17L);
+        SecurityFrameworkUtils.setLoginUser(loginUser, org.mockito.Mockito.mock(HttpServletRequest.class));
+        when(batchService.get(23L, 17L)).thenReturn(new CouponSendBatchDO().setId(23L));
 
         assertEquals(23L, controller.batch(23L).getCheckedData().getId());
+        verify(batchService).get(23L, 17L);
         assertEquals("@ss.hasPermission('promotion:coupon:query')", CouponController.class.getMethod("batch", Long.class)
                 .getAnnotation(PreAuthorize.class).value());
         assertEquals("/send-preview", CouponController.class.getMethod("preview", CouponSendBatchReqVO.class)

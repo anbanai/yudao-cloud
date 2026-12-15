@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.promotion.controller.admin.coupon.vo.coupon.Coupo
 import cn.iocoder.yudao.module.promotion.controller.app.coupon.vo.coupon.AppCouponPageReqVO;
 import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponDO;
 import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponTemplateDO;
+import cn.iocoder.yudao.module.promotion.enums.coupon.CouponIssueTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponStatusEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTemplateValidityTypeEnum;
 import org.mapstruct.Mapper;
@@ -29,7 +30,7 @@ public interface CouponConvert {
 
     CouponRespDTO convert(CouponDO bean);
 
-    default CouponDO convert(CouponTemplateDO template, Long userId) {
+    default CouponDO convert(CouponTemplateDO template, Long userId, CouponIssueTypeEnum issueType) {
         CouponDO coupon = new CouponDO()
                 .setTemplateId(template.getId())
                 .setName(template.getName())
@@ -40,7 +41,7 @@ public interface CouponConvert {
                 .setCanStack(template.getCanStack())
                 .setStackWithPromotion(template.getStackWithPromotion())
                 .setStackLimit(template.getStackLimit())
-                .setTakeType(template.getTakeType())
+                .setIssueType(issueType.getType())
                 .setUsePrice(template.getUsePrice())
                 .setProductScope(template.getProductScope())
                 .setProductScopeValues(template.getProductScopeValues())

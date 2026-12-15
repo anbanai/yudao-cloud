@@ -148,6 +148,17 @@ public class MemberUserServiceImpl implements MemberUserService {
     }
 
     @Override
+    public List<MemberUserDO> getUserListByMobiles(Collection<String> mobiles) {
+        if (CollUtil.isEmpty(mobiles)) {
+            return ListUtil.empty();
+        }
+        if (mobiles.size() > 5000) {
+            throw new IllegalArgumentException("每次最多查询5000个手机号");
+        }
+        return memberUserMapper.selectListByMobiles(mobiles);
+    }
+
+    @Override
     public List<MemberUserDO> getUserListByTagIds(Collection<Long> tagIds) {
         if (CollUtil.isEmpty(tagIds)) {
             return ListUtil.empty();
