@@ -32,8 +32,10 @@ import java.util.List;
 import java.util.Comparator;
 import java.util.stream.Collectors;
 
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
+import static cn.iocoder.yudao.module.member.enums.ErrorCodeConstants.USER_NOT_EXISTS;
 
 @Tag(name = "用户 App - 会员权益")
 @RestController
@@ -60,6 +62,9 @@ public class AppMemberBenefitsController {
     @Operation(summary = "获得当前会员等级和权益")
     public CommonResult<AppMemberBenefitsOverviewRespVO> getOverview() {
         MemberUserDO user = userService.getUser(getLoginUserId());
+        if (user == null) {
+            throw exception(USER_NOT_EXISTS);
+        }
         MemberLevelDO level = levelService.getLevel(user.getLevelId());
         AppMemberBenefitsOverviewRespVO result = buildOverview(user, level);
         result.setYouzanAssetsRecovered(claimService.hasCompletedRecovery(user));
