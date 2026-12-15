@@ -31,6 +31,9 @@ public interface AfterSaleReturnShipmentService {
 
     List<AfterSaleReturnTraceDO> getTraces(Long userId, Long afterSaleId);
 
+    /** Read cached buyer-visible traces without querying the carrier or changing lifecycle state. */
+    List<AfterSaleReturnTraceDO> getBuyerShipmentTraces(Long userId, Long afterSaleId);
+
     /** 用户主动查看轨迹，查询失败时不能把空缓存当成无轨迹。 */
     List<AfterSaleReturnTraceDO> queryBuyerTraces(Long userId, Long afterSaleId);
 

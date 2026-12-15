@@ -303,6 +303,15 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
     }
 
     @Override
+    public List<AfterSaleReturnTraceDO> getBuyerShipmentTraces(Long userId, Long afterSaleId) {
+        AfterSaleDO afterSale = requireAfterSaleOwner(userId, afterSaleId);
+        // This endpoint backs page loading, so it must not call an external carrier.
+        // Manually entered waybills can still be refreshed through queryBuyerTraces().
+        AfterSaleReturnShipmentDO shipment = shipmentMapper.selectByAfterSaleId(afterSaleId);
+        return shipment == null ? List.of() : traceMapper.selectListByShipmentId(shipment.getId());
+    }
+
+    @Override
     public List<AfterSaleReturnTraceDO> queryBuyerTraces(Long userId, Long afterSaleId) {
         return loadBuyerTraces(userId, afterSaleId, TraceQuery.BUYER);
     }

@@ -154,6 +154,23 @@ class AfterSaleReturnShipmentMaintenanceTest {
     }
 
     @Test
+    void buyerDetailReadsStoredTracesWithoutQueryingProviderOrAdvancingAfterSale() {
+        var shipment = new AfterSaleReturnShipmentDO().setId(3L).setAfterSaleId(7L).setWaybillNo("SF1234567890")
+                .setStatus("PICKUP_PENDING");
+        var storedTrace = new AfterSaleReturnTraceDO().setId(11L).setReturnShipmentId(3L)
+                .setStatus("PICKED_UP").setEventId("pickup-event");
+        when(claims.selectByIdAndUserId(7L, 9L)).thenReturn(new AfterSaleDO().setId(7L));
+        when(shipments.selectByAfterSaleId(7L)).thenReturn(shipment);
+        when(traces.selectListByShipmentId(3L)).thenReturn(List.of(storedTrace));
+
+        assertThat(service.getBuyerShipmentTraces(9L, 7L)).containsExactly(storedTrace);
+
+        verifyNoInteractions(returnShipmentProvider);
+        verify(claims, never()).updateByIdAndStatus(anyLong(), anyInt(), any(AfterSaleDO.class));
+        assertThat(shipment.getStatus()).isEqualTo("PICKUP_PENDING");
+    }
+
+    @Test
     void explicitBuyerQueryDistinguishesEmptyRoutesFromFailureWithoutBreakingDetail() {
         var shipment = new AfterSaleReturnShipmentDO().setId(3L).setAfterSaleId(7L).setWaybillNo("SF1234567890")
                 .setStatus("PICKUP_PENDING").setLastSyncTime(java.time.LocalDateTime.now());

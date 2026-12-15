@@ -88,7 +88,7 @@ public class AppAfterSaleController {
     @Operation(summary = "预览退货上门取件")
     public CommonResult<AppReturnShipmentRespVO> previewReturnShipment(@PathVariable("id") Long id) {
         return success(toReturnShipmentResp(returnShipmentService.preview(getLoginUserId(), id),
-                returnShipmentService.getTraces(getLoginUserId(), id)));
+                returnShipmentService.getBuyerShipmentTraces(getLoginUserId(), id)));
     }
 
     @PostMapping("/{id}/return-shipment/create")
@@ -105,8 +105,8 @@ public class AppAfterSaleController {
     @GetMapping("/{id}/return-shipment")
     @Operation(summary = "获得退货上门取件")
     public CommonResult<AppReturnShipmentRespVO> getReturnShipment(@PathVariable("id") Long id) {
-        // 查询轨迹可能推进取件状态，读取同步后的运单快照。
-        var traces = returnShipmentService.getTraces(getLoginUserId(), id);
+        // Page loading reads cached state only; it must not query a carrier or advance lifecycle state.
+        var traces = returnShipmentService.getBuyerShipmentTraces(getLoginUserId(), id);
         AfterSaleReturnShipmentDO shipment = returnShipmentService.get(getLoginUserId(), id);
         AppReturnShipmentRespVO response = toReturnShipmentResp(shipment, traces);
         if (response != null) {
