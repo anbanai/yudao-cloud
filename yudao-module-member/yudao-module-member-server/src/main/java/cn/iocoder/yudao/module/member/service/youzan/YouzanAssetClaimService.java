@@ -154,9 +154,9 @@ public class YouzanAssetClaimService {
 
     /** Applies one newly confirmed batch row only after a previous user-verified source binding exists. */
     @Transactional(rollbackFor = Exception.class)
-    public boolean applyBoundSnapshot(long snapshotId, String mobile) {
+    public BoundSnapshotResult applyBoundSnapshot(long snapshotId, String mobile) {
         Snapshot row = snapshots.findByIdForUpdate(snapshotId);
-        if (row == null || row.deleted() || row.status() != 0) return false;
+        if (row == null || row.deleted() || row.status() != 0) return BoundSnapshotResult.NOT_BOUND;
         String secret = environment.getProperty("mybatis-plus.encryptor.password");
         if (!StringUtils.hasText(secret)) throw new IllegalStateException("缺少有赞手机号摘要密钥");
         mobile = YouzanCustomerImportRules.normalizeMobile(mobile);
@@ -165,16 +165,22 @@ public class YouzanAssetClaimService {
         Long source = row.merchantId() != null ? row.merchantId()
                 : environment.getProperty("yudao.member.youzan.claim-source." + TenantContextHolder.getRequiredTenantId(), Long.class);
         Long userId = bindings.findUser(source, hash, true);
-        if (userId == null) return false;
+        if (userId == null) return BoundSnapshotResult.NOT_BOUND;
         MemberUserDO user = users.selectByIdForUpdate(userId);
         if (user == null || !TenantContextHolder.getRequiredTenantId().equals(user.getTenantId())
                 || !CommonStatusEnum.isEnable(user.getStatus())
                 || StringUtils.hasText(user.getMobile()) && !mobile.equals(user.getMobile())) {
-            throw new IllegalStateException("已关联来源手机号与会员状态不一致，需要人工核查");
+            // Keep the snapshot pending and visible for manual review. A stale binding must not
+            // roll back the entire import batch or silently credit a different member.
+            return BoundSnapshotResult.MANUAL_REVIEW;
         }
         if (row.points() < 0) throw new IllegalStateException("导入积分异常，需要人工核查");
         applySnapshot(userId, mobile, hash, row);
-        return true;
+        return BoundSnapshotResult.APPLIED;
+    }
+
+    public enum BoundSnapshotResult {
+        NOT_BOUND, APPLIED, MANUAL_REVIEW
     }
 
     private ApplyResult applySnapshot(long userId, String mobile, String hash, Snapshot row) {

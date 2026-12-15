@@ -428,6 +428,22 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
         assertEquals(1, scalar("SELECT COUNT(*) FROM member_point_batch"));
     }
 
+    @Test void importKeepsSnapshotForManualReviewWhenExistingBindingMemberPhoneChanged() throws Exception {
+        claims.recover(11L, MOBILE);
+        jdbc.update("UPDATE member_user SET mobile='13800000099' WHERE id=11");
+
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(2L);
+            var batch = imports.preview(csvUpload(MOBILE, "L3", "100"), null);
+            var result = imports.confirm(batch.batchId());
+            assertEquals(1, result.importedRows());
+            assertTrue(result.rows().get(0).outcome().contains("待人工核查"));
+        }
+
+        assertEquals(130, scalar("SELECT point FROM member_user WHERE id=11"));
+        assertEquals(0, scalar("SELECT restore_status FROM member_youzan_point_snapshot WHERE merchant_id IS NULL"));
+    }
+
     @Test void equivalentDirectAndHistoricalRowsPayOnlyOnceEvenAfterTheSourceChanges() {
         addDirectCopy();
         assertEquals(new YouzanAssetClaimService.Result("RESTORED", 100, 100, "L3"), claims.recover(11L, MOBILE));

@@ -294,8 +294,15 @@ public class MemberYouzanImportService {
             snapshot.setUpdatePoints(item.getUpdatePoints() == null || item.getUpdatePoints());
             snapshot.setUpdateLevel(item.getUpdateLevel() == null || item.getUpdateLevel());
             snapshotMapper.insert(snapshot);
-            boolean assigned = assetClaims != null && assetClaims.applyBoundSnapshot(snapshot.getId(), item.getMobile());
-            directOutcomes.put(item.getRowNumber(), assigned ? "已自动分配给已关联会员" : "待用户首次验证手机号领取");
+            YouzanAssetClaimService.BoundSnapshotResult assignment = assetClaims == null
+                    ? YouzanAssetClaimService.BoundSnapshotResult.NOT_BOUND
+                    : assetClaims.applyBoundSnapshot(snapshot.getId(), item.getMobile());
+            String outcome = switch (assignment) {
+                case APPLIED -> "已自动分配给已关联会员";
+                case MANUAL_REVIEW -> "来源手机号关联状态异常，待人工核查";
+                case NOT_BOUND -> "待用户首次验证手机号领取";
+            };
+            directOutcomes.put(item.getRowNumber(), outcome);
             imported++;
         }
         if (direct) batch.setExpiresAt(null);
