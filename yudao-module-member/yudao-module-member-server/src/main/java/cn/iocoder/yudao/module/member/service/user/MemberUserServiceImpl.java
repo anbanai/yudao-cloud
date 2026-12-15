@@ -24,6 +24,7 @@ import cn.iocoder.yudao.module.system.api.social.dto.SocialWxPhoneNumberInfoResp
 import cn.iocoder.yudao.module.system.enums.sms.SmsSceneEnum;
 import com.google.common.annotations.VisibleForTesting;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -65,6 +66,8 @@ public class MemberUserServiceImpl implements MemberUserService {
 
     @Resource
     private MemberUserProducer memberUserProducer;
+    @Resource
+    private ApplicationEventPublisher events;
 
     @Override
     public MemberUserDO getUserByMobile(String mobile) {
@@ -200,20 +203,34 @@ public class MemberUserServiceImpl implements MemberUserService {
                 .setScene(SmsSceneEnum.MEMBER_UPDATE_MOBILE.getScene()).setUsedIp(getClientIP())).checkError();
 
         // 3. 更新用户手机
-        memberUserMapper.updateById(MemberUserDO.builder().id(userId).mobile(reqVO.getMobile()).build());
+        updateVerifiedMobile(userId, reqVO.getMobile());
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void updateUserMobileByWeixin(Long userId, AppMemberUserUpdateMobileByWeixinReqVO reqVO) {
         // 1.1 获得对应的手机号信息
         SocialWxPhoneNumberInfoRespDTO phoneNumberInfo = socialClientApi.getWxMaPhoneNumberInfo(
                 UserTypeEnum.MEMBER.getValue(), reqVO.getCode()).getCheckedData();
         Assert.notNull(phoneNumberInfo, "获得手机信息失败，结果为空");
         // 1.2 校验新手机是否已经被绑定
-        validateMobileUnique(userId, phoneNumberInfo.getPhoneNumber());
+        boolean mainland = "86".equals(phoneNumberInfo.getCountryCode());
+        String mobile = mainland ? phoneNumberInfo.getPurePhoneNumber() : phoneNumberInfo.getPhoneNumber();
+        Assert.notBlank(mobile, "获得手机信息失败，手机号为空");
+        validateMobileUnique(userId, mobile);
 
         // 2. 更新用户手机
-        memberUserMapper.updateById(MemberUserDO.builder().id(userId).mobile(phoneNumberInfo.getPhoneNumber()).build());
+        if (mainland) {
+            updateVerifiedMobile(userId, mobile);
+        } else {
+            memberUserMapper.updateById(MemberUserDO.builder().id(userId).mobile(mobile).build());
+        }
+    }
+
+    private void updateVerifiedMobile(Long userId, String mobile) {
+        if (memberUserMapper.updateById(MemberUserDO.builder().id(userId).mobile(mobile).build()) == 1) {
+            events.publishEvent(new MemberMobileVerified(userId, mobile));
+        }
     }
 
     @Override

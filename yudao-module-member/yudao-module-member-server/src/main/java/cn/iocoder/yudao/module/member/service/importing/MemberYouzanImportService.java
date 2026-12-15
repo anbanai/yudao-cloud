@@ -9,7 +9,6 @@ import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import com.fasterxml.jackson.core.type.TypeReference;
 import jakarta.annotation.Resource;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,7 +50,7 @@ public class MemberYouzanImportService {
     private MemberYouzanPointSnapshotMapper snapshotMapper;
     @Resource
     private MemberLevelMapper levelMapper;
-    @Autowired(required = false)
+    @Resource
     private YouzanAssetClaimService assetClaims;
     @Resource
     private JdbcTemplate jdbc;
@@ -286,9 +285,7 @@ public class MemberYouzanImportService {
             snapshot.setUpdatePoints(item.getUpdatePoints() == null || item.getUpdatePoints());
             snapshot.setUpdateLevel(item.getUpdateLevel() == null || item.getUpdateLevel());
             snapshotMapper.insert(snapshot);
-            YouzanAssetClaimService.BoundSnapshotResult assignment = assetClaims == null
-                    ? YouzanAssetClaimService.BoundSnapshotResult.NOT_BOUND
-                    : assetClaims.applyImportedSnapshot(snapshot.getId(), item.getMobile());
+            var assignment = assetClaims.applyImportedSnapshot(snapshot.getId(), item.getMobile());
             String outcome = switch (assignment) {
                 case APPLIED -> "已匹配会员并到账";
                 case NOT_BOUND -> "未匹配到会员，已保存待验证资产";

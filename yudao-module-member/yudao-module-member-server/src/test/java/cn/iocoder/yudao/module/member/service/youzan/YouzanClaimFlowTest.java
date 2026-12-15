@@ -11,6 +11,10 @@ import cn.iocoder.yudao.module.member.service.importing.*;
 import cn.iocoder.yudao.module.member.service.level.*;
 import cn.iocoder.yudao.module.member.service.point.RecoveredPointCreditService;
 import cn.iocoder.yudao.module.member.service.user.MemberUserService;
+import cn.iocoder.yudao.module.member.service.user.MemberMobileVerified;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import cn.iocoder.yudao.module.member.service.config.MemberConfigService;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.*;
@@ -62,6 +66,8 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
         }
     }
     @Resource JdbcTemplate jdbc;
+    @Resource ApplicationEventPublisher events;
+    @Resource PlatformTransactionManager transactions;
     @Resource MemberUserMapper users;
     @Resource MemberYouzanImportService imports;
     @Resource YouzanAssetClaimService claims;
@@ -87,15 +93,9 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
             jdbc.execute("alter table member_youzan_point_snapshot add column if not exists update_points boolean default true not null");
             jdbc.execute("alter table member_youzan_point_snapshot add column if not exists update_level boolean default true not null");
             jdbc.execute("alter table member_youzan_point_snapshot drop constraint if exists uk_youzan_snapshot_tenant_mobile");
-        } else {
-            jdbc.execute("ALTER TABLE member_youzan_import_batch ADD COLUMN IF NOT EXISTS update_points BOOLEAN NOT NULL DEFAULT TRUE");
-            jdbc.execute("ALTER TABLE member_youzan_import_batch ADD COLUMN IF NOT EXISTS update_level BOOLEAN NOT NULL DEFAULT TRUE");
-            jdbc.execute("ALTER TABLE member_youzan_point_snapshot DROP INDEX uk_youzan_snapshot_tenant_mobile");
-            jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD COLUMN IF NOT EXISTS update_points BOOLEAN NOT NULL DEFAULT TRUE");
-            jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD COLUMN IF NOT EXISTS update_level BOOLEAN NOT NULL DEFAULT TRUE");
+            jdbc.execute("ALTER TABLE member_user ADD COLUMN IF NOT EXISTS lifetime_consumption BIGINT NOT NULL DEFAULT 0");
+            jdbc.execute("ALTER TABLE member_user ADD COLUMN IF NOT EXISTS level_cycle_start_time TIMESTAMP NULL");
         }
-        jdbc.execute("ALTER TABLE member_user ADD COLUMN IF NOT EXISTS lifetime_consumption BIGINT NOT NULL DEFAULT 0");
-        jdbc.execute("ALTER TABLE member_user ADD COLUMN IF NOT EXISTS level_cycle_start_time TIMESTAMP NULL");
         jdbc.execute("CREATE TABLE IF NOT EXISTS member_youzan_member_binding (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT NOT NULL, merchant_id BIGINT NOT NULL DEFAULT 0, mobile_hash CHAR(64) NOT NULL, user_id BIGINT NOT NULL, deleted BOOLEAN NOT NULL DEFAULT FALSE, create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (tenant_id, merchant_id, mobile_hash))");
         jdbc.execute("create table if not exists member_point_record(id bigint auto_increment primary key,user_id bigint,biz_type int,biz_id varchar(64),point int,total_point int,title varchar(64),description varchar(255),status int,effective_time timestamp,point_calculate_price int,point_give_base int,point_give_multiplier int,creator varchar(64),updater varchar(64),create_time timestamp,update_time timestamp,deleted boolean default false,tenant_id bigint default 1)");
         jdbc.execute("create table if not exists member_level_record(id bigint auto_increment primary key,user_id bigint,level_id bigint,level int,discount_percent int,experience int,user_experience int,remark varchar(255),description varchar(255),creator varchar(64),updater varchar(64),create_time timestamp,update_time timestamp,deleted boolean default false,tenant_id bigint default 1)");
@@ -498,6 +498,44 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
         assertEquals(140, scalar("SELECT point FROM member_user WHERE id=12"));
         assertEquals(12, scalar("SELECT claimed_user_id FROM member_youzan_point_snapshot WHERE merchant_id=9"));
         assertEquals(11, scalar("SELECT claimed_user_id FROM member_youzan_point_snapshot WHERE merchant_id IS NULL"));
+    }
+
+    @Test void verifiedMobilePaysOnceOnlyAfterCommitAndWhileStillBound() {
+        var transaction = new TransactionTemplate(transactions);
+        var verified = new MemberMobileVerified(11L, MOBILE);
+        transaction.executeWithoutResult(status -> events.publishEvent(verified));
+        assertEquals(0, scalar("SELECT restore_status FROM member_youzan_point_snapshot"));
+        jdbc.update("UPDATE member_user SET mobile=? WHERE id=11", MOBILE);
+        transaction.executeWithoutResult(status -> {
+            events.publishEvent(verified);
+            status.setRollbackOnly();
+        });
+        assertEquals(0, scalar("SELECT restore_status FROM member_youzan_point_snapshot"));
+        transaction.executeWithoutResult(status -> events.publishEvent(verified));
+        assertTrue(claims.hasCompletedRecovery(users.selectById(11L)));
+        transaction.executeWithoutResult(status -> events.publishEvent(verified));
+        assertPaid();
+    }
+
+    @Test void staleBindingCannotHideVerifiedOwnersReceipt() {
+        claims.recover(11L, MOBILE);
+        jdbc.update("UPDATE member_youzan_member_binding SET user_id=12");
+        assertEquals("ALREADY_RESTORED", claims.recover(11L, MOBILE).status());
+        assertTrue(claims.hasCompletedRecovery(users.selectById(11L)));
+        assertPaid();
+    }
+
+    @Test void disabledMemberReceivesPendingImportOnlyAfterReactivation() throws Exception {
+        jdbc.update("DELETE FROM member_youzan_point_snapshot");
+        jdbc.update("UPDATE member_user SET mobile=?, status=1 WHERE id=11", MOBILE);
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(2L);
+            imports.confirm(imports.preview(csvUpload(MOBILE, "L3", "100"), null).batchId());
+        }
+        assertEquals(0, scalar("SELECT restore_status FROM member_youzan_point_snapshot"));
+        assertEquals(30, scalar("SELECT point FROM member_user WHERE id=11"));
+        jdbc.update("UPDATE member_user SET status=0 WHERE id=11");
+        assertEquals(100, claims.recover(11L, MOBILE).addedPoint());
     }
 
     @Test void importKeepsSnapshotWhenNoMemberHasImportedPhone() throws Exception {

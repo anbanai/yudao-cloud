@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.member.dal.dataobject.level.MemberLevelDO;
 import cn.iocoder.yudao.module.member.dal.mysql.importing.MemberYouzanImportBatchMapper;
 import cn.iocoder.yudao.module.member.dal.mysql.importing.MemberYouzanPointSnapshotMapper;
 import cn.iocoder.yudao.module.member.dal.mysql.level.MemberLevelMapper;
+import cn.iocoder.yudao.module.member.service.youzan.YouzanAssetClaimService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -29,6 +30,17 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class MemberYouzanImportServiceTest {
+    private void stubPendingAssignment(MemberYouzanImportService service, MemberYouzanPointSnapshotMapper snapshots) {
+        var claims = mock(YouzanAssetClaimService.class);
+        ReflectionTestUtils.setField(service, "assetClaims", claims);
+        when(snapshots.insert(any(MemberYouzanPointSnapshotDO.class))).thenAnswer(call -> {
+            call.getArgument(0, MemberYouzanPointSnapshotDO.class).setId(1L);
+            return 1;
+        });
+        when(claims.applyImportedSnapshot(eq(1L), anyString()))
+                .thenReturn(YouzanAssetClaimService.BoundSnapshotResult.NOT_BOUND);
+    }
+
     @Test
     void listsOnlyTheCurrentOperatorsAuthorizedSourceIdsAsStrings() {
         var dataSource = new org.springframework.jdbc.datasource.DriverManagerDataSource(
@@ -79,6 +91,7 @@ class MemberYouzanImportServiceTest {
         var service = new MemberYouzanImportService();
         ReflectionTestUtils.setField(service, "batchMapper", batches);
         ReflectionTestUtils.setField(service, "snapshotMapper", snapshots);
+        stubPendingAssignment(service, snapshots);
         ReflectionTestUtils.setField(service, "levelMapper", levels);
         ReflectionTestUtils.setField(service, "jdbc", jdbc);
         ReflectionTestUtils.setField(service, "hashSecret", "synthetic-only");
@@ -135,6 +148,7 @@ class MemberYouzanImportServiceTest {
         var service = new MemberYouzanImportService();
         ReflectionTestUtils.setField(service, "batchMapper", batches);
         ReflectionTestUtils.setField(service, "snapshotMapper", snapshots);
+        stubPendingAssignment(service, snapshots);
         ReflectionTestUtils.setField(service, "levelMapper", levels);
         ReflectionTestUtils.setField(service, "jdbc", jdbc);
         ReflectionTestUtils.setField(service, "hashSecret", "synthetic-only");

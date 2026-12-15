@@ -13,7 +13,7 @@ trap cleanup EXIT
 export CMP175_FIXTURE_PASSWORD=$(openssl rand -hex 20)
 export MYSQL_ROOT_PASSWORD=$(openssl rand -hex 20)
 container=$(docker_local run --pull=never -d --rm -p 127.0.0.1::3306 -e MYSQL_ROOT_PASSWORD \
-    -e MYSQL_DATABASE=cmp175_ephemeral -e MYSQL_USER=cmp175_fixture -e MYSQL_PASSWORD="$CMP175_FIXTURE_PASSWORD" mysql:8.0.44)
+    -e MYSQL_DATABASE=cmp175_ephemeral -e MYSQL_USER=cmp175_fixture -e MYSQL_PASSWORD="$CMP175_FIXTURE_PASSWORD" "${CMP175_MYSQL_IMAGE:-mysql:8.0.44}")
 unset MYSQL_ROOT_PASSWORD
 sql() { docker_local exec -i -e MYSQL_PWD="$CMP175_FIXTURE_PASSWORD" "$container" mysql --protocol=TCP -h127.0.0.1 -ucmp175_fixture -N -B cmp175_ephemeral "$@"; }
 for attempt in $(seq 1 90); do if sql -e 'SELECT 1' >/dev/null 2>&1; then break; fi; sleep 1; done
@@ -38,6 +38,7 @@ for(const name of ['member_youzan_import_grant','member_youzan_import_batch','me
 JS
 sql < "$work/ddl.sql"
 sql < sql/mysql/cmp158/02-member-recovery-floor.sql
+sql -e 'ALTER TABLE member_user ADD COLUMN lifetime_consumption BIGINT NOT NULL DEFAULT 0, ADD COLUMN level_cycle_start_time DATETIME NULL'
 sql -e "INSERT INTO member_youzan_point_snapshot(batch_id,merchant_id,mobile_hash,encrypted_mobile,snapshot_hash,restore_status,tenant_id) VALUES(1,9,'synthetic-history','fixture','fixture',1,1)"
 if sql < sql/mysql/cmp172/01-youzan-claim-receipt.sql > "$work/negative.log" 2>&1; then echo 'Migration accepted unverifiable history' >&2; exit 1; fi
 grep -q 'Historical non-pending snapshot' "$work/negative.log"
@@ -53,6 +54,7 @@ sql -e 'DELETE FROM member_point_record WHERE user_id=12'
 sql < sql/mysql/cmp172/02-youzan-recovery-source.sql
 sql < sql/mysql/V20261128_06__member_youzan_direct_claim.sql
 sql < sql/mysql/V20261202_01__member_youzan_claim_upgrade_name.sql
+sql < sql/mysql/V20261214_01__member_youzan_repeated_import.sql
 sql -e "INSERT INTO member_youzan_point_snapshot(id,batch_id,merchant_id,mobile_hash,encrypted_mobile,snapshot_hash,restore_status,tenant_id) VALUES(701,1,9,'probe','probe','probe',0,1)"
 docker_local exec -i "$container" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot -N -B cmp175_ephemeral' < scripts/cmp175/source-lock-probe.sql | tee "$work/locks.log"
 awk -F '\t' '$3=="member_point_record" && ($5=="const" || $5=="ref" || $5=="eq_ref") && $7=="uk_youzan_recovery_source" {hit=1} END {exit !hit}' "$work/locks.log"
@@ -63,7 +65,7 @@ done
 export CMP175_MYSQL_CONTAINER_PORT=$(docker_local port "$container" 3306/tcp | sed -n 's/^127\.0\.0\.1://p')
 [[ "$CMP175_MYSQL_CONTAINER_PORT" =~ ^[0-9]+$ ]]
 mvn -B -ntp "$@" -pl yudao-module-member/yudao-module-member-server -am -Dflatten.skip=true \
-  -Dtest=YouzanClaimFlowTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dtest=YouzanClaimFlowTest,YouzanMemberAssignmentTest -Dsurefire.failIfNoSpecifiedTests=false \
   "-DargLine=-javaagent:$BYTE_BUDDY_AGENT -Djava.io.tmpdir=$work" test
 node --input-type=module <<'JS'
 import fs from 'node:fs';

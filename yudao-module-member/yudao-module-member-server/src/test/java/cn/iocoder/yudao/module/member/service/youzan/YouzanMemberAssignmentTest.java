@@ -18,6 +18,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.jdbc.Sql;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -35,6 +36,7 @@ class YouzanMemberAssignmentTest extends BaseDbUnitTest {
 
     @Resource MemberYouzanImportService imports;
     @Resource JdbcTemplate jdbc;
+    @MockitoBean YouzanAssetClaimService claims;
 
     @DynamicPropertySource
     static void disposableDatabase(DynamicPropertyRegistry properties) {
@@ -43,6 +45,8 @@ class YouzanMemberAssignmentTest extends BaseDbUnitTest {
 
     @BeforeEach
     void seed() throws Exception {
+        org.mockito.Mockito.when(claims.applyImportedSnapshot(org.mockito.Mockito.anyLong(), org.mockito.Mockito.anyString()))
+                .thenReturn(YouzanAssetClaimService.BoundSnapshotResult.NOT_BOUND);
         TenantContextHolder.setTenantId(1L);
         String ddl = Files.readString(Path.of("../../sql/mysql/member_youzan_import.sql")).split("INSERT INTO `system_menu`")[0];
         for (String statement : ddl.replace("b'0'", "false").split(";")) {
@@ -60,15 +64,6 @@ class YouzanMemberAssignmentTest extends BaseDbUnitTest {
             jdbc.execute("DROP INDEX IF EXISTS uk_youzan_direct_mobile");
             jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD COLUMN IF NOT EXISTS direct_batch_mobile_key VARCHAR(100) GENERATED ALWAYS AS (CASE WHEN merchant_id IS NULL THEN CONCAT(batch_id, ':', mobile_hash) END)");
             jdbc.execute("CREATE UNIQUE INDEX IF NOT EXISTS uk_youzan_direct_batch_mobile ON member_youzan_point_snapshot(tenant_id, direct_batch_mobile_key)");
-        } else {
-            jdbc.execute("ALTER TABLE member_youzan_import_batch ADD COLUMN IF NOT EXISTS update_points BOOLEAN NOT NULL DEFAULT TRUE");
-            jdbc.execute("ALTER TABLE member_youzan_import_batch ADD COLUMN IF NOT EXISTS update_level BOOLEAN NOT NULL DEFAULT TRUE");
-            jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD COLUMN IF NOT EXISTS update_points BOOLEAN NOT NULL DEFAULT TRUE");
-            jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD COLUMN IF NOT EXISTS update_level BOOLEAN NOT NULL DEFAULT TRUE");
-            jdbc.execute("ALTER TABLE member_youzan_point_snapshot DROP INDEX uk_youzan_snapshot_tenant_mobile");
-            jdbc.execute("ALTER TABLE member_youzan_point_snapshot DROP INDEX uk_youzan_direct_mobile");
-            jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD COLUMN direct_batch_mobile_key VARCHAR(100) GENERATED ALWAYS AS (CASE WHEN merchant_id IS NULL THEN CONCAT(batch_id, ':', mobile_hash) END) VIRTUAL");
-            jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD UNIQUE KEY uk_youzan_direct_batch_mobile (tenant_id, direct_batch_mobile_key)");
         }
         jdbc.execute("CREATE TABLE IF NOT EXISTS member_youzan_member_binding (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT NOT NULL, merchant_id BIGINT NOT NULL DEFAULT 0, mobile_hash CHAR(64) NOT NULL, user_id BIGINT NOT NULL, deleted BOOLEAN NOT NULL DEFAULT FALSE, create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (tenant_id, merchant_id, mobile_hash))");
         jdbc.update("DELETE FROM member_youzan_member_binding");
