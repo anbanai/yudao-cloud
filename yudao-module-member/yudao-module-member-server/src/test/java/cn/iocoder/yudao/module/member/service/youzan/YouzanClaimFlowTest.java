@@ -428,7 +428,22 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
         assertEquals(1, scalar("SELECT COUNT(*) FROM member_point_batch"));
     }
 
-    @Test void importKeepsSnapshotForManualReviewWhenExistingBindingMemberPhoneChanged() throws Exception {
+    @Test void importCreditsExistingMemberByPhoneWithoutPriorClaimBinding() throws Exception {
+        jdbc.update("UPDATE member_user SET mobile=? WHERE id=11", MOBILE);
+
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(2L);
+            var batch = imports.preview(csvUpload(MOBILE, "L3", "100"), null);
+            var result = imports.confirm(batch.batchId());
+            assertEquals("已匹配会员并到账", result.rows().get(0).outcome());
+        }
+
+        assertEquals(130, scalar("SELECT point FROM member_user WHERE id=11"));
+        assertEquals(1, scalar("SELECT restore_status FROM member_youzan_point_snapshot WHERE merchant_id IS NULL"));
+        assertEquals(11, scalar("SELECT claimed_user_id FROM member_youzan_point_snapshot WHERE merchant_id IS NULL"));
+    }
+
+    @Test void importKeepsSnapshotWhenNoMemberHasImportedPhone() throws Exception {
         claims.recover(11L, MOBILE);
         jdbc.update("UPDATE member_user SET mobile='13800000099' WHERE id=11");
 
@@ -437,7 +452,7 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
             var batch = imports.preview(csvUpload(MOBILE, "L3", "100"), null);
             var result = imports.confirm(batch.batchId());
             assertEquals(1, result.importedRows());
-            assertTrue(result.rows().get(0).outcome().contains("待人工核查"));
+            assertEquals("未匹配到会员，已保存待验证资产", result.rows().get(0).outcome());
         }
 
         assertEquals(130, scalar("SELECT point FROM member_user WHERE id=11"));

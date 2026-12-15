@@ -179,6 +179,28 @@ public class YouzanAssetClaimService {
         return BoundSnapshotResult.APPLIED;
     }
 
+    /** Applies a direct member import to the existing member with the exact imported mobile. */
+    @Transactional(rollbackFor = Exception.class)
+    public BoundSnapshotResult applyImportedSnapshot(long snapshotId, String mobile) {
+        Snapshot row = snapshots.findByIdForUpdate(snapshotId);
+        if (row == null || row.deleted() || row.status() != 0) return BoundSnapshotResult.NOT_BOUND;
+        mobile = YouzanCustomerImportRules.normalizeMobile(mobile);
+        if (mobile == null) throw new IllegalStateException("导入手机号异常");
+
+        MemberUserDO matched = users.selectByMobile(mobile);
+        if (matched == null) return BoundSnapshotResult.NOT_BOUND;
+        MemberUserDO user = users.selectByIdForUpdate(matched.getId());
+        if (user == null || !TenantContextHolder.getRequiredTenantId().equals(user.getTenantId())
+                || !mobile.equals(user.getMobile())) {
+            return BoundSnapshotResult.MANUAL_REVIEW;
+        }
+        if (row.points() < 0) throw new IllegalStateException("导入积分异常");
+        String secret = environment.getProperty("mybatis-plus.encryptor.password");
+        String hash = YouzanCustomerImportRules.keyedHash(mobile, secret);
+        applySnapshot(user.getId(), mobile, hash, row);
+        return BoundSnapshotResult.APPLIED;
+    }
+
     public enum BoundSnapshotResult {
         NOT_BOUND, APPLIED, MANUAL_REVIEW
     }

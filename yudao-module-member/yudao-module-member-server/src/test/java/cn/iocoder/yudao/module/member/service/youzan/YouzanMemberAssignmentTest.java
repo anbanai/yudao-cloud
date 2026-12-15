@@ -115,7 +115,7 @@ class YouzanMemberAssignmentTest extends BaseDbUnitTest {
             var repeat = imports.confirm(imports.preview(csv(12, 99), null).batchId());
             assertEquals(2, repeat.importedRows());
             assertEquals(0, repeat.skippedRows());
-            assertEquals(List.of("待用户首次验证手机号领取", "待用户首次验证手机号领取"), repeat.rows().stream()
+            assertEquals(List.of("未匹配到会员，已保存待验证资产", "未匹配到会员，已保存待验证资产"), repeat.rows().stream()
                     .map(MemberYouzanImportService.PreviewRow::outcome).toList());
             assertEquals(4, countSnapshots());
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(3L);

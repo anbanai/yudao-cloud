@@ -147,7 +147,7 @@ public class MemberYouzanImportService {
                 error = previousAssets.equals(selectedAssets) ? "同批次重复手机号，已跳过" : "同一手机号对应不同资产，整组跳过";
             }
             boolean accepted = error == null;
-            String outcome = accepted ? "待用户首次验证手机号领取" : error;
+            String outcome = accepted ? "确认后按手机号匹配会员" : error;
             if (accepted) {
                 validCount++;
                 SnapshotPayload item = new SnapshotPayload();
@@ -161,14 +161,6 @@ public class MemberYouzanImportService {
                 item.setObserved("absent");
                 item.setRowNumber(index + 1);
                 payload.add(item);
-                Long configuredSource = environment == null ? null : environment.getProperty(
-                        "yudao.member.youzan.claim-source." + TenantContextHolder.getRequiredTenantId(), Long.class);
-                long sourceId = merchantId == null ? Objects.requireNonNullElse(configuredSource, 0L) : merchantId;
-                if (!jdbc.queryForList("SELECT id FROM member_youzan_member_binding WHERE tenant_id=? AND merchant_id=? AND mobile_hash=?",
-                        Long.class, TenantContextHolder.getRequiredTenantId(), sourceId,
-                        YouzanCustomerImportRules.keyedHash(item.getMobile(), hashSecret)).isEmpty()) {
-                    outcome = "已关联会员，确认后自动分配";
-                }
             } else {
                 invalidCount++;
             }
@@ -296,11 +288,11 @@ public class MemberYouzanImportService {
             snapshotMapper.insert(snapshot);
             YouzanAssetClaimService.BoundSnapshotResult assignment = assetClaims == null
                     ? YouzanAssetClaimService.BoundSnapshotResult.NOT_BOUND
-                    : assetClaims.applyBoundSnapshot(snapshot.getId(), item.getMobile());
+                    : assetClaims.applyImportedSnapshot(snapshot.getId(), item.getMobile());
             String outcome = switch (assignment) {
-                case APPLIED -> "已自动分配给已关联会员";
-                case MANUAL_REVIEW -> "来源手机号关联状态异常，待人工核查";
-                case NOT_BOUND -> "待用户首次验证手机号领取";
+                case APPLIED -> "已匹配会员并到账";
+                case MANUAL_REVIEW -> "匹配到的会员状态异常，暂未发放";
+                case NOT_BOUND -> "未匹配到会员，已保存待验证资产";
             };
             directOutcomes.put(item.getRowNumber(), outcome);
             imported++;
