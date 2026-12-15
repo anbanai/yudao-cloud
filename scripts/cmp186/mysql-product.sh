@@ -62,7 +62,7 @@ CREATE TABLE product_merchant(id BIGINT,tenant_id BIGINT,deleted INT,name VARCHA
 CREATE TABLE product_spu(id BIGINT PRIMARY KEY,merchant_id BIGINT,tenant_id BIGINT,deleted INT);
 CREATE TABLE product_sku(id BIGINT PRIMARY KEY,spu_id BIGINT,tenant_id BIGINT,price INT,stock INT,deleted INT);
 INSERT INTO product_merchant VALUES(2,1,0,'Synthetic',NULL,20,NULL);
-CREATE TABLE trade_merchant_shipping_card(id BIGINT PRIMARY KEY,tenant_id BIGINT,merchant_id BIGINT,deleted INT,status VARCHAR(16), default_device_id BIGINT DEFAULT 1
+CREATE TABLE trade_merchant_shipping_card(id BIGINT PRIMARY KEY,tenant_id BIGINT,merchant_id BIGINT,deleted INT,status VARCHAR(16)
     , monthly_card VARCHAR(64) DEFAULT 'test', sender_name VARCHAR(64) DEFAULT 'test'
     , sender_phone VARCHAR(64) DEFAULT 'test', sender_province VARCHAR(64) DEFAULT 'test'
     , sender_city VARCHAR(64) DEFAULT 'test', sender_district VARCHAR(64) DEFAULT 'test'

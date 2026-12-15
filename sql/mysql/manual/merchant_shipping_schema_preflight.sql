@@ -33,7 +33,6 @@ FROM (
         UNION ALL SELECT 6, 'sender_city', 'varchar(128)'
         UNION ALL SELECT 7, 'sender_district', 'varchar(128)'
         UNION ALL SELECT 8, 'sender_address', 'varchar(512)'
-        UNION ALL SELECT 9, 'default_device_id', 'bigint'
       ) expected
      WHERE NOT EXISTS (
         SELECT 1 FROM information_schema.columns c

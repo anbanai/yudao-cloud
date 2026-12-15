@@ -48,7 +48,7 @@ class YouzanBatchTest {
         db.execute("CREATE TABLE product_spu(id BIGINT,merchant_id BIGINT,tenant_id BIGINT,deleted INT)");
         db.execute("CREATE TABLE product_sku(id BIGINT,spu_id BIGINT,tenant_id BIGINT,price INT,stock INT,deleted INT)");
         db.execute("CREATE TABLE trade_delivery_express_template(id BIGINT,tenant_id BIGINT,charge_mode INT,deleted INT,merchant_id BIGINT,billing_card_id BIGINT)");
-        db.execute("CREATE TABLE trade_merchant_shipping_card(id BIGINT,tenant_id BIGINT,merchant_id BIGINT,deleted INT,status VARCHAR, default_device_id BIGINT DEFAULT 1"
+        db.execute("CREATE TABLE trade_merchant_shipping_card(id BIGINT,tenant_id BIGINT,merchant_id BIGINT,deleted INT,status VARCHAR"
                     + ", monthly_card VARCHAR(64) DEFAULT 'test', sender_name VARCHAR(64) DEFAULT 'test'"
                     + ", sender_phone VARCHAR(64) DEFAULT 'test', sender_province VARCHAR(64) DEFAULT 'test'"
                     + ", sender_city VARCHAR(64) DEFAULT 'test', sender_district VARCHAR(64) DEFAULT 'test'"

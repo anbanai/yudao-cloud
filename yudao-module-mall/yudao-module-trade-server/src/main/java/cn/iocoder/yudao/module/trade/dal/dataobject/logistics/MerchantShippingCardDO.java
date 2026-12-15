@@ -13,7 +13,6 @@ public class MerchantShippingCardDO extends TenantBaseDO {
     @TableId
     private Long id;
     private Long merchantId;
-    private Long defaultDeviceId;
     @TableField(typeHandler = EncryptTypeHandler.class)
     @ToString.Exclude
     @JsonIgnore

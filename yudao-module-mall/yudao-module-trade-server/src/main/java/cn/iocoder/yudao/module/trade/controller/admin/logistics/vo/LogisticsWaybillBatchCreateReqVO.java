@@ -13,5 +13,6 @@ public class LogisticsWaybillBatchCreateReqVO {
     @Size(max = 100, message = "订单数量不能超过 100 个")
     private List<@NotNull(message = "订单编号不能为空") Long> orderIds;
     private Long accountId;
+    @NotNull(message = "请选择在线打印工作站")
     private Long deviceId;
 }

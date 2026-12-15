@@ -29,7 +29,7 @@ class ProductShippingTemplateTest {
         db.execute("CREATE TABLE trade_delivery_express_template("
                 + "id BIGINT,tenant_id BIGINT,merchant_id BIGINT,deleted INT,charge_mode INT,billing_card_id BIGINT)");
         db.execute("CREATE TABLE trade_merchant_shipping_card("
-                + "id BIGINT,tenant_id BIGINT,merchant_id BIGINT,deleted INT,status VARCHAR(16), default_device_id BIGINT DEFAULT 1"
+                + "id BIGINT,tenant_id BIGINT,merchant_id BIGINT,deleted INT,status VARCHAR(16)"
                     + ", monthly_card VARCHAR(64) DEFAULT 'test', sender_name VARCHAR(64) DEFAULT 'test'"
                     + ", sender_phone VARCHAR(64) DEFAULT 'test', sender_province VARCHAR(64) DEFAULT 'test'"
                     + ", sender_city VARCHAR(64) DEFAULT 'test', sender_district VARCHAR(64) DEFAULT 'test'"

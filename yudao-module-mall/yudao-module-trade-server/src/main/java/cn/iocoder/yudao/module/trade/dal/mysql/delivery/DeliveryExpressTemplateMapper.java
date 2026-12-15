@@ -30,7 +30,7 @@ public interface DeliveryExpressTemplateMapper extends BaseMapperX<DeliveryExpre
               ON c.id = t.billing_card_id AND c.tenant_id = t.tenant_id AND c.merchant_id = t.merchant_id
             WHERE t.tenant_id = #{tenantId} AND t.merchant_id = #{merchantId}
               AND t.deleted = 0 AND c.deleted = 0 AND t.charge_mode IN (1, 2, 3)
-              AND c.default_device_id IS NOT NULL AND TRIM(c.monthly_card) <> ''
+              AND TRIM(c.monthly_card) <> ''
               AND TRIM(c.sender_name) <> '' AND TRIM(c.sender_phone) <> ''
               AND TRIM(c.sender_province) <> '' AND TRIM(c.sender_city) <> ''
               AND TRIM(c.sender_district) <> '' AND TRIM(c.sender_address) <> ''

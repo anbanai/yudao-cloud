@@ -132,7 +132,6 @@ CREATE TABLE IF NOT EXISTS "trade_order_sub"
     "sender_city" varchar(128),
     "sender_district" varchar(128),
     "sender_address" varchar(512),
-    "default_device_id" bigint,
     "status"            int      NOT NULL,
     "product_count"     int      NOT NULL,
     "total_price"       int      NOT NULL DEFAULT 0,

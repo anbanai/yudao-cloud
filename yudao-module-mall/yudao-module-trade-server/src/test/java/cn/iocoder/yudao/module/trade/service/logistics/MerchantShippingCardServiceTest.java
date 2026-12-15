@@ -31,11 +31,10 @@ class MerchantShippingCardServiceTest {
     private final MerchantShippingCardMapper mapper = mock(MerchantShippingCardMapper.class);
     private final DeliveryExpressTemplateMapper templates = mock(DeliveryExpressTemplateMapper.class);
     private final TradeLogisticsPrintDeviceMapper devices = mock(TradeLogisticsPrintDeviceMapper.class);
-    private final MerchantShippingCardService service = new MerchantShippingCardService(mapper, templates, devices);
+    private final MerchantShippingCardService service = new MerchantShippingCardService(mapper, templates);
     private final MerchantShippingCardDO card = new MerchantShippingCardDO().setId(2L).setMerchantId(3L)
             .setMonthlyCard("1234567890").setSenderName("发件人").setSenderPhone("13800138000")
-            .setSenderProvince("四川").setSenderCity("乐山").setSenderDistrict("峨眉山").setSenderAddress("仓库")
-            .setDefaultDeviceId(5L);
+            .setSenderProvince("四川").setSenderCity("乐山").setSenderDistrict("峨眉山").setSenderAddress("仓库");
 
     @BeforeEach
     void setUp() {
@@ -72,7 +71,6 @@ class MerchantShippingCardServiceTest {
         var request = new ShippingCardCreateReqVO();
         request.setName("峨眉仓");
         request.setMonthlyCard("1234567890");
-        request.setDefaultDeviceId(5L);
         request.setSenderName("发件人");
         request.setSenderPhone("13800138000");
         request.setSenderProvince("四川");
@@ -110,7 +108,7 @@ class MerchantShippingCardServiceTest {
                 DeliveryExpressTemplateDO.class);
         when(devices.selectByIdAndMerchantScope(5L, 3L))
                 .thenReturn(new TradeLogisticsPrintDeviceDO().setStatus(0));
-        service.update(3L, 2L, new ShippingCardUpdateReqVO().setDefaultDeviceId(5L).setSenderCity("成都"));
+        service.update(3L, 2L, new ShippingCardUpdateReqVO().setSenderCity("成都"));
 
         var update = ArgumentCaptor.forClass(MerchantShippingCardDO.class);
         verify(mapper).updateById(update.capture());
@@ -126,10 +124,8 @@ class MerchantShippingCardServiceTest {
     }
 
     @Test
-    void editingCardRejectsAnotherMerchantsWorkstation() {
-        var request = new ShippingCardUpdateReqVO().setDefaultDeviceId(9L);
-        assertThatThrownBy(() -> service.update(3L, 2L, request)).isInstanceOf(ServiceException.class);
-        assertThat(card.getMonthlyCard()).isEqualTo("1234567890");
+    void cardWithNoWorkstationCanBeUsed() {
+        assertThat(service.requireForUse(3L, 2L)).isSameAs(card);
     }
 
     @Test
@@ -153,7 +149,7 @@ class MerchantShippingCardServiceTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"monthlyCard", "senderName", "senderPhone", "senderProvince", "senderCity",
-            "senderDistrict", "senderAddress", "defaultDeviceId"})
+            "senderDistrict", "senderAddress"})
     void incompleteShippingDetailsStillBlockSelectionAndUse(String field) {
         org.springframework.test.util.ReflectionTestUtils.setField(card, field, null);
         when(mapper.selectByMerchantId(3L)).thenReturn(List.of(card));
@@ -161,11 +157,11 @@ class MerchantShippingCardServiceTest {
         assertThat(service.list(3L)).singleElement()
                 .satisfies(result -> assertThat(result.isShippingDetailsComplete()).isFalse());
         assertThatThrownBy(() -> service.getForTemplateSelection(3L, 2L))
-                .isInstanceOf(ServiceException.class).hasMessageContaining("寄件资料和默认工作站");
+                .isInstanceOf(ServiceException.class).hasMessageContaining("寄件资料");
         assertThatThrownBy(() -> service.requireForUse(3L, 2L))
-                .isInstanceOf(ServiceException.class).hasMessageContaining("寄件资料和默认工作站");
+                .isInstanceOf(ServiceException.class).hasMessageContaining("寄件资料");
         assertThatThrownBy(() -> service.requireForUse(3L, null))
-                .isInstanceOf(ServiceException.class).hasMessageContaining("寄件资料和默认工作站");
+                .isInstanceOf(ServiceException.class).hasMessageContaining("寄件资料");
     }
 
     @Test
@@ -174,24 +170,9 @@ class MerchantShippingCardServiceTest {
                 .thenReturn(new TradeLogisticsPrintDeviceDO().setStatus(0));
         doThrow(new DuplicateKeyException("duplicate")).when(mapper).insert(any(MerchantShippingCardDO.class));
         var request = new ShippingCardCreateReqVO();
-        request.setDefaultDeviceId(5L);
 
         assertThatThrownBy(() -> service.create(3L, request))
                 .isInstanceOf(ServiceException.class).hasMessageContaining("此月结卡已登记");
     }
 
-    @Test
-    void disabledOrPendingWorkstationStillCannotBeUsed() {
-        var request = new ShippingCardCreateReqVO();
-        request.setDefaultDeviceId(5L);
-        when(devices.selectByIdAndMerchantScope(5L, 3L))
-                .thenReturn(new TradeLogisticsPrintDeviceDO().setStatus(1));
-        assertThatThrownBy(() -> service.create(3L, request))
-                .isInstanceOf(ServiceException.class).hasMessageContaining("可用的打印工作站");
-        when(devices.selectByIdAndMerchantScope(5L, 3L))
-                .thenReturn(new TradeLogisticsPrintDeviceDO().setStatus(0).setEnrollmentKey("pending"));
-        assertThatThrownBy(() -> service.create(3L, request))
-                .isInstanceOf(ServiceException.class).hasMessageContaining("可用的打印工作站");
-        verify(mapper, never()).insert(any(MerchantShippingCardDO.class));
-    }
 }

@@ -47,6 +47,16 @@ import static org.mockito.Mockito.*;
 class LogisticsWaybillServiceImplTest {
 
     @Test
+    void printDeviceOptions_useConsistentFallbackName() {
+        when(deviceMapper.selectOnlineSharedList(any())).thenReturn(List.of(
+                new TradeLogisticsPrintDeviceDO().setId(42L).setDeviceCode("device-code").setDeviceName(" "),
+                new TradeLogisticsPrintDeviceDO().setId(43L).setDeviceName("PrintStation-43")));
+
+        assertThat(service.getPrintDeviceOptions()).extracting("name")
+                .containsExactly("PrintStation-42", "PrintStation-43");
+    }
+
+    @Test
     void createWaybill_doesNotKeepSfSideEffectInsideLocalTransaction() throws Exception {
         Transactional transactional = LogisticsWaybillServiceImpl.class
                 .getMethod("createWaybill", LogisticsWaybillCreateReqVO.class)
@@ -177,17 +187,13 @@ class LogisticsWaybillServiceImplTest {
     }
 
     @Test
-    void originPackagesUseCurrentCardPrinterInsteadOfOrderSnapshot() {
+    void originPackagesUseSelectedPrinterInsteadOfCardOrOrderDefaults() {
         var order = undeliveredOrder();
         var account = account();
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(order);
         when(accountMapper.selectDefaultEnabled()).thenReturn(account);
-        var first = originSubOrder(20L, 40L, 2L, "成都");
-        var second = originSubOrder(21L, 41L, 6L, "上海");
-        when(shippingCardMapper.selectById(40L)).thenReturn(new MerchantShippingCardDO()
-                .setId(40L).setMerchantId(30L).setDefaultDeviceId(8L));
-        when(shippingCardMapper.selectById(41L)).thenReturn(new MerchantShippingCardDO()
-                .setId(41L).setMerchantId(30L).setDefaultDeviceId(9L));
+        var first = originSubOrder(20L, 40L, "成都");
+        var second = originSubOrder(21L, 41L, "上海");
         when(orderSubMapper.selectById(20L)).thenReturn(first);
         when(orderSubMapper.selectById(21L)).thenReturn(second);
         when(merchantLogisticsConfigService.getRequiredOriginShippingConfig(any(), eq(account)))
@@ -197,12 +203,12 @@ class LogisticsWaybillServiceImplTest {
                             .setServiceCode("2").setSenderName(sub.getSenderCity()).setDefaultWeightKg(BigDecimal.ONE)
                             .setPaperWidthMm(76).setPaperHeightMm(130).setDpi(203);
                 });
-        when(deviceMapper.selectByIdAndMerchantScope(8L, 30L)).thenReturn(readyDevice().setId(8L));
+        when(deviceMapper.selectByIdAndMerchantScope(2L, 30L)).thenReturn(readyDevice().setId(2L));
         when(deviceMapper.selectByIdAndMerchantScope(9L, 30L)).thenReturn(readyDevice().setId(9L));
         when(sfClient.createWaybill(eq(account), any())).thenThrow(new SfApiException("TIMEOUT", "timeout", true, null));
         var requestA = new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(20L);
-        requestA.setDeviceId(2L); // Stale device ID supplied by an old client is ignored for card-backed orders.
-        var b = service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(21L));
+        requestA.setDeviceId(2L);
+        var b = service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(21L).setDeviceId(9L));
         var a = service.createWaybill(requestA);
 
         verify(sfClient, times(2)).createWaybill(eq(account), any());
@@ -211,7 +217,7 @@ class LogisticsWaybillServiceImplTest {
         var waybills = ArgumentCaptor.forClass(TradeLogisticsWaybillDO.class);
         verify(waybillMapper, times(2)).insert(waybills.capture());
         assertThat(waybills.getAllValues()).extracting("subOrderId", "requestedDeviceId").containsExactly(
-                org.assertj.core.groups.Tuple.tuple(21L, 9L), org.assertj.core.groups.Tuple.tuple(20L, 8L));
+                org.assertj.core.groups.Tuple.tuple(21L, 9L), org.assertj.core.groups.Tuple.tuple(20L, 2L));
         assertThat(waybills.getAllValues()).extracting(w -> JsonUtils.parseTree(w.getCreateRequestSnapshot())
                 .path("monthlyCard").asText()).containsExactly("CARD-41", "CARD-40");
         verify(deviceMapper, never()).selectOnlineEnabled(any(), any());
@@ -221,8 +227,7 @@ class LogisticsWaybillServiceImplTest {
     void missingChannelCodeDoesNotBlockWaybillSubmission() {
         ReflectionTestUtils.setField(service, "channelCode", "");
         var account = account();
-        var parcel = originSubOrder(20L, 40L, 2L, "成都");
-        when(shippingCardMapper.selectById(40L)).thenReturn(currentCard(40L, 30L, 2L));
+        var parcel = originSubOrder(20L, 40L, "成都");
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(undeliveredOrder());
         when(orderSubMapper.selectById(20L)).thenReturn(parcel);
         when(accountMapper.selectDefaultEnabled()).thenReturn(account);
@@ -232,7 +237,7 @@ class LogisticsWaybillServiceImplTest {
                         .setDefaultWeightKg(BigDecimal.ONE).setPaperWidthMm(76).setPaperHeightMm(130).setDpi(203));
         when(sfClient.createWaybill(eq(account), any()))
                 .thenThrow(new SfApiException("TIMEOUT", "timeout", true, null));
-        var result = service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(20L));
+        var result = service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(20L).setDeviceId(2L));
 
         assertThat(result.getStatus()).isEqualTo("UNKNOWN");
         assertThat(result.getShippingCardId()).isEqualTo(40L);
@@ -241,13 +246,9 @@ class LogisticsWaybillServiceImplTest {
         verifyNoInteractions(taskMapper);
     }
 
-    private static TradeOrderSubDO originSubOrder(Long id, Long cardId, Long deviceId, String city) {
+    private static TradeOrderSubDO originSubOrder(Long id, Long cardId, String city) {
         return TradeOrderSubDO.builder().id(id).orderId(10L).merchantId(30L).status(10).refundStatus(0)
-                .shippingCardId(cardId).monthlyCard("CARD-" + cardId).defaultDeviceId(deviceId).senderCity(city).build();
-    }
-
-    private static MerchantShippingCardDO currentCard(Long id, Long merchantId, Long deviceId) {
-        return new MerchantShippingCardDO().setId(id).setMerchantId(merchantId).setDefaultDeviceId(deviceId);
+                .shippingCardId(cardId).monthlyCard("CARD-" + cardId).senderCity(city).build();
     }
 
     @Test
@@ -377,15 +378,14 @@ class LogisticsWaybillServiceImplTest {
         var waybill = pendingWaybill("FAILED").setCreationRejected(false);
         var originalRequest = JsonUtils.parseTree(waybill.getCreateRequestSnapshot());
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(undeliveredOrder());
-        when(orderSubMapper.selectById(20L)).thenReturn(originSubOrder(20L, 40L, 2L, "成都"));
-        when(shippingCardMapper.selectById(40L)).thenReturn(currentCard(40L, 30L, 2L));
+        when(orderSubMapper.selectById(20L)).thenReturn(originSubOrder(20L, 40L, "成都"));
         when(waybillMapper.selectByOrderIdForUpdate(10L, 20L)).thenReturn(waybill);
         when(accountMapper.selectById(1L)).thenReturn(account);
         when(deviceMapper.selectByIdAndMerchantScope(2L, 30L)).thenReturn(readyDevice());
         when(sfClient.createWaybill(account, originalRequest)).thenThrow(new SfApiException("TIMEOUT", "timeout", true, null));
 
         var result = service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L)
-                .setSubOrderId(20L).setAccountId(99L));
+                .setSubOrderId(20L).setDeviceId(2L).setAccountId(99L));
 
         assertThat(result.getStatus()).isEqualTo("UNKNOWN");
         verify(sfClient).createWaybill(account, originalRequest);
@@ -398,15 +398,14 @@ class LogisticsWaybillServiceImplTest {
         var waybill = pendingWaybill("FAILED").setCreationRejected(false);
         var originalSnapshot = waybill.getCreateRequestSnapshot();
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(undeliveredOrder());
-        when(orderSubMapper.selectById(20L)).thenReturn(originSubOrder(20L, 40L, 2L, "成都"));
-        when(shippingCardMapper.selectById(40L)).thenReturn(currentCard(40L, 30L, 2L));
+        when(orderSubMapper.selectById(20L)).thenReturn(originSubOrder(20L, 40L, "成都"));
         when(waybillMapper.selectByOrderIdForUpdate(10L, 20L)).thenReturn(waybill);
         when(accountMapper.selectById(1L)).thenReturn(account);
         when(deviceMapper.selectByIdAndMerchantScope(2L, 30L)).thenReturn(readyDevice());
         when(sfClient.createWaybill(eq(account), any()))
                 .thenThrow(new SfApiException("TIMEOUT", "timeout", true, null));
 
-        var result = service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(20L));
+        var result = service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(20L).setDeviceId(2L));
 
         assertThat(result.getStatus()).isEqualTo("UNKNOWN");
         assertThat(waybill.getCreateRequestSnapshot()).isEqualTo(originalSnapshot);
@@ -417,8 +416,7 @@ class LogisticsWaybillServiceImplTest {
 
     @Test
     void createWaybill_lookupFailureWithoutPrinterKeepsOriginalRequestAndNeverCreatesAgain() {
-        when(orderSubMapper.selectById(20L)).thenReturn(originSubOrder(20L, 40L, 2L, "成都"));
-        when(shippingCardMapper.selectById(40L)).thenReturn(currentCard(40L, 30L, 2L));
+        when(orderSubMapper.selectById(20L)).thenReturn(originSubOrder(20L, 40L, "成都"));
         var waybill = pendingWaybill("UNKNOWN");
         var originalSnapshot = waybill.getCreateRequestSnapshot();
         when(waybillMapper.selectByOrderIdForUpdate(10L, 20L)).thenReturn(waybill);
@@ -442,7 +440,7 @@ class LogisticsWaybillServiceImplTest {
     @Test
     void createWaybill_unknownWaybillWithoutDefaultDeviceStillReconcilesCarrierResult() {
         var waybill = pendingWaybill("UNKNOWN");
-        when(orderSubMapper.selectById(20L)).thenReturn(originSubOrder(20L, 40L, null, "成都"));
+        when(orderSubMapper.selectById(20L)).thenReturn(originSubOrder(20L, 40L, "成都"));
         when(waybillMapper.selectByOrderIdForUpdate(10L, 20L)).thenReturn(waybill);
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(undeliveredOrder());
         var account = account();
@@ -592,7 +590,7 @@ class LogisticsWaybillServiceImplTest {
         TradeLogisticsPrintTaskDO task = new TradeLogisticsPrintTaskDO().setJobId("JOB-1")
                 .setStatus(LogisticsPrintTaskStatusEnum.PENDING.name());
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(order);
-        when(orderSubMapper.selectById(20L)).thenReturn(originSubOrder(20L, 40L, 2L, "成都"));
+        when(orderSubMapper.selectById(20L)).thenReturn(originSubOrder(20L, 40L, "成都"));
         when(waybillMapper.selectByOrderIdForUpdate(10L, 20L)).thenReturn(waybill);
         when(taskMapper.selectLatestByWaybillIdForUpdate(3L)).thenReturn(task);
 

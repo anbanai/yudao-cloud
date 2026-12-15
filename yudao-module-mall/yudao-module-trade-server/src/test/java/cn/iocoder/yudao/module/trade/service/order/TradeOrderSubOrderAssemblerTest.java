@@ -16,9 +16,9 @@ class TradeOrderSubOrderAssemblerTest {
     @Test
     void sameMerchantCreatesSeparateParcelsAndSnapshotsSenderWithoutFreezingDevice() {
         var a = new MerchantShippingCardDO().setId(7L).setName("成都仓").setMonthlyCard("SF-7")
-                .setSenderCity("成都").setSenderAddress("一号").setDefaultDeviceId(81L);
+                .setSenderCity("成都").setSenderAddress("一号");
         var b = new MerchantShippingCardDO().setId(8L).setName("上海仓").setMonthlyCard("SF-8")
-                .setSenderCity("上海").setSenderAddress("二号").setDefaultDeviceId(82L);
+                .setSenderCity("上海").setSenderAddress("二号");
         var items = List.of(item(1L, "茶商", 100, 1, 0, 0, 0, 0, 10, 0, 110).setShippingCard(a),
                 item(1L, "茶商", 200, 1, 0, 0, 0, 0, 20, 0, 220).setShippingCard(b),
                 item(1L, "茶商", 100, 1, 0, 0, 0, 0, 1, 0, 101).setShippingCard(a));
@@ -29,11 +29,9 @@ class TradeOrderSubOrderAssemblerTest {
         var first = groups.get(0).subOrder();
         assertThat(first.getMonthlyCard()).isEqualTo("SF-7");
         assertThat(first.getSenderCity()).isEqualTo("成都");
-        assertThat(first.getDefaultDeviceId()).isNull();
         assertThat(first.getDeliveryPrice()).isEqualTo(11);
         assertThat(first.getPayPrice()).isEqualTo(211);
         assertThat(groups.get(1).subOrder().getShippingCardId()).isEqualTo(8L);
-        assertThat(groups.get(1).subOrder().getDefaultDeviceId()).isNull();
     }
 
     @Test

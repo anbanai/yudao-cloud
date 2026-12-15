@@ -9,7 +9,6 @@ import cn.iocoder.yudao.module.trade.dal.dataobject.delivery.DeliveryExpressTemp
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.MerchantShippingCardDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.delivery.DeliveryExpressTemplateMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.MerchantShippingCardMapper;
-import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsPrintDeviceMapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
@@ -27,7 +26,6 @@ public class MerchantShippingCardService {
 
     private final MerchantShippingCardMapper mapper;
     private final DeliveryExpressTemplateMapper templates;
-    private final TradeLogisticsPrintDeviceMapper devices;
 
     public List<ShippingCardRespVO> list(Long merchantId) {
         return mapper.selectByMerchantId(merchantId).stream()
@@ -35,7 +33,6 @@ public class MerchantShippingCardService {
     }
 
     public ShippingCardRespVO create(Long merchantId, ShippingCardCreateReqVO request) {
-        validateDevice(merchantId, request.getDefaultDeviceId());
         var card = BeanUtils.toBean(request, MerchantShippingCardDO.class).setMerchantId(merchantId);
         try {
             mapper.insert(card);
@@ -45,17 +42,9 @@ public class MerchantShippingCardService {
         return view(card);
     }
 
-    private void validateDevice(Long merchantId, Long deviceId) {
-        var device = devices.selectByIdAndMerchantScope(deviceId, merchantId);
-        if (device == null || !Integer.valueOf(0).equals(device.getStatus()) || device.getEnrollmentKey() != null) {
-            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "请选择本商家可用的打印工作站");
-        }
-    }
-
     @Transactional
     public ShippingCardRespVO update(Long merchantId, Long id, ShippingCardUpdateReqVO request) {
         MerchantShippingCardDO card = get(merchantId, id);
-        validateDevice(merchantId, request.getDefaultDeviceId());
         mapper.updateById(BeanUtils.toBean(request, MerchantShippingCardDO.class).setId(id));
         BeanUtils.copyProperties(request, card);
         templates.update(null, new LambdaUpdateWrapper<DeliveryExpressTemplateDO>()
@@ -86,13 +75,13 @@ public class MerchantShippingCardService {
 
     private static MerchantShippingCardDO requireShippingDetails(MerchantShippingCardDO card) {
         if (!hasShippingDetails(card)) {
-            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "请补全月结卡的寄件资料和默认工作站");
+            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "请补全月结卡的寄件资料");
         }
         return card;
     }
 
     private static boolean hasShippingDetails(MerchantShippingCardDO card) {
-        return card.getDefaultDeviceId() != null && !StrUtil.hasBlank(card.getMonthlyCard(), card.getSenderName(),
+        return !StrUtil.hasBlank(card.getMonthlyCard(), card.getSenderName(),
                 card.getSenderPhone(), card.getSenderProvince(), card.getSenderCity(), card.getSenderDistrict(),
                 card.getSenderAddress());
     }

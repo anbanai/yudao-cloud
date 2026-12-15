@@ -5,8 +5,6 @@ import lombok.Data;
 
 @Data
 public class ShippingCardUpdateReqVO {
-    @NotNull
-    private Long defaultDeviceId;
     @NotBlank @Size(max = 64)
     private String name;
     @NotBlank @Size(max = 64)

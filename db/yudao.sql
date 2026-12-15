@@ -10930,7 +10930,7 @@ CREATE TABLE IF NOT EXISTS trade_merchant_shipping_card (
     id bigint NOT NULL AUTO_INCREMENT PRIMARY KEY,
     tenant_id bigint NOT NULL, merchant_id bigint NOT NULL, name varchar(64) NOT NULL,
     monthly_card varchar(512) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-    default_device_id bigint, sender_name varchar(64), sender_phone varchar(64),
+    sender_name varchar(64), sender_phone varchar(64),
     sender_province varchar(64), sender_city varchar(64), sender_district varchar(64), sender_address varchar(512),
     status varchar(16) NOT NULL DEFAULT 'PENDING', verification_message varchar(255),
     creator varchar(64) DEFAULT '', updater varchar(64) DEFAULT '',
@@ -10955,7 +10955,6 @@ FROM (
         UNION ALL SELECT 6, 'sender_city', 'varchar(128)'
         UNION ALL SELECT 7, 'sender_district', 'varchar(128)'
         UNION ALL SELECT 8, 'sender_address', 'varchar(512)'
-        UNION ALL SELECT 9, 'default_device_id', 'bigint'
       ) expected
      WHERE NOT EXISTS (
         SELECT 1 FROM information_schema.columns c

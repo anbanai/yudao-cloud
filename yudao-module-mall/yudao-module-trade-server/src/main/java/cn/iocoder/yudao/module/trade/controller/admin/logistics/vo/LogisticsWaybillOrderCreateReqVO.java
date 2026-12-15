@@ -8,5 +8,6 @@ public class LogisticsWaybillOrderCreateReqVO {
 
     @NotNull
     private Long orderId;
+    @NotNull(message = "请选择在线打印工作站")
     private Long deviceId;
 }

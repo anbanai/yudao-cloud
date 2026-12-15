@@ -6,7 +6,6 @@ import lombok.Data;
 public class ShippingCardRespVO {
     private Long id;
     private Long merchantId;
-    private Long defaultDeviceId;
     private String maskedMonthlyCard;
     private boolean shippingDetailsComplete;
     private String name;
