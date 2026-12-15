@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.member.service.importing;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -8,7 +9,7 @@ import java.util.HexFormat;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-/** Fixed source-template and safe normalization rules for Youzan customer snapshots. */
+/** Download template and normalization rules for Youzan customer snapshots. */
 public final class YouzanCustomerImportRules {
 
     public static final List<String> HEADERS = List.of(
@@ -24,8 +25,34 @@ public final class YouzanCustomerImportRules {
     private YouzanCustomerImportRules() {
     }
 
-    public static boolean hasExpectedHeaders(List<String> headers) {
-        return HEADERS.equals(headers);
+    // 只按列名定位本次导入的字段，内部列号沿用下载模板，避免导出列顺序变化导致资产错位。
+    static Map<Integer, Integer> resolveColumns(List<String> headers, boolean updatePoints, boolean updateLevel) {
+        List<String> names = headers.stream().map(String::strip).toList();
+        Map<Integer, Integer> columns = new HashMap<>();
+        resolveColumn(names, columns, 2, true);
+        if (updatePoints) {
+            resolveColumn(names, columns, 11, true);
+        }
+        if (updateLevel) {
+            resolveColumn(names, columns, 8, true);
+            resolveColumn(names, columns, 7, false);
+        }
+        return columns;
+    }
+
+    private static void resolveColumn(List<String> names, Map<Integer, Integer> columns, int column, boolean required) {
+        String name = HEADERS.get(column);
+        int index = names.indexOf(name);
+        if (index < 0) {
+            if (required) {
+                throw new IllegalArgumentException("客户 CSV 表头缺少「" + name + "」列，请核对导入选项和文件表头");
+            }
+            return;
+        }
+        if (index != names.lastIndexOf(name)) {
+            throw new IllegalArgumentException("客户 CSV 表头中「" + name + "」列重复，请只保留一列");
+        }
+        columns.put(column, index);
     }
 
     public static String normalizeMobile(String mobile) {

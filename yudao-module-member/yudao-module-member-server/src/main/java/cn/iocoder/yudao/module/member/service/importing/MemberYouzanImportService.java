@@ -31,6 +31,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
 
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
+
 @Service
 public class MemberYouzanImportService {
 
@@ -93,19 +95,21 @@ public class MemberYouzanImportService {
     }
 
     public PreviewResult preview(MultipartFile file, Long merchantId, boolean updatePoints, boolean updateLevel) throws IOException {
-        if (!updatePoints && !updateLevel) throw new IllegalArgumentException("至少选择积分或等级一项");
+        if (!updatePoints && !updateLevel) throw invalidParamException("至少选择积分或等级一项");
         if (merchantId != null) {
             requireGrant(merchantId, false);
         }
         if (file == null || file.isEmpty()) {
-            throw new IllegalArgumentException("请上传客户模板");
+            throw invalidParamException("请上传客户模板");
         }
-        List<Map<Integer, String>> sourceRows = YouzanMemberWorkbook.read(file);
-        if (sourceRows.isEmpty() || !readHeader(sourceRows.get(0))) {
-            throw new IllegalArgumentException("有赞客户 CSV 表头不匹配，请上传原始导出文件");
+        List<Map<Integer, String>> sourceRows;
+        try {
+            sourceRows = YouzanMemberWorkbook.read(file, updatePoints, updateLevel);
+        } catch (IllegalArgumentException ex) {
+            throw invalidParamException("{}", ex.getMessage());
         }
         if (sourceRows.size() - 1 > MAX_ROWS) {
-            throw new IllegalArgumentException("单次最多导入 10000 行");
+            throw invalidParamException("单次最多导入 10000 行");
         }
 
         List<SnapshotPayload> payload = new ArrayList<>();
@@ -172,7 +176,7 @@ public class MemberYouzanImportService {
                     updatePoints ? legacyPoints : null, updateLevel && mappedLevelId != null ? level : null, outcome));
         }
 
-        if (resultRows.isEmpty()) throw new IllegalArgumentException("客户模板没有数据行");
+        if (resultRows.isEmpty()) throw invalidParamException("客户模板没有数据行");
         MemberYouzanImportBatchDO batch = new MemberYouzanImportBatchDO();
         batch.setOperatorId(SecurityFrameworkUtils.getLoginUserId());
         batch.setTenantId(TenantContextHolder.getRequiredTenantId());
@@ -336,18 +340,6 @@ public class MemberYouzanImportService {
 
     private List<PreviewRow> maskedRows(MemberYouzanImportBatchDO batch) {
         return JsonUtils.parseObject(batch.getMaskedRows(), new TypeReference<List<PreviewRow>>() { });
-    }
-
-    private boolean readHeader(Map<Integer, String> header) {
-        if (header == null || header.size() != YouzanCustomerImportRules.HEADERS.size()) {
-            return false;
-        }
-        for (int index = 0; index < YouzanCustomerImportRules.HEADERS.size(); index++) {
-            if (!YouzanCustomerImportRules.HEADERS.get(index).equals(header.get(index))) {
-                return false;
-            }
-        }
-        return true;
     }
 
     private boolean isBlank(Map<Integer, String> row) {

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.member.service.importing;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.member.dal.dataobject.importing.MemberYouzanImportBatchDO;
@@ -10,6 +11,7 @@ import cn.iocoder.yudao.module.member.dal.mysql.importing.MemberYouzanPointSnaps
 import cn.iocoder.yudao.module.member.dal.mysql.level.MemberLevelMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.access.AccessDeniedException;
@@ -104,7 +106,21 @@ class MemberYouzanImportServiceTest {
             assertFalse(saved.get().getUpdatePoints());
             assertTrue(saved.get().getUpdateLevel());
             assertFalse(service.preview(csv, 9L, false, true).rows().get(0).outcome().contains("积分"));
-            assertThrows(IllegalArgumentException.class, () -> service.preview(csv, 9L, false, false));
+            assertThrows(ServiceException.class, () -> service.preview(csv, 9L, false, false));
+            var pointsOnly = new MockMultipartFile("file", "points.csv", "text/csv",
+                    "客户积分,客户手机号\n35,13800000001".getBytes(StandardCharsets.UTF_8));
+            var row = service.preview(pointsOnly, 9L, true, false).rows().get(0);
+            assertEquals(35, row.legacyPoints());
+            assertEquals("138****0001", row.maskedMobile());
+            assertEquals(2, row.rowNumber());
+            when(batches.selectByIdForUpdate(21L)).thenAnswer(call -> saved.get());
+            assertEquals(1, service.confirm(21L).importedRows());
+            var snapshot = ArgumentCaptor.forClass(MemberYouzanPointSnapshotDO.class);
+            verify(snapshots).insert(snapshot.capture());
+            assertEquals(35, snapshot.getValue().getLegacyPoints());
+            assertEquals("13800000001", snapshot.getValue().getEncryptedMobile());
+            assertFalse(snapshot.getValue().getUpdateLevel());
+            assertNull(snapshot.getValue().getMappedLevelId());
         } finally {
             TenantContextHolder.clear();
         }
@@ -134,7 +150,9 @@ class MemberYouzanImportServiceTest {
         TenantContextHolder.setTenantId(1L);
         try (var security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(2L);
-            assertThrows(IllegalArgumentException.class, () -> service.preview(csv(true), 9L));
+            var error = assertThrows(ServiceException.class, () -> service.preview(csv(true), 9L));
+            assertEquals(400, error.getCode());
+            assertTrue(error.getMessage().contains("客户手机号"));
             verifyNoInteractions(batches, snapshots);
             var result = service.preview(csv(false), 9L);
             assertEquals(1, result.validCount());

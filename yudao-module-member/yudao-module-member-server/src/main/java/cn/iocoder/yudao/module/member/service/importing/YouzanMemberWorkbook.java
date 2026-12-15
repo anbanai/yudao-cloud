@@ -18,11 +18,14 @@ final class YouzanMemberWorkbook {
     private static final int MAX_FILE_BYTES = 50_000_000;
     private static final int MAX_RECORDS = 50_001;
     private static final int MAX_FIELD_LENGTH = 1_000_000;
-    private static final List<Integer> IMPORTED_COLUMNS = List.of(2, 7, 8, 11);
 
     private YouzanMemberWorkbook() { }
 
     static List<Map<Integer, String>> read(MultipartFile file) {
+        return read(file, true, true);
+    }
+
+    static List<Map<Integer, String>> read(MultipartFile file, boolean updatePoints, boolean updateLevel) {
         if (!Objects.toString(file.getOriginalFilename(), "").toLowerCase(Locale.ROOT).endsWith(".csv")
                 || file.getSize() > MAX_FILE_BYTES) {
             throw new IllegalArgumentException("请上传不超过 50 MB 的有赞 CSV 文件");
@@ -34,33 +37,33 @@ final class YouzanMemberWorkbook {
             }
             String content = decodeUtf8(bytes);
             List<List<String>> records = parseCsv(content);
-            if (records.isEmpty() || !YouzanCustomerImportRules.hasExpectedHeaders(records.get(0))) {
-                throw new IllegalArgumentException("客户 CSV 表头不匹配，请上传有赞原始导出文件");
+            if (records.isEmpty()) {
+                throw new IllegalArgumentException("客户 CSV 缺少表头");
             }
-            if (records.size() > MAX_RECORDS) {
-                throw new IllegalArgumentException("单次最多导入 50000 行");
-            }
+            List<String> headers = records.get(0);
+            Map<Integer, Integer> columns = YouzanCustomerImportRules.resolveColumns(headers, updatePoints, updateLevel);
+            // 有赞导出可能只在表头或数据行末尾多写一个逗号，未命名的末列不能承载数据。
+            int width = headers.size() - (headers.get(headers.size() - 1).isBlank() ? 1 : 0);
             List<Map<Integer, String>> rows = new ArrayList<>(records.size());
-            rows.add(headerMap(records.get(0)));
+            rows.add(headerMap(headers));
             for (int rowIndex = 1; rowIndex < records.size(); rowIndex++) {
                 List<String> record = records.get(rowIndex);
                 if (record.size() == 1 && record.get(0).isEmpty()) {
                     rows.add(Map.of());
                     continue;
                 }
-                if (record.size() < YouzanCustomerImportRules.HEADERS.size() - 1
-                        || record.size() > YouzanCustomerImportRules.HEADERS.size()) {
-                    throw new IllegalArgumentException("客户 CSV 列数不匹配，请上传有赞原始导出文件");
+                if (record.size() != width && !(record.size() == width + 1 && record.get(width).isBlank())) {
+                    throw new IllegalArgumentException("客户 CSV 第 " + (rowIndex + 1) + " 行列数与表头不匹配");
                 }
                 Map<Integer, String> fields = new HashMap<>();
                 boolean hasValue = record.stream().anyMatch(value -> !value.isBlank());
                 if (hasValue) {
                     fields.put(-1, "present");
                 }
-                for (int column : IMPORTED_COLUMNS) {
-                    String value = record.get(column);
+                for (var column : columns.entrySet()) {
+                    String value = record.get(column.getValue());
                     if (!value.isEmpty()) {
-                        fields.put(column, value);
+                        fields.put(column.getKey(), value);
                     }
                 }
                 rows.add(fields);

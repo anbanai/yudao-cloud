@@ -2,8 +2,9 @@ package cn.iocoder.yudao.module.member.service.importing;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -13,10 +14,18 @@ class YouzanCustomerImportRulesTest {
     void testTemplateContractHasExactSourceColumns() {
         assertEquals(40, YouzanCustomerImportRules.HEADERS.size());
         assertEquals("", YouzanCustomerImportRules.HEADERS.get(39));
-        assertTrue(YouzanCustomerImportRules.hasExpectedHeaders(YouzanCustomerImportRules.HEADERS));
-        var reordered = new ArrayList<>(YouzanCustomerImportRules.HEADERS);
-        reordered.set(0, reordered.get(1));
-        assertFalse(YouzanCustomerImportRules.hasExpectedHeaders(reordered));
+        assertEquals(Map.of(2, 2, 7, 7, 8, 8, 11, 11),
+                YouzanCustomerImportRules.resolveColumns(YouzanCustomerImportRules.HEADERS, true, true));
+    }
+
+    @Test
+    void testOnlySelectedAssetsAreRequired() {
+        var points = List.of("客户积分", "客户手机号");
+        var level = List.of("客户手机号", "免费等级");
+        assertEquals(Map.of(2, 1, 11, 0), YouzanCustomerImportRules.resolveColumns(points, true, false));
+        assertEquals(Map.of(2, 0, 8, 1), YouzanCustomerImportRules.resolveColumns(level, false, true));
+        assertThrows(IllegalArgumentException.class, () -> YouzanCustomerImportRules.resolveColumns(points, true, true));
+        assertThrows(IllegalArgumentException.class, () -> YouzanCustomerImportRules.resolveColumns(level, true, true));
     }
 
     @Test
