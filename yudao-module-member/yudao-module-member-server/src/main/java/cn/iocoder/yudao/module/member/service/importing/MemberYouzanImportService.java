@@ -291,7 +291,6 @@ public class MemberYouzanImportService {
                     : assetClaims.applyImportedSnapshot(snapshot.getId(), item.getMobile());
             String outcome = switch (assignment) {
                 case APPLIED -> "已匹配会员并到账";
-                case MANUAL_REVIEW -> "匹配到的会员状态异常，暂未发放";
                 case NOT_BOUND -> "未匹配到会员，已保存待验证资产";
             };
             directOutcomes.put(item.getRowNumber(), outcome);

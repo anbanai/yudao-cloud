@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 
@@ -53,8 +54,9 @@ public class YouzanAssetClaimService {
         String hash = YouzanCustomerImportRules.keyedHash(mobile, secret);
         try {
             Long bindingUser = bindings.findUser(source, hash, false);
-            return Objects.equals(bindingUser, user.getId())
-                    && resolveSnapshots(tenant, user.getId(), mobile, hash, false).stream().anyMatch(row -> row.status() == 1);
+            if (!Objects.equals(bindingUser, user.getId())) return false;
+            List<Snapshot> rows = resolveSnapshots(tenant, user.getId(), mobile, hash, false);
+            return !rows.isEmpty() && rows.stream().allMatch(row -> row.status() == 1);
         } catch (ServiceException conflict) {
             if (CLAIM_REVIEW_REQUIRED.getCode().equals(conflict.getCode())) return false;
             throw conflict;
@@ -65,20 +67,19 @@ public class YouzanAssetClaimService {
         Long source = environment.getProperty("yudao.member.youzan.claim-source." + tenant, Long.class);
         List<Snapshot> all = snapshots.findByMobile(hash, lock);
         String encryptedMobile = EncryptTypeHandler.encrypt(mobile);
-        boolean hasActiveExactSource = all.stream().anyMatch(row -> !row.deleted() && source != null && source.equals(row.merchantId()));
-        boolean hasAnyReceipt = all.stream().anyMatch(row -> row.status() == 1);
-        List<Snapshot> selected = all.stream().filter(row -> {
-            if (hasActiveExactSource) return !row.deleted() && source.equals(row.merchantId());
-            boolean hasOwnReceipt = all.stream().anyMatch(receipt -> receipt.status() == 1
-                    && receipt.dated() && userId.equals(receipt.claimant()));
-            if (hasOwnReceipt) return row.status() == 1 && row.dated() && userId.equals(row.claimant());
-            if (hasAnyReceipt) return false;
-            return !row.deleted() && row.merchantId() == null;
-        }).toList();
-        Long bindingUser = bindings.findUser(source, hash, lock);
-        if (bindingUser != null && !bindingUser.equals(userId)) return List.of();
+        // A historical merchant row and its direct copy represent one import. Later batches are independent.
+        var merchantBatches = new HashSet<Long>();
+        for (Snapshot row : all) {
+            if (row.merchantId() != null) merchantBatches.add(row.batchId());
+        }
         List<Snapshot> result = new ArrayList<>();
-        for (Snapshot row : selected) {
+        for (Snapshot row : all) {
+            boolean ownReceipt = row.status() == 1 && userId.equals(row.claimant());
+            if (!ownReceipt) {
+                if (row.deleted() || (row.status() == 1 && row.claimant() != null)) continue;
+                if (row.merchantId() != null && !row.merchantId().equals(source)) continue;
+                if (row.merchantId() == null && merchantBatches.contains(row.batchId())) continue;
+            }
             if (!encryptedMobile.equals(row.encryptedMobile()) || row.points() < 0) throw exception(CLAIM_REVIEW_REQUIRED);
             MemberPointRecordDO history = records.findHistoricalRecovery(tenant, Long.toString(row.id()));
             if (row.status() == 1) {
@@ -112,15 +113,16 @@ public class YouzanAssetClaimService {
         if (StringUtils.hasText(user.getMobile()) && !mobile.equals(user.getMobile())) throw exception(CLAIM_MOBILE_MISMATCH);
 
         List<Snapshot> rows = resolveSnapshots(tenant, userId, mobile, hash, true);
-        List<Snapshot> pending = rows.stream().filter(row -> row.status() == 0).toList();
-        if (pending.isEmpty()) {
-            if (!rows.isEmpty()) {
-                Long source = environment.getProperty("yudao.member.youzan.claim-source." + tenant, Long.class);
-                bindings.bind(source, hash, userId);
+        if (rows.isEmpty()) return new Result("NOT_FOUND", 0, 0, null);
+        Long source = environment.getProperty("yudao.member.youzan.claim-source." + tenant, Long.class);
+        if (rows.stream().noneMatch(row -> row.status() == 0)) {
+            Long bindingUser = bindings.findUser(source, hash, true);
+            if (bindingUser != null && !bindingUser.equals(userId)) return new Result("NOT_FOUND", 0, 0, null);
+            if (bindingUser == null && mobile.equals(user.getMobile())) {
+                bindings.bindToMatchedMember(source, hash, userId);
             }
             int recovered = rows.stream().filter(Snapshot::updatePoints).mapToInt(Snapshot::points).sum();
             String levelName = rows.stream().map(Snapshot::upgradedLevelName).filter(Objects::nonNull).findFirst().orElse(null);
-            if (rows.isEmpty()) return new Result("NOT_FOUND", 0, 0, null);
             return new Result("ALREADY_RESTORED", 0, recovered, levelName);
         }
 
@@ -132,7 +134,6 @@ public class YouzanAssetClaimService {
                 throw exception(CLAIM_MOBILE_MISMATCH);
             }
         }
-        Long source = environment.getProperty("yudao.member.youzan.claim-source." + tenant, Long.class);
         int added = 0;
         int recovered = 0;
         String upgraded = null;
@@ -147,36 +148,8 @@ public class YouzanAssetClaimService {
             recovered = Math.addExact(recovered, result.addedPoints());
             if (result.upgradedLevelName() != null) upgraded = result.upgradedLevelName();
         }
-        Long bindingSource = pending.stream().map(Snapshot::merchantId).filter(Objects::nonNull).findFirst().orElse(source);
-        bindings.bind(bindingSource, hash, userId);
+        bindings.bindToMatchedMember(source, hash, userId);
         return new Result("RESTORED", added, recovered, upgraded);
-    }
-
-    /** Applies one newly confirmed batch row only after a previous user-verified source binding exists. */
-    @Transactional(rollbackFor = Exception.class)
-    public BoundSnapshotResult applyBoundSnapshot(long snapshotId, String mobile) {
-        Snapshot row = snapshots.findByIdForUpdate(snapshotId);
-        if (row == null || row.deleted() || row.status() != 0) return BoundSnapshotResult.NOT_BOUND;
-        String secret = environment.getProperty("mybatis-plus.encryptor.password");
-        if (!StringUtils.hasText(secret)) throw new IllegalStateException("缺少有赞手机号摘要密钥");
-        mobile = YouzanCustomerImportRules.normalizeMobile(mobile);
-        if (mobile == null) throw new IllegalStateException("导入手机号异常，需要人工核查");
-        String hash = YouzanCustomerImportRules.keyedHash(mobile, secret);
-        Long source = row.merchantId() != null ? row.merchantId()
-                : environment.getProperty("yudao.member.youzan.claim-source." + TenantContextHolder.getRequiredTenantId(), Long.class);
-        Long userId = bindings.findUser(source, hash, true);
-        if (userId == null) return BoundSnapshotResult.NOT_BOUND;
-        MemberUserDO user = users.selectByIdForUpdate(userId);
-        if (user == null || !TenantContextHolder.getRequiredTenantId().equals(user.getTenantId())
-                || !CommonStatusEnum.isEnable(user.getStatus())
-                || StringUtils.hasText(user.getMobile()) && !mobile.equals(user.getMobile())) {
-            // Keep the snapshot pending and visible for manual review. A stale binding must not
-            // roll back the entire import batch or silently credit a different member.
-            return BoundSnapshotResult.MANUAL_REVIEW;
-        }
-        if (row.points() < 0) throw new IllegalStateException("导入积分异常，需要人工核查");
-        applySnapshot(userId, mobile, hash, row);
-        return BoundSnapshotResult.APPLIED;
     }
 
     /** Applies a direct member import to the existing member with the exact imported mobile. */
@@ -192,17 +165,20 @@ public class YouzanAssetClaimService {
         MemberUserDO user = users.selectByIdForUpdate(matched.getId());
         if (user == null || !TenantContextHolder.getRequiredTenantId().equals(user.getTenantId())
                 || !mobile.equals(user.getMobile())) {
-            return BoundSnapshotResult.MANUAL_REVIEW;
+            return BoundSnapshotResult.NOT_BOUND;
         }
         if (row.points() < 0) throw new IllegalStateException("导入积分异常");
         String secret = environment.getProperty("mybatis-plus.encryptor.password");
         String hash = YouzanCustomerImportRules.keyedHash(mobile, secret);
         applySnapshot(user.getId(), mobile, hash, row);
+        Long source = row.merchantId() != null ? row.merchantId()
+                : environment.getProperty("yudao.member.youzan.claim-source." + TenantContextHolder.getRequiredTenantId(), Long.class);
+        bindings.bindToMatchedMember(source, hash, user.getId());
         return BoundSnapshotResult.APPLIED;
     }
 
     public enum BoundSnapshotResult {
-        NOT_BOUND, APPLIED, MANUAL_REVIEW
+        NOT_BOUND, APPLIED
     }
 
     private ApplyResult applySnapshot(long userId, String mobile, String hash, Snapshot row) {

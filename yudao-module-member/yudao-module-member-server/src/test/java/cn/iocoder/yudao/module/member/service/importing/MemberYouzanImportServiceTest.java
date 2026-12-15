@@ -170,10 +170,15 @@ class MemberYouzanImportServiceTest {
             TenantContextHolder.setTenantId(1L);
             // Prior batches for the same source mobile no longer block a new batch.
             when(snapshots.findBatchSnapshot(eq(12L), eq(9L), anyString(), eq(true))).thenReturn(null);
-            assertEquals(1, service.confirm(12L).importedRows());
-            assertEquals(result.rows(), service.confirm(12L).rows());
+            var confirmed = service.confirm(12L);
+            assertEquals(1, confirmed.importedRows());
+            assertEquals("确认后按手机号匹配会员", result.rows().get(0).outcome());
+            assertEquals(new MemberYouzanImportService.PreviewRow(2, "138****0001", 7, "合成等级1", "未匹配到会员，已保存待验证资产"),
+                    confirmed.rows().get(0));
+            assertEquals(result.rows().subList(1, 6), confirmed.rows().subList(1, 6));
+            assertEquals(confirmed, service.confirm(12L));
             when(batches.selectResult(12L)).thenReturn(saved.get());
-            assertEquals(result.rows(), service.getResult(12L).rows());
+            assertEquals(confirmed, service.getResult(12L));
             saved.get().setMaskedRows("[{\"rowNumber\":2,\"maskedMobile\":\"138****0001\",\"outcome\":\"待导入快照\"}]");
             var historical = service.getResult(12L).rows().get(0);
             assertEquals("138****0001", historical.maskedMobile());

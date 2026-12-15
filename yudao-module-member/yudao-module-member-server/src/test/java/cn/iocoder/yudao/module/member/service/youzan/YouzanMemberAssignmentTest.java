@@ -70,7 +70,7 @@ class YouzanMemberAssignmentTest extends BaseDbUnitTest {
             jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD COLUMN direct_batch_mobile_key VARCHAR(100) GENERATED ALWAYS AS (CASE WHEN merchant_id IS NULL THEN CONCAT(batch_id, ':', mobile_hash) END) VIRTUAL");
             jdbc.execute("ALTER TABLE member_youzan_point_snapshot ADD UNIQUE KEY uk_youzan_direct_batch_mobile (tenant_id, direct_batch_mobile_key)");
         }
-        jdbc.execute("CREATE TABLE IF NOT EXISTS member_youzan_member_binding (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT NOT NULL, merchant_id BIGINT NOT NULL DEFAULT 0, mobile_hash CHAR(64) NOT NULL, user_id BIGINT NOT NULL, create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (tenant_id, merchant_id, mobile_hash))");
+        jdbc.execute("CREATE TABLE IF NOT EXISTS member_youzan_member_binding (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT NOT NULL, merchant_id BIGINT NOT NULL DEFAULT 0, mobile_hash CHAR(64) NOT NULL, user_id BIGINT NOT NULL, deleted BOOLEAN NOT NULL DEFAULT FALSE, create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (tenant_id, merchant_id, mobile_hash))");
         jdbc.update("DELETE FROM member_youzan_member_binding");
         jdbc.update("DELETE FROM member_youzan_point_snapshot");
         jdbc.update("DELETE FROM member_youzan_import_batch");

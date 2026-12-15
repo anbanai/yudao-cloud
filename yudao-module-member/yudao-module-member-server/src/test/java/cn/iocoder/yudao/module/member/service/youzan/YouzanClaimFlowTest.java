@@ -96,7 +96,7 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
         }
         jdbc.execute("ALTER TABLE member_user ADD COLUMN IF NOT EXISTS lifetime_consumption BIGINT NOT NULL DEFAULT 0");
         jdbc.execute("ALTER TABLE member_user ADD COLUMN IF NOT EXISTS level_cycle_start_time TIMESTAMP NULL");
-        jdbc.execute("CREATE TABLE IF NOT EXISTS member_youzan_member_binding (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT NOT NULL, merchant_id BIGINT NOT NULL DEFAULT 0, mobile_hash CHAR(64) NOT NULL, user_id BIGINT NOT NULL, create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (tenant_id, merchant_id, mobile_hash))");
+        jdbc.execute("CREATE TABLE IF NOT EXISTS member_youzan_member_binding (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT NOT NULL, merchant_id BIGINT NOT NULL DEFAULT 0, mobile_hash CHAR(64) NOT NULL, user_id BIGINT NOT NULL, deleted BOOLEAN NOT NULL DEFAULT FALSE, create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (tenant_id, merchant_id, mobile_hash))");
         jdbc.execute("create table if not exists member_point_record(id bigint auto_increment primary key,user_id bigint,biz_type int,biz_id varchar(64),point int,total_point int,title varchar(64),description varchar(255),status int,effective_time timestamp,point_calculate_price int,point_give_base int,point_give_multiplier int,creator varchar(64),updater varchar(64),create_time timestamp,update_time timestamp,deleted boolean default false,tenant_id bigint default 1)");
         jdbc.execute("create table if not exists member_level_record(id bigint auto_increment primary key,user_id bigint,level_id bigint,level int,discount_percent int,experience int,user_experience int,remark varchar(255),description varchar(255),creator varchar(64),updater varchar(64),create_time timestamp,update_time timestamp,deleted boolean default false,tenant_id bigint default 1)");
         if (PORT == null) {
@@ -440,6 +440,63 @@ class YouzanClaimFlowTest extends BaseDbUnitTest {
 
         assertEquals(130, scalar("SELECT point FROM member_user WHERE id=11"));
         assertEquals(1, scalar("SELECT restore_status FROM member_youzan_point_snapshot WHERE merchant_id IS NULL"));
+        assertEquals(11, scalar("SELECT claimed_user_id FROM member_youzan_point_snapshot WHERE merchant_id IS NULL"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void zeroPointImportAtCurrentLevelCompletesRecoveryWithoutCredit(boolean deletedBinding) throws Exception {
+        if (deletedBinding) {
+            jdbc.update("""
+                    INSERT INTO member_youzan_member_binding(tenant_id, merchant_id, mobile_hash, user_id, deleted)
+                    SELECT tenant_id, merchant_id, mobile_hash, 12, TRUE FROM member_youzan_point_snapshot
+                    """);
+        }
+        jdbc.update("DELETE FROM member_youzan_point_snapshot");
+        jdbc.update("UPDATE member_user SET mobile=? WHERE id=11", MOBILE);
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(2L);
+            var batch = imports.preview(csvUpload(MOBILE, "L2", "0"), null);
+            var result = imports.confirm(batch.batchId());
+            assertEquals(result, imports.confirm(batch.batchId()));
+        }
+        assertTrue(claims.hasCompletedRecovery(users.selectById(11L)));
+        assertEquals(new YouzanAssetClaimService.Result("ALREADY_RESTORED", 0, 0, null), claims.recover(11L, MOBILE));
+        jdbc.update("UPDATE member_youzan_member_binding SET deleted=TRUE");
+        assertFalse(claims.hasCompletedRecovery(users.selectById(11L)));
+        assertEquals("ALREADY_RESTORED", claims.recover(11L, MOBILE).status());
+        assertTrue(claims.hasCompletedRecovery(users.selectById(11L)));
+        assertEquals(0, scalar("SELECT COUNT(*) FROM member_point_record"));
+        assertEquals(102, scalar("SELECT level_id FROM member_user WHERE id=11"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void directImportFollowsCurrentMobileOwnerAfterPreviousOwnerUnbinds(boolean alreadyRegistered) throws Exception {
+        secondAccount();
+        assertEquals(100, claims.recover(12L, MOBILE).addedPoint());
+        jdbc.update("UPDATE member_user SET mobile=CHAR(9) WHERE id=12");
+        if (alreadyRegistered) {
+            jdbc.update("UPDATE member_user SET mobile=? WHERE id=11", MOBILE);
+        }
+
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(2L);
+            var batch = imports.preview(csvUpload(MOBILE, "L3", "25"), null);
+            imports.confirm(batch.batchId());
+        }
+
+        assertEquals(alreadyRegistered ? 55 : 30, scalar("SELECT point FROM member_user WHERE id=11"));
+        assertEquals(alreadyRegistered, claims.hasCompletedRecovery(users.selectById(11L)));
+        if (!alreadyRegistered) {
+            assertEquals(new YouzanAssetClaimService.Result("RESTORED", 25, 25, "L3"), claims.recover(11L, MOBILE));
+        }
+        assertEquals(11, scalar("SELECT user_id FROM member_youzan_member_binding WHERE tenant_id=1 AND merchant_id=9"));
+        assertTrue(claims.hasCompletedRecovery(users.selectById(11L)));
+        assertEquals(new YouzanAssetClaimService.Result("ALREADY_RESTORED", 0, 25, "L3"), claims.recover(11L, MOBILE));
+        assertEquals(55, scalar("SELECT point FROM member_user WHERE id=11"));
+        assertEquals(140, scalar("SELECT point FROM member_user WHERE id=12"));
+        assertEquals(12, scalar("SELECT claimed_user_id FROM member_youzan_point_snapshot WHERE merchant_id=9"));
         assertEquals(11, scalar("SELECT claimed_user_id FROM member_youzan_point_snapshot WHERE merchant_id IS NULL"));
     }
 
