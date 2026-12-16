@@ -15,7 +15,10 @@ public class LogisticsWaybillBatchCreateReqVO {
     private Long accountId;
     @NotNull(message = "请选择在线打印工作站")
     private Long deviceId;
-    /** 可选的订单列表履约范围，省略时沿用整单打单。 */
+    /** 必须指定履约商家，打单范围限定为该商家发货档案内的商品。 */
+    @NotNull(message = "请选择履约商家")
     private Long merchantId;
+    /** 必须指定本次履约使用的商家发货档案。 */
+    @NotNull(message = "请选择商家发货档案")
     private Long shippingCardId;
 }

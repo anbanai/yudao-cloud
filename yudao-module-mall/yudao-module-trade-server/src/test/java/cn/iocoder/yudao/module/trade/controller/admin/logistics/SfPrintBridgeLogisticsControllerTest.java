@@ -29,7 +29,7 @@ import static org.mockito.Mockito.when;
 class SfPrintBridgeLogisticsControllerTest {
 
     @Test
-    void createOrderWaybillsProcessesEveryUndeliveredMerchantSubOrder() {
+    void createOrderWaybillsProcessesOnlySelectedMerchantSubOrders() {
         LogisticsWaybillService waybillService = mock(LogisticsWaybillService.class);
         SfPrintBridgeLogisticsController controller = new SfPrintBridgeLogisticsController();
         ReflectionTestUtils.setField(controller, "managementService", mock(LogisticsManagementService.class));
@@ -37,8 +37,8 @@ class SfPrintBridgeLogisticsControllerTest {
         TradeOrderSubMapper orderSubMapper = mock(TradeOrderSubMapper.class);
         ReflectionTestUtils.setField(controller, "orderSubMapper", orderSubMapper);
         when(orderSubMapper.selectListByOrderId(1L)).thenReturn(List.of(
-                subOrder(11L, 1L, 101L), subOrder(12L, 1L, 202L),
-                subOrder(13L, 1L, 303L).setStatus(TradeOrderStatusEnum.DELIVERED.getStatus())));
+                subOrder(11L, 1L, 101L).setShippingCardId(7L), subOrder(12L, 1L, 202L).setShippingCardId(8L),
+                subOrder(13L, 1L, 303L).setShippingCardId(9L).setStatus(TradeOrderStatusEnum.DELIVERED.getStatus())));
         LogisticsWaybillCreateReqVO first = new LogisticsWaybillCreateReqVO()
                 .setOrderId(1L).setSubOrderId(11L).setDeviceId(7L);
         LogisticsWaybillCreateReqVO second = new LogisticsWaybillCreateReqVO()
@@ -49,11 +49,11 @@ class SfPrintBridgeLogisticsControllerTest {
                 .setOrderId(1L).setSubOrderId(12L).setMerchantId(202L).setPrintStatus("PENDING"));
 
         List<LogisticsWaybillRespVO> results = controller.createOrderWaybills(
-                new LogisticsWaybillOrderCreateReqVO().setOrderId(1L).setDeviceId(7L)).getData();
+                new LogisticsWaybillOrderCreateReqVO().setOrderId(1L).setDeviceId(7L).setMerchantId(101L).setShippingCardId(7L)).getData();
 
-        assertThat(results).extracting(LogisticsWaybillRespVO::getSubOrderId).containsExactly(11L, 12L);
+        assertThat(results).extracting(LogisticsWaybillRespVO::getSubOrderId).containsExactly(11L);
         verify(waybillService).createWaybill(first);
-        verify(waybillService).createWaybill(second);
+        verify(waybillService, times(0)).createWaybill(second);
         verify(waybillService, times(0)).createWaybill(new LogisticsWaybillCreateReqVO()
                 .setOrderId(1L).setSubOrderId(13L));
     }
@@ -100,8 +100,8 @@ class SfPrintBridgeLogisticsControllerTest {
         ReflectionTestUtils.setField(controller, "waybillService", waybillService);
         TradeOrderSubMapper orderSubMapper = mock(TradeOrderSubMapper.class);
         ReflectionTestUtils.setField(controller, "orderSubMapper", orderSubMapper);
-        when(orderSubMapper.selectListByOrderId(1L)).thenReturn(List.of(subOrder(11L, 1L, 101L)));
-        when(orderSubMapper.selectListByOrderId(2L)).thenReturn(List.of(subOrder(22L, 2L, 202L)));
+        when(orderSubMapper.selectListByOrderId(1L)).thenReturn(List.of(subOrder(11L, 1L, 101L).setShippingCardId(7L)));
+        when(orderSubMapper.selectListByOrderId(2L)).thenReturn(List.of(subOrder(22L, 2L, 101L).setShippingCardId(7L)));
         when(waybillService.createWaybill(new LogisticsWaybillCreateReqVO()
                 .setOrderId(1L).setSubOrderId(11L).setAccountId(10L)))
                 .thenThrow(new ServiceException(LOGISTICS_ACCOUNT_NOT_EXISTS));
@@ -111,7 +111,7 @@ class SfPrintBridgeLogisticsControllerTest {
 
         List<LogisticsWaybillRespVO> results = controller.batchCreateWaybill(
                 new LogisticsWaybillBatchCreateReqVO().setOrderIds(List.of(1L, 2L))
-                        .setAccountId(10L)).getData();
+                        .setAccountId(10L).setMerchantId(101L).setShippingCardId(7L)).getData();
 
         assertThat(results).hasSize(2);
         assertThat(results.get(0).getOrderId()).isEqualTo(1L);
@@ -129,8 +129,8 @@ class SfPrintBridgeLogisticsControllerTest {
         ReflectionTestUtils.setField(controller, "waybillService", waybillService);
         TradeOrderSubMapper orderSubMapper = mock(TradeOrderSubMapper.class);
         ReflectionTestUtils.setField(controller, "orderSubMapper", orderSubMapper);
-        when(orderSubMapper.selectListByOrderId(1L)).thenReturn(List.of(subOrder(11L, 1L, 101L)));
-        when(orderSubMapper.selectListByOrderId(2L)).thenReturn(List.of(subOrder(22L, 2L, 202L)));
+        when(orderSubMapper.selectListByOrderId(1L)).thenReturn(List.of(subOrder(11L, 1L, 101L).setShippingCardId(7L)));
+        when(orderSubMapper.selectListByOrderId(2L)).thenReturn(List.of(subOrder(22L, 2L, 101L).setShippingCardId(7L)));
         LogisticsWaybillCreateReqVO first = new LogisticsWaybillCreateReqVO().setOrderId(1L).setSubOrderId(11L);
         LogisticsWaybillCreateReqVO second = new LogisticsWaybillCreateReqVO().setOrderId(2L).setSubOrderId(22L);
         when(waybillService.createWaybill(first))
@@ -139,7 +139,7 @@ class SfPrintBridgeLogisticsControllerTest {
                 .thenReturn(new LogisticsWaybillRespVO().setOrderId(2L).setSubOrderId(22L).setPrintStatus("PENDING"));
 
         List<LogisticsWaybillRespVO> results = controller.batchCreateWaybill(
-                new LogisticsWaybillBatchCreateReqVO().setOrderIds(List.of(1L, 1L, 2L))).getData();
+                new LogisticsWaybillBatchCreateReqVO().setOrderIds(List.of(1L, 1L, 2L)).setMerchantId(101L).setShippingCardId(7L)).getData();
 
         assertThat(results).extracting(LogisticsWaybillRespVO::getSubOrderId).containsExactly(11L, 22L);
         verify(waybillService, times(1)).createWaybill(first);

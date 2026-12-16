@@ -24,5 +24,6 @@ public class TradeOrderFilterOptionsRespVO {
         private String name;
         private Long merchantId;
         private String merchantName;
+        private String senderCity;
     }
 }

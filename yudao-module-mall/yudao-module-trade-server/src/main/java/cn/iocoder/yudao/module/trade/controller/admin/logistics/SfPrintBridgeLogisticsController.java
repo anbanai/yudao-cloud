@@ -109,6 +109,9 @@ public class SfPrintBridgeLogisticsController {
 
     private List<LogisticsWaybillRespVO> createOrderWaybills(Long orderId, Long accountId, Long deviceId,
                                                          Long merchantId, Long shippingCardId) {
+        if (merchantId == null || shippingCardId == null) {
+            throw new IllegalArgumentException("请选择商家和发货档案，不能整单打单");
+        }
         List<TradeOrderSubDO> subOrders = orderSubMapper.selectListByOrderId(orderId);
         if (subOrders.isEmpty()) {
             return List.of(new LogisticsWaybillRespVO().setOrderId(orderId).setStatus("FAILED")
@@ -116,8 +119,8 @@ public class SfPrintBridgeLogisticsController {
         }
         List<TradeOrderSubDO> undeliveredSubOrders = subOrders.stream()
                 .filter(item -> TradeOrderStatusEnum.isUndelivered(item.getStatus()))
-                .filter(item -> merchantId == null || merchantId.equals(item.getMerchantId()))
-                .filter(item -> shippingCardId == null || shippingCardId.equals(item.getShippingCardId())).toList();
+                .filter(item -> merchantId.equals(item.getMerchantId()))
+                .filter(item -> shippingCardId.equals(item.getShippingCardId())).toList();
         if (undeliveredSubOrders.isEmpty()) {
             return List.of(new LogisticsWaybillRespVO().setOrderId(orderId).setStatus("FAILED")
                     .setErrorCode("NO_UNDELIVERED_SUB_ORDER").setErrorMessage("订单没有符合当前筛选条件的待发货履约单"));

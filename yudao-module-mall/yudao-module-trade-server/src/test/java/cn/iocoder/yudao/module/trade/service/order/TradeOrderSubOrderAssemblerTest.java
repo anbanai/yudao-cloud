@@ -32,6 +32,9 @@ class TradeOrderSubOrderAssemblerTest {
         assertThat(first.getDeliveryPrice()).isEqualTo(11);
         assertThat(first.getPayPrice()).isEqualTo(211);
         assertThat(groups.get(1).subOrder().getShippingCardId()).isEqualTo(8L);
+        assertThat(groups.get(1).subOrder().getSenderCity()).isEqualTo("上海");
+        assertThat(groups.get(1).subOrder().getPayPrice()).isEqualTo(220);
+        assertThat(groups.get(1).items()).containsExactly(items.get(1));
     }
 
     @Test

@@ -101,7 +101,8 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
                 cards.putIfAbsent(sub.getShippingCardId(), new TradeOrderFilterOptionsRespVO.ShippingCardOption()
                         .setId(sub.getShippingCardId())
                         .setName(StrUtil.blankToDefault(sub.getShippingCardName(), "发货卡 #" + sub.getShippingCardId()))
-                        .setMerchantId(sub.getMerchantId()).setMerchantName(merchantName));
+                        .setMerchantId(sub.getMerchantId()).setMerchantName(merchantName)
+                        .setSenderCity(sub.getSenderCity()));
             }
         }
         return new TradeOrderFilterOptionsRespVO().setMerchants(new ArrayList<>(merchants.values()))
