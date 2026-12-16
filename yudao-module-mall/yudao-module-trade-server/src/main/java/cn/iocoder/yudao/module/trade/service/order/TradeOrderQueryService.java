@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.trade.service.order;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderPageReqVO;
+import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderFilterOptionsRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderSummaryRespVO;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderPageReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
@@ -24,6 +25,9 @@ import static java.util.Collections.singleton;
 public interface TradeOrderQueryService {
 
     Map<Long, Integer> getCombinationStatuses(Collection<TradeOrderDO> orders);
+
+    /** 从履约快照提供筛选选项，按商家限制发货卡选项。 */
+    TradeOrderFilterOptionsRespVO getOrderFilterOptions(Long merchantId);
 
     // =================== Order ===================
 

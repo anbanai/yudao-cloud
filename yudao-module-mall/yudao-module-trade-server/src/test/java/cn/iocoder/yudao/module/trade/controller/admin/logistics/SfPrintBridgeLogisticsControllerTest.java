@@ -146,6 +146,49 @@ class SfPrintBridgeLogisticsControllerTest {
         verify(waybillService, times(1)).createWaybill(second);
     }
 
+    @Test
+    void orderAndBatchPrintingStayWithinMerchantAndCardFilters() {
+        LogisticsWaybillService waybillService = mock(LogisticsWaybillService.class);
+        TradeOrderSubMapper orderSubMapper = mock(TradeOrderSubMapper.class);
+        SfPrintBridgeLogisticsController controller = new SfPrintBridgeLogisticsController();
+        ReflectionTestUtils.setField(controller, "waybillService", waybillService);
+        ReflectionTestUtils.setField(controller, "orderSubMapper", orderSubMapper);
+        var matching = subOrder(11L, 1L, 101L).setShippingCardId(7L);
+        var otherCard = subOrder(12L, 1L, 101L).setShippingCardId(8L);
+        var otherMerchant = subOrder(13L, 1L, 102L).setShippingCardId(7L);
+        var shipped = subOrder(14L, 1L, 101L).setShippingCardId(7L).setStatus(20);
+        when(orderSubMapper.selectListByOrderId(1L)).thenReturn(List.of(matching, otherCard, otherMerchant, shipped));
+        var expected = new LogisticsWaybillCreateReqVO().setOrderId(1L).setSubOrderId(11L).setDeviceId(21L);
+        when(waybillService.createWaybill(expected)).thenReturn(new LogisticsWaybillRespVO().setSubOrderId(11L));
+
+        var single = controller.createOrderWaybills(new LogisticsWaybillOrderCreateReqVO().setOrderId(1L)
+                .setDeviceId(21L).setMerchantId(101L).setShippingCardId(7L)).getData();
+        assertThat(single).extracting(LogisticsWaybillRespVO::getSubOrderId).containsExactly(11L);
+        var batch = controller.batchCreateWaybill(new LogisticsWaybillBatchCreateReqVO().setOrderIds(List.of(1L))
+                .setDeviceId(21L).setMerchantId(101L).setShippingCardId(7L)).getData();
+        assertThat(batch).extracting(LogisticsWaybillRespVO::getSubOrderId).containsExactly(11L);
+        verify(waybillService, times(2)).createWaybill(expected);
+        org.mockito.Mockito.verifyNoMoreInteractions(waybillService);
+    }
+
+    @Test
+    void noMatchingFulfillmentReturnsFailureWithoutCreatingAWaybill() {
+        LogisticsWaybillService waybillService = mock(LogisticsWaybillService.class);
+        TradeOrderSubMapper orderSubMapper = mock(TradeOrderSubMapper.class);
+        SfPrintBridgeLogisticsController controller = new SfPrintBridgeLogisticsController();
+        ReflectionTestUtils.setField(controller, "waybillService", waybillService);
+        ReflectionTestUtils.setField(controller, "orderSubMapper", orderSubMapper);
+        when(orderSubMapper.selectListByOrderId(1L)).thenReturn(List.of(subOrder(11L, 1L, 101L).setShippingCardId(7L)));
+
+        var results = controller.createOrderWaybills(new LogisticsWaybillOrderCreateReqVO().setOrderId(1L)
+                .setMerchantId(101L).setShippingCardId(8L)).getData();
+        assertThat(results).singleElement().satisfies(result -> {
+            assertThat(result.getStatus()).isEqualTo("FAILED");
+            assertThat(result.getErrorCode()).isEqualTo("NO_UNDELIVERED_SUB_ORDER");
+        });
+        org.mockito.Mockito.verifyNoInteractions(waybillService);
+    }
+
     private static TradeOrderSubDO subOrder(Long id, Long orderId, Long merchantId) {
         return new TradeOrderSubDO().setId(id).setOrderId(orderId).setMerchantId(merchantId)
                 .setMerchantName("商家" + merchantId).setStatus(TradeOrderStatusEnum.UNDELIVERED.getStatus())

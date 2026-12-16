@@ -34,6 +34,17 @@ class TradeOrderPageTest {
     private TradeOrderController controller;
 
     @Test
+    void filterOptionsDelegateMerchantScopeUsingOrderQueryPermission() throws Exception {
+        var options = new cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderFilterOptionsRespVO()
+                .setMerchants(List.of()).setShippingCards(List.of());
+        when(orderQueryService.getOrderFilterOptions(3L)).thenReturn(options);
+        assertThat(controller.getOrderFilterOptions(3L).getCheckedData()).isSameAs(options);
+        var permission = TradeOrderController.class.getMethod("getOrderFilterOptions", Long.class)
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
+        assertThat(permission.value()).contains("trade:order:query");
+    }
+
+    @Test
     void pageAssociatesMerchantRemarksWithTheirOwnParentOrder() {
         TradeOrderPageReqVO request = new TradeOrderPageReqVO();
         List<TradeOrderDO> orders = List.of(new TradeOrderDO().setId(8L).setUserId(16L),

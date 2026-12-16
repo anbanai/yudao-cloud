@@ -10,4 +10,7 @@ public class LogisticsWaybillOrderCreateReqVO {
     private Long orderId;
     @NotNull(message = "请选择在线打印工作站")
     private Long deviceId;
+    /** 可选的订单列表履约范围，省略时沿用整单打单。 */
+    private Long merchantId;
+    private Long shippingCardId;
 }

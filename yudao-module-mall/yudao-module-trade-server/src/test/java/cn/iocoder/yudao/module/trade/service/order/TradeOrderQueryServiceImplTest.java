@@ -48,6 +48,32 @@ class TradeOrderQueryServiceImplTest {
     }
 
     @Test
+    void filterOptionsDeduplicateLatestSnapshotsAndKeepHistoricalLabels() {
+        var latest = new cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO()
+                .setMerchantId(3L).setMerchantName("历史商家").setShippingCardId(12L).setShippingCardName("历史卡");
+        var older = new cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO()
+                .setMerchantId(3L).setMerchantName("旧名称").setShippingCardId(12L).setShippingCardName("旧卡名");
+        var blank = new cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO()
+                .setMerchantId(4L).setMerchantName(" ").setShippingCardId(13L);
+        when(parcels.selectFilterOptions()).thenReturn(List.of(latest, older, blank));
+
+        var all = service.getOrderFilterOptions(null);
+        assertThat(all.getMerchants()).hasSize(2);
+        assertThat(all.getMerchants().get(0).getName()).isEqualTo("历史商家");
+        assertThat(all.getMerchants().get(1).getName()).isEqualTo("商家 #4");
+        assertThat(all.getShippingCards()).hasSize(2);
+        assertThat(all.getShippingCards().get(0).getName()).isEqualTo("历史卡");
+        assertThat(all.getShippingCards().get(1).getName()).isEqualTo("发货卡 #13");
+        var restricted = service.getOrderFilterOptions(3L);
+        assertThat(restricted.getMerchants()).hasSize(2);
+        assertThat(restricted.getShippingCards()).singleElement().satisfies(card -> {
+            assertThat(card.getId()).isEqualTo(12L);
+            assertThat(card.getMerchantId()).isEqualTo(3L);
+        });
+        assertThat(service.getOrderFilterOptions(99L).getShippingCards()).isEmpty();
+    }
+
+    @Test
     void queryCombinationStatusesOnlyForVisibleCombinationOrders() {
         var api = mock(cn.iocoder.yudao.module.promotion.api.combination.CombinationRecordApi.class);
         ReflectionTestUtils.setField(service, "combinationRecordApi", api);

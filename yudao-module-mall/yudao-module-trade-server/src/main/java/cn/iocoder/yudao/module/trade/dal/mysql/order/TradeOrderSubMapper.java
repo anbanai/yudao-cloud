@@ -14,6 +14,14 @@ import java.util.List;
 
 @Mapper
 public interface TradeOrderSubMapper extends BaseMapperX<TradeOrderSubDO> {
+    /** 只读取筛选所需的历史快照，不加载月结卡号和寄件人资料。 */
+    default List<TradeOrderSubDO> selectFilterOptions() {
+        return selectList(new QueryWrapper<TradeOrderSubDO>()
+                .select("merchant_id", "merchant_name", "shipping_card_id", "shipping_card_name", "MAX(id) AS id")
+                .groupBy("merchant_id", "merchant_name", "shipping_card_id", "shipping_card_name")
+                .orderByDesc("id"));
+    }
+
     default PageResult<TradeOrderSubDO> selectPageByMerchantId(MerchantOrderPageReqVO reqVO, Long merchantId) {
         return selectPage(reqVO, new LambdaQueryWrapperX<TradeOrderSubDO>()
                 .eq(TradeOrderSubDO::getMerchantId, merchantId)

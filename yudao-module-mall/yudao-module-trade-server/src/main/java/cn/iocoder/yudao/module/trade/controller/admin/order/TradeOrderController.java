@@ -66,6 +66,14 @@ public class TradeOrderController {
     @Resource
     private MemberUserApi memberUserApi;
 
+    @GetMapping("/filter-options")
+    @Operation(summary = "获得订单履约筛选选项")
+    @PreAuthorize("@ss.hasPermission('trade:order:query')")
+    public CommonResult<TradeOrderFilterOptionsRespVO> getOrderFilterOptions(
+            @RequestParam(value = "merchantId", required = false) Long merchantId) {
+        return success(tradeOrderQueryService.getOrderFilterOptions(merchantId));
+    }
+
     @GetMapping("/page")
     @Operation(summary = "获得交易订单分页")
     @PreAuthorize("@ss.hasPermission('trade:order:query')")

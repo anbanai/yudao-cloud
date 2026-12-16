@@ -91,7 +91,8 @@ public class SfPrintBridgeLogisticsController {
     @PreAuthorize("@ss.hasAnyPermissions('trade:logistics:sf-waybill:create', 'trade:order:update')")
     public CommonResult<List<LogisticsWaybillRespVO>> createOrderWaybills(
             @Valid @RequestBody LogisticsWaybillOrderCreateReqVO request) {
-        return success(createOrderWaybills(request.getOrderId(), null, request.getDeviceId()));
+        return success(createOrderWaybills(request.getOrderId(), null, request.getDeviceId(),
+                request.getMerchantId(), request.getShippingCardId()));
     }
 
     @PostMapping("/waybills/batch-create")
@@ -100,22 +101,26 @@ public class SfPrintBridgeLogisticsController {
             @Valid @RequestBody LogisticsWaybillBatchCreateReqVO request) {
         List<LogisticsWaybillRespVO> result = new ArrayList<>();
         for (Long orderId : request.getOrderIds().stream().distinct().toList()) {
-            result.addAll(createOrderWaybills(orderId, request.getAccountId(), request.getDeviceId()));
+            result.addAll(createOrderWaybills(orderId, request.getAccountId(), request.getDeviceId(),
+                    request.getMerchantId(), request.getShippingCardId()));
         }
         return success(result);
     }
 
-    private List<LogisticsWaybillRespVO> createOrderWaybills(Long orderId, Long accountId, Long deviceId) {
+    private List<LogisticsWaybillRespVO> createOrderWaybills(Long orderId, Long accountId, Long deviceId,
+                                                         Long merchantId, Long shippingCardId) {
         List<TradeOrderSubDO> subOrders = orderSubMapper.selectListByOrderId(orderId);
         if (subOrders.isEmpty()) {
             return List.of(new LogisticsWaybillRespVO().setOrderId(orderId).setStatus("FAILED")
                     .setErrorCode("SUB_ORDER_NOT_EXISTS").setErrorMessage("订单没有可发货的商家子订单"));
         }
         List<TradeOrderSubDO> undeliveredSubOrders = subOrders.stream()
-                .filter(item -> TradeOrderStatusEnum.isUndelivered(item.getStatus())).toList();
+                .filter(item -> TradeOrderStatusEnum.isUndelivered(item.getStatus()))
+                .filter(item -> merchantId == null || merchantId.equals(item.getMerchantId()))
+                .filter(item -> shippingCardId == null || shippingCardId.equals(item.getShippingCardId())).toList();
         if (undeliveredSubOrders.isEmpty()) {
             return List.of(new LogisticsWaybillRespVO().setOrderId(orderId).setStatus("FAILED")
-                    .setErrorCode("NO_UNDELIVERED_SUB_ORDER").setErrorMessage("订单没有待发货的商家履约单"));
+                    .setErrorCode("NO_UNDELIVERED_SUB_ORDER").setErrorMessage("订单没有符合当前筛选条件的待发货履约单"));
         }
         List<LogisticsWaybillRespVO> result = new ArrayList<>();
         for (TradeOrderSubDO subOrder : undeliveredSubOrders) {

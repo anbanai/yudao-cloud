@@ -46,6 +46,12 @@ public class TradeOrderPageReqVO extends PageParam {
     @Schema(description = "履约商家名称")
     private String merchantName;
 
+    @Schema(description = "履约商家编号")
+    private Long merchantId;
+
+    @Schema(description = "发货卡编号")
+    private Long shippingCardId;
+
     @Schema(description = "配送方式", example = "1")
     private Integer deliveryType;
 

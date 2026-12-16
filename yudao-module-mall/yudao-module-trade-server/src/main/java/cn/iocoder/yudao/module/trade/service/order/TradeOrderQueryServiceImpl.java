@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.promotion.api.combination.CombinationRecordApi;
 import cn.iocoder.yudao.module.member.api.user.dto.MemberUserRespDTO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsTraceRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderPageReqVO;
+import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderFilterOptionsRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderSummaryRespVO;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderPageReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.delivery.DeliveryExpressDO;
@@ -83,6 +84,28 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
             return Map.of();
         }
         return combinationRecordApi.getStatusesByOrderIds(ids).getCheckedData();
+    }
+
+    @Override
+    public TradeOrderFilterOptionsRespVO getOrderFilterOptions(Long merchantId) {
+        Map<Long, TradeOrderFilterOptionsRespVO.MerchantOption> merchants = new LinkedHashMap<>();
+        Map<Long, TradeOrderFilterOptionsRespVO.ShippingCardOption> cards = new LinkedHashMap<>();
+        for (TradeOrderSubDO sub : tradeOrderSubMapper.selectFilterOptions()) {
+            if (sub.getMerchantId() == null) {
+                continue;
+            }
+            String merchantName = StrUtil.blankToDefault(sub.getMerchantName(), "商家 #" + sub.getMerchantId());
+            merchants.putIfAbsent(sub.getMerchantId(), new TradeOrderFilterOptionsRespVO.MerchantOption()
+                    .setId(sub.getMerchantId()).setName(merchantName));
+            if (sub.getShippingCardId() != null && (merchantId == null || merchantId.equals(sub.getMerchantId()))) {
+                cards.putIfAbsent(sub.getShippingCardId(), new TradeOrderFilterOptionsRespVO.ShippingCardOption()
+                        .setId(sub.getShippingCardId())
+                        .setName(StrUtil.blankToDefault(sub.getShippingCardName(), "发货卡 #" + sub.getShippingCardId()))
+                        .setMerchantId(sub.getMerchantId()).setMerchantName(merchantName));
+            }
+        }
+        return new TradeOrderFilterOptionsRespVO().setMerchants(new ArrayList<>(merchants.values()))
+                .setShippingCards(new ArrayList<>(cards.values()));
     }
 
     // =================== Order ===================

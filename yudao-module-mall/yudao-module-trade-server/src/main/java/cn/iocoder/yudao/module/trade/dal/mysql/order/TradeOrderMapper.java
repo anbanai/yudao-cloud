@@ -68,9 +68,9 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
                 .inIfPresent(TradeOrderDO::getPickUpStoreId, reqVO.getPickUpStoreIds())
                 .likeIfPresent(TradeOrderDO::getPickUpVerifyCode, reqVO.getPickUpVerifyCode())
                 .betweenIfPresent(TradeOrderDO::getCreateTime, reqVO.getCreateTime())
-                .apply(cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getMerchantName()),
-                        "EXISTS (SELECT 1 FROM trade_order_sub sub WHERE sub.order_id = trade_order.id " +
-                                "AND sub.deleted = FALSE AND sub.merchant_name LIKE {0})", "%" + reqVO.getMerchantName() + "%")
+                .apply(hasFulfillmentFilter(reqVO), fulfillmentFilterSql("trade_order", reqVO),
+                        reqVO.getMerchantId(), reqVO.getShippingCardId(),
+                        cn.hutool.core.util.StrUtil.isBlank(reqVO.getMerchantName()) ? null : "%" + reqVO.getMerchantName() + "%")
                 .apply(cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getProductName()),
                         "EXISTS (SELECT 1 FROM trade_order_item toi WHERE toi.order_id = trade_order.id " +
                                 "AND toi.spu_name LIKE {0})", "%" + reqVO.getProductName() + "%")
@@ -83,6 +83,25 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
                 .apply(cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getSubNo()),
                         "EXISTS (SELECT 1 FROM trade_order_sub tos WHERE tos.order_id = trade_order.id " +
                                 "AND tos.no LIKE {0})", "%" + reqVO.getSubNo() + "%"));
+    }
+
+    static boolean hasFulfillmentFilter(TradeOrderPageReqVO reqVO) {
+        return reqVO.getMerchantId() != null || reqVO.getShippingCardId() != null
+                || cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getMerchantName());
+    }
+
+    static String fulfillmentFilterSql(String orderAlias, TradeOrderPageReqVO reqVO) {
+        String sql = "EXISTS (SELECT 1 FROM trade_order_sub sub WHERE sub.order_id = " + orderAlias
+                + ".id AND sub.deleted = FALSE"
+                + " AND ({0} IS NULL OR sub.merchant_id = {0})"
+                + " AND ({1} IS NULL OR sub.shipping_card_id = {1})"
+                + " AND ({2} IS NULL OR sub.merchant_name LIKE {2})";
+        if (TradeOrderStatusEnum.isUndelivered(reqVO.getStatus())) {
+            sql += " AND sub.status = 10 AND EXISTS (SELECT 1 FROM trade_order_item item"
+                    + " WHERE item.sub_order_id = sub.id AND item.deleted = FALSE"
+                    + " AND COALESCE(item.after_sale_status, 0) = 0)";
+        }
+        return sql + ")";
     }
 
     // TODO @疯狂：如果用 map 返回，要不这里直接用 TradeOrderSummaryRespVO 返回？也算合理，就当  sql 查询出这么个玩意~~
@@ -105,9 +124,9 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
                 .inIfPresent(TradeOrderDO::getPickUpStoreId, reqVO.getPickUpStoreIds())
                 .likeIfPresent(TradeOrderDO::getPickUpVerifyCode, reqVO.getPickUpVerifyCode())
                 .betweenIfPresent(TradeOrderDO::getCreateTime, reqVO.getCreateTime())
-                .apply(cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getMerchantName()),
-                        "EXISTS (SELECT 1 FROM trade_order_sub sub WHERE sub.order_id = t.id " +
-                                "AND sub.deleted = FALSE AND sub.merchant_name LIKE {0})", "%" + reqVO.getMerchantName() + "%")
+                .apply(hasFulfillmentFilter(reqVO), fulfillmentFilterSql("t", reqVO),
+                        reqVO.getMerchantId(), reqVO.getShippingCardId(),
+                        cn.hutool.core.util.StrUtil.isBlank(reqVO.getMerchantName()) ? null : "%" + reqVO.getMerchantName() + "%")
                 .apply(cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getProductName()),
                         "EXISTS (SELECT 1 FROM trade_order_item toi WHERE toi.order_id = t.id " +
                                 "AND toi.spu_name LIKE {0})", "%" + reqVO.getProductName() + "%")
