@@ -26,7 +26,8 @@ class LogisticsLabelNormalizerTest {
             assertThat(doc.getNumberOfPages()).isGreaterThan(3);
             assertThat(doc.getPage(0).hasContents()).isFalse();
             String text = new PDFTextStripper().getText(doc);
-            assertThat(text).contains("商品50", "100 件", "250.00", "轻放", "SF123");
+            assertThat(text).contains("商品50", "订单 1 笔  商品 100 件  编号:25000", "轻放", "SF123");
+            assertThat(text).doesNotContain("单价", "商品总价", "250.00");
         }
     }
 

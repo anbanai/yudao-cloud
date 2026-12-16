@@ -8,7 +8,6 @@ import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.springframework.stereotype.Component;
 
 import java.io.*;
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -53,10 +52,10 @@ public class LogisticsLabelNormalizer {
                 String specs = item.getProperties() == null ? "" : item.getProperties().stream()
                         .map(TradeOrderItemDO.Property::getValueName).filter(Objects::nonNull)
                         .collect(Collectors.joining(" / "));
-                wrap(item.getSpuName() + " " + specs + "  ×" + count + "  单价 " + money(unitPrice),
+                wrap(item.getSpuName() + (specs.isEmpty() ? "" : " " + specs),
                         font, paper.getWidth(), lines);
             }
-            wrap("订单 1 笔  商品 " + quantity + " 件  商品总价 " + money(amount), font, paper.getWidth(), lines);
+            wrap("订单 1 笔  商品 " + quantity + " 件  编号:" + amount, font, paper.getWidth(), lines);
             if (buyerRemark != null && !buyerRemark.isBlank()) {
                 wrap("买家留言  " + buyerRemark, font, paper.getWidth(), lines);
             }
@@ -85,10 +84,6 @@ public class LogisticsLabelNormalizer {
         } catch (IOException e) {
             throw new IllegalArgumentException("电子面单文件处理失败", e);
         }
-    }
-
-    private static String money(long cents) {
-        return "￥" + BigDecimal.valueOf(cents, 2).toPlainString();
     }
 
     private static void wrap(String text, PDType0Font font, float pageWidth, List<String> lines) throws IOException {
