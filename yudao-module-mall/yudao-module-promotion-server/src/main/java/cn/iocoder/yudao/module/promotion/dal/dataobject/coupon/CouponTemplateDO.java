@@ -115,6 +115,8 @@ public class CouponTemplateDO extends BaseDO {
      * 枚举 {@link PromotionProductScopeEnum}
      */
     private Integer productScope;
+    /** 通用券适用商品，见 {@link cn.iocoder.yudao.module.promotion.enums.coupon.CouponGeneralProductScopeEnum} */
+    private Integer generalProductScope;
     /**
      * 商品范围编号的数组
      */

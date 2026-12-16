@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.promotion.convert.coupon.CouponTemplateConvert;
 import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponTemplateDO;
 import cn.iocoder.yudao.module.promotion.dal.mysql.coupon.CouponTemplateMapper;
 import cn.iocoder.yudao.module.promotion.enums.common.PromotionProductScopeEnum;
+import cn.iocoder.yudao.module.promotion.enums.coupon.CouponGeneralProductScopeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTakeTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTypeEnum;
 import jakarta.annotation.Resource;
@@ -65,12 +66,11 @@ public class CouponTemplateServiceImpl implements CouponTemplateService {
         // 校验发放数量不能小于每人限领数量（仅在 CouponTakeTypeEnum.USER 用户领取时）
         validateTotalCountNotLessThanTakeLimitCount(createReqVO.getTakeType(), createReqVO.getTotalCount(),
                 createReqVO.getTakeLimitCount());
-        // 校验商品范围
-        validateProductScope(createReqVO.getProductScope(), createReqVO.getProductScopeValues());
         validateExchange(createReqVO);
         // 插入
         CouponTemplateDO couponTemplate = CouponTemplateConvert.INSTANCE.convert(createReqVO)
                 .setStatus(CommonStatusEnum.ENABLE.getStatus());
+        validateAndNormalizeProductScope(couponTemplate, null);
         if (couponTemplate.getStackWithPromotion() == null) {
             couponTemplate.setStackWithPromotion(true);
         }
@@ -94,12 +94,10 @@ public class CouponTemplateServiceImpl implements CouponTemplateService {
                 && updateReqVO.getTotalCount() < couponTemplate.getTakeCount()) {
             throw exception(COUPON_TEMPLATE_TOTAL_COUNT_TOO_SMALL, couponTemplate.getTakeCount());
         }
-        // 校验商品范围
-        validateProductScope(updateReqVO.getProductScope(), updateReqVO.getProductScopeValues());
-
         validateExchange(updateReqVO);
         // 更新
         CouponTemplateDO updateObj = CouponTemplateConvert.INSTANCE.convert(updateReqVO);
+        validateAndNormalizeProductScope(updateObj, couponTemplate);
         normalizeRegistrationTemplate(updateObj);
         setStackLimit(updateObj);
         couponTemplateMapper.updateById(updateObj);
@@ -154,11 +152,26 @@ public class CouponTemplateServiceImpl implements CouponTemplateService {
         }
     }
 
-    private void validateProductScope(Integer productScope, List<Long> productScopeValues) {
-        if (Objects.equals(PromotionProductScopeEnum.SPU.getScope(), productScope)) {
-            productSpuApi.validateSpuList(productScopeValues).checkError();
-        } else if (Objects.equals(PromotionProductScopeEnum.CATEGORY.getScope(), productScope)) {
-            productCategoryApi.validateCategoryList(productScopeValues).checkError();
+    private void validateAndNormalizeProductScope(CouponTemplateDO template, CouponTemplateDO existing) {
+        Integer productScope = template.getProductScope();
+        boolean general = PromotionProductScopeEnum.isAll(productScope) && !CouponTypeEnum.isExchange(template.getCouponType());
+        if (general && template.getGeneralProductScope() == null && existing != null
+                && PromotionProductScopeEnum.isAll(existing.getProductScope())) {
+            // 旧版后台不携带通用券子范围且会提交空数组。两个字段均留空，让 updateById 保留原规则。
+            template.setProductScopeValues(null);
+            return;
+        }
+        if (!general || template.getGeneralProductScope() == null) {
+            template.setGeneralProductScope(CouponGeneralProductScopeEnum.ALL.getScope());
+        }
+        if (PromotionProductScopeEnum.isAll(productScope)
+                && CouponGeneralProductScopeEnum.isAll(template.getGeneralProductScope())) {
+            // updateById 忽略 null，用空列表清除之前选中的商品。
+            template.setProductScopeValues(List.of());
+        } else if (PromotionProductScopeEnum.isCategory(productScope)) {
+            productCategoryApi.validateCategoryList(template.getProductScopeValues()).checkError();
+        } else {
+            productSpuApi.validateSpuList(template.getProductScopeValues()).checkError();
         }
     }
 

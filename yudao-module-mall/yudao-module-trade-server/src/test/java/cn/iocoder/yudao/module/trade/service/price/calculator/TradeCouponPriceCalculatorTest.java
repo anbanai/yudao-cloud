@@ -1,4 +1,5 @@
 package cn.iocoder.yudao.module.trade.service.price.calculator;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.promotion.api.coupon.CouponApi;
 import cn.iocoder.yudao.module.promotion.api.coupon.dto.CouponRespDTO;
 import cn.iocoder.yudao.module.trade.service.price.bo.*;
@@ -26,6 +27,54 @@ class TradeCouponPriceCalculatorTest {
  assertEquals(r.getEffectiveCouponIds(),cn.iocoder.yudao.module.trade.convert.order.TradeOrderConvert.INSTANCE.convert(r,null).getEffectiveCouponIds());
  }
  @Test void exchangeRequiresOneBoundSkuAndFullyDiscountsIt(){CouponRespDTO c=coupon(1).setCouponType(2).setExchangeSpuId(10L).setExchangeSkuId(20L);when(api.getCouponListByUserId(anyLong(),anyInt())).thenReturn(CommonResult.success(Collections.singletonList(c)));TradePriceCalculateRespBO r=result();calculator.calculate(new TradePriceCalculateReqBO().setUserId(1L).setCouponId(1L),r);assertEquals(0,r.getPrice().getPayPrice());TradePriceCalculateRespBO wrong=result();wrong.getItems().get(0).setSkuId(21L);assertThrows(RuntimeException.class,()->calculator.calculate(new TradePriceCalculateReqBO().setUserId(1L).setCouponId(1L),wrong));}
+
+    @Test
+    void generalCoupon_includeAndExcludeApplyOnlyToEligibleSpus() {
+        for (int mode : List.of(2, 3)) {
+            var coupon = generalCoupon(mode, mode == 2 ? 10L : 11L).setUsePrice(1000).setDiscountPrice(1300);
+            when(api.getCouponListByUserId(1L, 1)).thenReturn(CommonResult.success(List.of(coupon)));
+            var order = result();
+            order.getItems().add(result().getItems().get(0).setSpuId(11L).setSkuId(21L));
+            calculator.calculate(new TradePriceCalculateReqBO().setUserId(1L).setCouponId(1L), order);
+            assertEquals(List.of(1L), order.getEffectiveCouponIds());
+            assertEquals(List.of(1000, 0), order.getItems().stream().map(i -> i.getCouponPrice()).toList());
+            assertEquals(1000, order.getPrice().getPayPrice());
+        }
+    }
+
+    @Test
+    void generalCoupon_excludedSpuDoesNotMeetThresholdOrReceivePercentageDiscount() {
+        var discount = generalCoupon(3, 11L).setDiscountType(2).setDiscountPercent(80);
+        var tooExpensive = generalCoupon(2, 10L).setId(2L).setUsePrice(1500);
+        when(api.getCouponListByUserId(1L, 1)).thenReturn(CommonResult.success(List.of(discount, tooExpensive)));
+        var order = result();
+        order.getItems().add(result().getItems().get(0).setSpuId(11L).setSkuId(21L));
+        calculator.calculate(new TradePriceCalculateReqBO().setUserId(1L).setCouponIds(List.of(1L, 2L))
+                .setStrictCouponSelection(false), order);
+        assertEquals(List.of(1L), order.getEffectiveCouponIds());
+        assertFalse(order.getCoupons().get(1).getMatch());
+        assertTrue(order.getCouponExclusionReasons().get(2L).contains("5.00"));
+        assertEquals(List.of(200, 0), order.getItems().stream().map(i -> i.getCouponPrice()).toList());
+    }
+
+    @Test
+    void generalCoupon_cannotBeForcedOntoIneligibleOrder() {
+        for (var coupon : List.of(generalCoupon(2, 11L), generalCoupon(3, 10L),
+                generalCoupon(3, 11L).setProductScopeValues(List.of()), generalCoupon(99, 11L))) {
+            when(api.getCouponListByUserId(1L, 1)).thenReturn(CommonResult.success(List.of(coupon)));
+            var request = new TradePriceCalculateReqBO().setUserId(1L).setCouponId(1L).setStrictCouponSelection(false);
+            var quote = result();
+            calculator.calculate(request, quote);
+            assertFalse(quote.getCoupons().get(0).getMatch());
+            assertTrue(quote.getEffectiveCouponIds().isEmpty());
+            assertThrows(ServiceException.class,
+                    () -> calculator.calculate(request.setStrictCouponSelection(true), result()));
+        }
+    }
+
+    private CouponRespDTO generalCoupon(int mode, long spuId) {
+        return coupon(1).setGeneralProductScope(mode).setProductScopeValues(List.of(spuId));
+    }
 
     @Test
     void testCalculate_couponAvailabilityWithMemberDiscount() {

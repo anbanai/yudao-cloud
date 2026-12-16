@@ -76,6 +76,8 @@ public class CouponRespDTO {
      * 商品范围
      */
     private Integer productScope;
+    /** 通用券适用商品，见 {@link cn.iocoder.yudao.module.promotion.enums.coupon.CouponGeneralProductScopeEnum} */
+    private Integer generalProductScope;
     /**
      * 商品范围编号的数组
      */

@@ -107,6 +107,8 @@ public class CouponDO extends BaseDO {
      * 枚举 {@link PromotionProductScopeEnum}
      */
     private Integer productScope;
+    /** 领取时的通用券适用商品规则，冗余 {@link CouponTemplateDO#getGeneralProductScope()} */
+    private Integer generalProductScope;
     /**
      * 商品范围编号的数组
      *

@@ -135,6 +135,33 @@ class CouponMarketingIntegrationTest extends BaseDbUnitTest {
  }
 
     @Test
+    void generalCoupon_changingOnlyModeInvalidatesBatchPreview() {
+        templates.updateById(new CouponTemplateDO().setGeneralProductScope(2)
+                .setId(1L).setProductScopeValues(List.of(11L)));
+        var preview = batches.preview(req("scope-change"), 9L);
+        templates.updateById(new CouponTemplateDO().setGeneralProductScope(3).setId(1L));
+
+        assertEquals(2, batches.submit(preview.getId(), 9L).getStatus());
+        assertEquals(0L, mapper.selectCount());
+    }
+
+    @Test
+    void generalCoupon_keepsIssuedScopeWhenTemplateChanges() {
+        var update = new CouponTemplateDO().setGeneralProductScope(3)
+                .setId(1L).setProductScopeValues(List.of(11L, 12L));
+        templates.updateById(update);
+        Long id = coupons.takeCouponByAdmin(1L, Collections.singleton(1L)).get(1L).get(0);
+        templates.updateById(new CouponTemplateDO().setGeneralProductScope(2)
+                .setId(1L).setProductScopeValues(List.of(13L)));
+
+        var issued = coupons.getCouponList(1L, 1).get(0);
+        assertEquals(id, issued.getId());
+        assertEquals(1, issued.getProductScope());
+        assertEquals(3, issued.getGeneralProductScope());
+        assertEquals(List.of(11L, 12L), issued.getProductScopeValues());
+    }
+
+    @Test
     void unusedCouponUsesCurrentStackingFlagsAndIssuedDiscount() {
         Long id = coupons.takeCouponByAdmin(1L, Collections.singleton(1L)).get(1L).get(0);
         jdbc.update("UPDATE promotion_coupon_template SET can_stack=true, stack_with_promotion=true, discount_price=900 WHERE id=1");

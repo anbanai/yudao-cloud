@@ -5,6 +5,7 @@ import cn.hutool.core.util.ObjectUtil;
 import cn.iocoder.yudao.framework.common.validation.InEnum;
 import cn.iocoder.yudao.module.promotion.enums.common.PromotionDiscountTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.common.PromotionProductScopeEnum;
+import cn.iocoder.yudao.module.promotion.enums.coupon.CouponGeneralProductScopeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTakeTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTemplateValidityTypeEnum;
 import com.fasterxml.jackson.annotation.JsonFormat;
@@ -19,7 +20,6 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Objects;
 
 import static cn.iocoder.yudao.framework.common.util.date.DateUtils.FORMAT_YEAR_MONTH_DAY_HOUR_MINUTE_SECOND;
 import static cn.iocoder.yudao.framework.common.util.date.DateUtils.TIME_ZONE_DEFAULT;
@@ -85,7 +85,11 @@ public class CouponTemplateBaseVO {
     @InEnum(PromotionProductScopeEnum.class)
     private Integer productScope;
 
-    @Schema(description = "商品范围编号的数组", example = "[1, 3]")
+    @Schema(description = "通用券适用商品：1 全部商品可用，2 指定商品可用，3 指定商品不可用。省略时新建默认全部，修改通用券保留原范围", example = "1")
+    @InEnum(CouponGeneralProductScopeEnum.class)
+    private Integer generalProductScope;
+
+    @Schema(description = "商品范围编号的数组，通用券限制商品时传 SPU 编号", example = "[1, 3]")
     private List<Long> productScopeValues;
 
     @Schema(description = "生效日期类型", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
@@ -126,11 +130,25 @@ public class CouponTemplateBaseVO {
     @Schema(description = "折扣上限", example = "100") // 单位：分，仅在 discountType 为 PERCENT 使用
     private Integer discountLimitPrice;
 
-    @AssertTrue(message = "商品范围编号的数组不能为空")
+    private boolean requiresProductScopeValues() {
+        return !PromotionProductScopeEnum.isAll(productScope) || !CouponGeneralProductScopeEnum.isAll(generalProductScope);
+    }
+
+    @AssertTrue(message = "请至少选择一个有效的商品或分类")
     @JsonIgnore
     public boolean isProductScopeValuesValid() {
-        return Objects.equals(productScope, PromotionProductScopeEnum.ALL.getScope()) // 全部范围时，可以为空
-                || CollUtil.isNotEmpty(productScopeValues);
+        if (!requiresProductScopeValues()) {
+            return true;
+        }
+        return CollUtil.isNotEmpty(productScopeValues) && productScopeValues.stream().allMatch(id -> id != null && id > 0);
+    }
+
+    @AssertTrue(message = "选择的商品过多，请减少数量后重试")
+    @JsonIgnore
+    public boolean isProductScopeStorageLengthValid() {
+        // 模板和已发券的 product_scope_values 均为 varchar(500)，按 LongListTypeHandler 的逗号分隔格式校验。
+        return !requiresProductScopeValues() || CollUtil.isEmpty(productScopeValues)
+                || CollUtil.join(productScopeValues, ",").length() <= 500;
     }
 
     @AssertTrue(message = "生效开始时间不能为空")

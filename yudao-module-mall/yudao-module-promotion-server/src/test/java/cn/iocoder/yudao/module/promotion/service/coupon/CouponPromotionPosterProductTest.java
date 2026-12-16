@@ -40,6 +40,41 @@ class CouponPromotionPosterProductTest {
     }
 
     @Test
+    void generalCoupon_skipsUnavailableProductsBeforePickingThree() {
+        List<Long> ids = List.of(6L, 7L, 8L, 9L, 10L);
+        var template = new CouponTemplateDO().setGeneralProductScope(2)
+                .setProductScope(1).setProductScopeValues(ids);
+        when(templateMapper.selectById(1L)).thenReturn(template);
+        ProductSpuRespDTO soldOut = spu(7L, "七", "7.png");
+        soldOut.setStock(0);
+        when(productSpuApi.getAvailableSpuList(ids)).thenReturn(CommonResult.success(List.of(
+                soldOut, spu(8L, "八", "8.png"), spu(9L, "九", "9.png"), spu(10L, "十", "10.png"))));
+
+        assertEquals(List.of(8L, 9L, 10L), service.getPosterProducts(1L).stream().map(p -> p.getId()).toList());
+    }
+
+    @Test
+    void generalCoupon_skipsExcludedBestSellers() {
+        List<Long> excluded = java.util.stream.LongStream.rangeClosed(1, 100).boxed().toList();
+        var template = new CouponTemplateDO().setGeneralProductScope(3)
+                .setProductScope(1).setProductScopeValues(excluded);
+        when(templateMapper.selectById(1L)).thenReturn(template);
+        when(productSpuApi.getTopAvailableSpuListExcluding(excluded, 3)).thenReturn(CommonResult.success(List.of(
+                spu(101L, "春茶", "101.png"), spu(102L, "秋茶", "102.png"), spu(103L, "冬茶", "103.png"))));
+        assertEquals(List.of(101L, 102L, 103L), service.getPosterProducts(1L).stream().map(p -> p.getId()).toList());
+    }
+
+    @Test
+    void generalCoupon_invalidRestrictionDoesNotLoadUnrestrictedSalesRanking() {
+        for (int mode : List.of(2, 3, 99)) {
+            when(templateMapper.selectById(1L)).thenReturn(new CouponTemplateDO()
+                    .setGeneralProductScope(mode).setProductScope(1).setProductScopeValues(List.of()));
+            assertEquals(List.of(), service.getPosterProducts(1L));
+        }
+        verifyNoInteractions(productSpuApi);
+    }
+
+    @Test
     void generalCoupon_usesTopThreeActualSalesProducts() {
         when(templateMapper.selectById(2L)).thenReturn(new CouponTemplateDO()
                 .setId(2L).setCouponType(1).setProductScope(1).setProductScopeValues(List.of()));
@@ -65,7 +100,8 @@ class CouponPromotionPosterProductTest {
     @Test
     void exchangeCoupon_usesExchangeProduct() {
         when(templateMapper.selectById(4L)).thenReturn(new CouponTemplateDO()
-                .setId(4L).setCouponType(2).setProductScope(1).setExchangeSpuId(99L));
+                .setGeneralProductScope(3).setId(4L).setCouponType(2).setProductScope(1)
+                .setProductScopeValues(List.of(99L)).setExchangeSpuId(99L));
         when(productSpuApi.getSpuList(List.of(99L)))
                 .thenReturn(CommonResult.success(List.of(spu(99L, "兑换商品", "99.png"))));
 

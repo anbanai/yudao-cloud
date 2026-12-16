@@ -67,6 +67,9 @@ public class CouponBaseVO {
     @InEnum(PromotionProductScopeEnum.class)
     private Integer productScope;
 
+    @Schema(description = "通用券适用商品：1 全部商品可用，2 指定商品可用，3 指定商品不可用", example = "1")
+    private Integer generalProductScope;
+
     @Schema(description = "商品范围编号的数组", example = "1,3")
     private List<Long> productScopeValues;
     // ========== 使用规则 END ==========

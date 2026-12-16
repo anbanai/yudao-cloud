@@ -30,6 +30,9 @@ public class AppNewcomerCouponRespVO {
     private Integer discountLimitPrice;
     @Schema(description = "商品范围")
     private Integer productScope;
+
+    @Schema(description = "通用券适用商品：1 全部商品可用，2 指定商品可用，3 指定商品不可用", example = "1")
+    private Integer generalProductScope;
     @Schema(description = "商品范围编号")
     private List<Long> productScopeValues;
     @Schema(description = "有效期类型")
