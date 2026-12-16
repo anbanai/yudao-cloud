@@ -61,7 +61,7 @@ public class MemberYouzanImportController {
     }
 
     @PostMapping("/confirm")
-    @Operation(summary = "确认客户导入，生成可凭授权手机号领取的快照")
+    @Operation(summary = "确认客户导入，为匹配的现有会员更新积分和等级")
     @PreAuthorize("@ss.hasPermission('member:youzan-import:import')")
     public CommonResult<MemberYouzanImportService.ImportResult> confirm(@RequestParam("batchId") Long batchId) {
         return success(importService.confirm(batchId));

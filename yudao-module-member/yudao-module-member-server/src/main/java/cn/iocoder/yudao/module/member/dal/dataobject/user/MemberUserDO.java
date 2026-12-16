@@ -135,7 +135,6 @@ public class MemberUserDO extends TenantBaseDO {
      * 关联 {@link MemberLevelDO#getId()} 字段
      */
     private Long levelId;
-    private Long recoveredFloorLevelId;
     /** Lifetime net paid consumption in fen, used for tier upgrades and internal reporting. */
     private Long lifetimeConsumption;
     /** Start of the current membership-tier retention cycle. */

@@ -15,7 +15,6 @@ import cn.iocoder.yudao.module.member.service.level.MemberLevelService;
 import cn.iocoder.yudao.module.member.service.user.MemberUserService;
 import cn.iocoder.yudao.module.member.service.config.MemberConfigService;
 import cn.iocoder.yudao.module.member.dal.dataobject.config.MemberConfigDO;
-import cn.iocoder.yudao.module.member.service.youzan.YouzanAssetClaimService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -43,8 +42,6 @@ class AppMemberBenefitsControllerTest extends BaseMockitoUnitTest {
     @Mock private MemberConfigService configs;
     @Mock
     private MemberLevelService levels;
-    @Mock
-    private YouzanAssetClaimService claims;
     @Mock private MemberBenefitDefinitionMapper definitions;
     @Mock private MemberLevelBenefitMapper bindings;
     @Mock private MemberLevelRecordMapper levelRecords;
@@ -58,7 +55,7 @@ class AppMemberBenefitsControllerTest extends BaseMockitoUnitTest {
             ServiceException error = assertThrows(ServiceException.class, controller::getOverview);
 
             assertEquals(USER_NOT_EXISTS.getCode(), error.getCode());
-            verifyNoInteractions(levels, configs, definitions, bindings, levelRecords, claims);
+            verifyNoInteractions(levels, configs, definitions, bindings, levelRecords);
         }
     }
 
@@ -66,7 +63,6 @@ class AppMemberBenefitsControllerTest extends BaseMockitoUnitTest {
     void testOverview_memberWithoutLevelReturnsOrdinaryMembership() {
         MemberUserDO user = new MemberUserDO().setId(7L).setPoint(20);
         when(users.getUser(null)).thenReturn(user);
-        when(claims.hasCompletedRecovery(user)).thenReturn(true);
 
         var overview = controller.getOverview().getCheckedData();
 
@@ -74,7 +70,6 @@ class AppMemberBenefitsControllerTest extends BaseMockitoUnitTest {
         assertEquals("普通会员", overview.getLevelName());
         assertEquals(20, overview.getPoint());
         assertTrue(overview.getBenefits().isEmpty());
-        assertTrue(overview.isYouzanAssetsRecovered());
     }
 
     @org.junit.jupiter.api.Test
@@ -89,7 +84,6 @@ class AppMemberBenefitsControllerTest extends BaseMockitoUnitTest {
                 .popupEnabled(true).popupImageUrl("/member/benefit-popup.png").build()));
         when(bindings.selectList(any())).thenReturn(List.of());
         when(configs.getConfig()).thenReturn(MemberConfigDO.builder().levelReviewPeriodDays(365).build());
-        when(claims.hasCompletedRecovery(user)).thenReturn(false);
 
         AppMemberBenefitRespVO benefit = controller.getOverview().getCheckedData().getBenefits().get(0);
 
@@ -114,7 +108,6 @@ class AppMemberBenefitsControllerTest extends BaseMockitoUnitTest {
         when(definitions.selectList(any())).thenReturn(List.of());
         when(bindings.selectList(any())).thenReturn(List.of());
         when(configs.getConfig()).thenReturn(MemberConfigDO.builder().levelReviewPeriodDays(365).build());
-        when(claims.hasCompletedRecovery(user)).thenReturn(false);
 
         assertEquals(periodStart.plusDays(365), controller.getOverview().getCheckedData().getLevelExpireTime());
     }

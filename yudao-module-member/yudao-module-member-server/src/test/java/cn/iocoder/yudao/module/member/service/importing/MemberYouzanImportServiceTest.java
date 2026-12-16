@@ -6,10 +6,13 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.member.dal.dataobject.importing.MemberYouzanImportBatchDO;
 import cn.iocoder.yudao.module.member.dal.dataobject.importing.MemberYouzanPointSnapshotDO;
 import cn.iocoder.yudao.module.member.dal.dataobject.level.MemberLevelDO;
+import cn.iocoder.yudao.module.member.dal.dataobject.user.MemberUserDO;
 import cn.iocoder.yudao.module.member.dal.mysql.importing.MemberYouzanImportBatchMapper;
 import cn.iocoder.yudao.module.member.dal.mysql.importing.MemberYouzanPointSnapshotMapper;
 import cn.iocoder.yudao.module.member.dal.mysql.level.MemberLevelMapper;
-import cn.iocoder.yudao.module.member.service.youzan.YouzanAssetClaimService;
+import cn.iocoder.yudao.module.member.service.level.MemberLevelService;
+import cn.iocoder.yudao.module.member.service.point.MemberPointRecordService;
+import cn.iocoder.yudao.module.member.service.user.MemberUserService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -30,15 +33,11 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class MemberYouzanImportServiceTest {
-    private void stubPendingAssignment(MemberYouzanImportService service, MemberYouzanPointSnapshotMapper snapshots) {
-        var claims = mock(YouzanAssetClaimService.class);
-        ReflectionTestUtils.setField(service, "assetClaims", claims);
-        when(snapshots.insert(any(MemberYouzanPointSnapshotDO.class))).thenAnswer(call -> {
-            call.getArgument(0, MemberYouzanPointSnapshotDO.class).setId(1L);
-            return 1;
-        });
-        when(claims.applyImportedSnapshot(eq(1L), anyString()))
-                .thenReturn(YouzanAssetClaimService.BoundSnapshotResult.NOT_BOUND);
+
+    private MemberUserDO member(String mobile) {
+        MemberUserDO member = new MemberUserDO().setId(7L).setMobile(mobile).setStatus(0).setPoint(10);
+        member.setTenantId(1L);
+        return member;
     }
 
     @Test
@@ -91,17 +90,30 @@ class MemberYouzanImportServiceTest {
         var service = new MemberYouzanImportService();
         ReflectionTestUtils.setField(service, "batchMapper", batches);
         ReflectionTestUtils.setField(service, "snapshotMapper", snapshots);
-        stubPendingAssignment(service, snapshots);
         ReflectionTestUtils.setField(service, "levelMapper", levels);
         ReflectionTestUtils.setField(service, "jdbc", jdbc);
         ReflectionTestUtils.setField(service, "hashSecret", "synthetic-only");
+        var memberUsers = mock(MemberUserService.class);
+        var pointRecords = mock(MemberPointRecordService.class);
+        var memberLevels = mock(MemberLevelService.class);
+        when(memberUsers.getUserByMobile(anyString())).thenAnswer(call -> member((String) call.getArgument(0)));
+        when(memberUsers.getUserForUpdate(7L)).thenAnswer(call -> member("13800000001"));
+        ReflectionTestUtils.setField(service, "memberUserService", memberUsers);
+        ReflectionTestUtils.setField(service, "pointRecordService", pointRecords);
+        ReflectionTestUtils.setField(service, "levelService", memberLevels);
         var saved = new AtomicReference<MemberYouzanImportBatchDO>();
         when(batches.insert(any(MemberYouzanImportBatchDO.class))).thenAnswer(call -> {
             MemberYouzanImportBatchDO batch = call.getArgument(0);
             batch.setId(21L); saved.set(batch); return 1;
         });
+        when(snapshots.insert(any(MemberYouzanPointSnapshotDO.class))).thenAnswer(call -> {
+            ((MemberYouzanPointSnapshotDO) call.getArgument(0)).setId(301L);
+            return 1;
+        });
         when(levels.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(
-                MemberLevelDO.builder().id(1L).name("合成等级1").build()));
+                MemberLevelDO.builder().id(1L).name("合成等级1").status(0).level(1).build()));
+        when(levels.selectById(1L)).thenReturn(MemberLevelDO.builder().id(1L).name("合成等级1")
+                .status(0).level(1).build());
         TenantContextHolder.setTenantId(1L);
         when(jdbc.queryForList(anyString(), eq(Long.class), eq(1L), eq(9L), eq(2L))).thenReturn(List.of(2L));
         var levelRow = new ArrayList<>(Collections.nCopies(YouzanCustomerImportRules.HEADERS.size(), ""));
@@ -132,8 +144,11 @@ class MemberYouzanImportServiceTest {
             verify(snapshots).insert(snapshot.capture());
             assertEquals(35, snapshot.getValue().getLegacyPoints());
             assertEquals("13800000001", snapshot.getValue().getEncryptedMobile());
+            assertNull(snapshot.getValue().getRestoreStatus()); // Leave the legacy column at its database default.
             assertFalse(snapshot.getValue().getUpdateLevel());
             assertNull(snapshot.getValue().getMappedLevelId());
+            verify(pointRecords).createPointRecord(7L, 35,
+                    cn.iocoder.yudao.module.member.enums.point.MemberPointBizTypeEnum.YOUZAN_IMPORT, "301");
         } finally {
             TenantContextHolder.clear();
         }
@@ -148,19 +163,33 @@ class MemberYouzanImportServiceTest {
         var service = new MemberYouzanImportService();
         ReflectionTestUtils.setField(service, "batchMapper", batches);
         ReflectionTestUtils.setField(service, "snapshotMapper", snapshots);
-        stubPendingAssignment(service, snapshots);
         ReflectionTestUtils.setField(service, "levelMapper", levels);
         ReflectionTestUtils.setField(service, "jdbc", jdbc);
         ReflectionTestUtils.setField(service, "hashSecret", "synthetic-only");
+        var memberUsers = mock(MemberUserService.class);
+        var pointRecords = mock(MemberPointRecordService.class);
+        var memberLevels = mock(MemberLevelService.class);
+        when(memberUsers.getUserByMobile(anyString())).thenAnswer(call -> member((String) call.getArgument(0)));
+        when(memberUsers.getUserForUpdate(7L)).thenAnswer(call -> member("13800000001"));
+        ReflectionTestUtils.setField(service, "memberUserService", memberUsers);
+        ReflectionTestUtils.setField(service, "pointRecordService", pointRecords);
+        ReflectionTestUtils.setField(service, "levelService", memberLevels);
         var saved = new AtomicReference<MemberYouzanImportBatchDO>();
         when(batches.insert(any(MemberYouzanImportBatchDO.class))).thenAnswer(call -> {
             MemberYouzanImportBatchDO batch = call.getArgument(0);
             batch.setId(12L); saved.set(batch); return 1;
         });
+        when(snapshots.insert(any(MemberYouzanPointSnapshotDO.class))).thenAnswer(call -> {
+            ((MemberYouzanPointSnapshotDO) call.getArgument(0)).setId(302L);
+            return 1;
+        });
         when(batches.selectByIdForUpdate(12L)).thenAnswer(call -> saved.get());
         when(jdbc.queryForList(anyString(), eq(Long.class), eq(1L), eq(9L), eq(2L))).thenReturn(List.of(2L));
         when(levels.selectList(any(LambdaQueryWrapper.class))).thenReturn(IntStream.rangeClosed(1, 5)
-                .mapToObj(index -> MemberLevelDO.builder().id((long) index).name("合成等级" + index).build()).toList());
+                .mapToObj(index -> MemberLevelDO.builder().id((long) index).name("合成等级" + index)
+                        .status(0).level(index).build()).toList());
+        when(levels.selectById(1L)).thenReturn(MemberLevelDO.builder().id(1L).name("合成等级1")
+                .status(0).level(1).build());
         TenantContextHolder.setTenantId(1L);
         try (var security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(2L);
@@ -187,9 +216,13 @@ class MemberYouzanImportServiceTest {
             var confirmed = service.confirm(12L);
             assertEquals(1, confirmed.importedRows());
             assertEquals("确认后按手机号匹配会员", result.rows().get(0).outcome());
-            assertEquals(new MemberYouzanImportService.PreviewRow(2, "138****0001", 7, "合成等级1", "未匹配到会员，已保存待验证资产"),
+            assertEquals(new MemberYouzanImportService.PreviewRow(2, "138****0001", 7, "合成等级1", "已导入现有会员"),
                     confirmed.rows().get(0));
             assertEquals(result.rows().subList(1, 6), confirmed.rows().subList(1, 6));
+            verify(pointRecords).createPointRecord(7L, 7,
+                    cn.iocoder.yudao.module.member.enums.point.MemberPointBizTypeEnum.YOUZAN_IMPORT, "302");
+            verify(memberLevels).updateUserLevel(argThat(request -> request.getId().equals(7L)
+                    && request.getLevelId().equals(1L) && request.getReason().equals("有赞会员导入")));
             assertEquals(confirmed, service.confirm(12L));
             when(batches.selectResult(12L)).thenReturn(saved.get());
             assertEquals(confirmed, service.getResult(12L));

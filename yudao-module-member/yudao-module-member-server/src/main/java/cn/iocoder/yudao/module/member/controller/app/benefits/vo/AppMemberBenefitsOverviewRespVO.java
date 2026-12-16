@@ -18,8 +18,6 @@ public class AppMemberBenefitsOverviewRespVO {
     private String levelIcon;
     private String levelBackgroundUrl;
     private LocalDateTime levelExpireTime;
-    @Schema(description = "当前会员绑定手机号的旧资产已恢复")
-    private boolean youzanAssetsRecovered;
     private Integer pointTradeGiveMultiplier = 1000;
     private Integer levelReviewPeriodDays;
     private List<AppMemberBenefitRespVO> benefits;

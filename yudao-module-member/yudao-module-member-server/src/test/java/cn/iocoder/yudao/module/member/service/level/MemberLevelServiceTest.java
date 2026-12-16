@@ -5,7 +5,6 @@ import cn.iocoder.yudao.module.member.controller.admin.level.vo.level.MemberLeve
 import cn.iocoder.yudao.module.member.controller.admin.level.vo.level.MemberLevelUpdateReqVO;
 import cn.iocoder.yudao.module.member.controller.admin.user.vo.MemberUserUpdateLevelReqVO;
 import cn.iocoder.yudao.module.member.convert.level.MemberLevelConvert;
-import cn.iocoder.yudao.module.member.convert.user.MemberUserConvert;
 import cn.iocoder.yudao.module.member.dal.dataobject.level.MemberLevelRecordDO;
 import cn.iocoder.yudao.module.member.dal.dataobject.user.MemberUserDO;
 import cn.iocoder.yudao.module.member.dal.mysql.user.MemberUserMapper;
@@ -20,18 +19,15 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 @Import({MemberLevelServiceImpl.class, MemberExperienceRecordServiceImpl.class})
-class RecoveredLevelTest extends BaseDbUnitTest {
+class MemberLevelServiceTest extends BaseDbUnitTest {
     @Resource private MemberLevelService levels;
     @Resource private MemberUserMapper users;
     @Resource private javax.sql.DataSource dataSource;
-    @Resource private PlatformTransactionManager transactions;
     @MockBean private MemberUserService userService;
     @MockBean private MemberConfigService memberConfigService;
     @SpyBean private MemberExperienceRecordServiceImpl experienceRecords;
@@ -53,9 +49,6 @@ class RecoveredLevelTest extends BaseDbUnitTest {
                 .when(userService).updateUserLevel(eq(11L), anyLong(), anyInt());
     }
 
-    private void restore(long tier) {
-        new TransactionTemplate(transactions).executeWithoutResult(status -> levels.restoreHigherLevel(11L, tier));
-    }
 
     private void check(long tier, int growth) {
         MemberUserDO user = users.selectById(11L);
@@ -169,37 +162,8 @@ class RecoveredLevelTest extends BaseDbUnitTest {
         verifyNoInteractions(experienceRecords);
     }
 
-    @Test
-    void restoredFloorSurvivesEarnAndRefundUntilAnnualRetention() {
-        restore(37); restore(37);
-        check(37, 120);
-        verifyNoInteractions(experienceRecords);
-        verify(levelRecords).createLevelRecord(argThat(record -> record.getExperience() == 0 && record.getUserExperience() == 120));
-        levels.addExperience(11L, 1, MemberExperienceBizTypeEnum.SIGN_IN, "earn");
-        check(37, 121);
-        levels.addExperience(11L, 5000, MemberExperienceBizTypeEnum.ORDER_GIVE, "order");
-        check(23, 5121);
-        levels.addExperience(11L, 5100, MemberExperienceBizTypeEnum.ORDER_GIVE_CANCEL, "refund");
-        check(23, 21);
-    }
 
-    @Test
-    void refundDoesNotImmediatelyDowngradeOrdinaryAccount() {
-        restore(95);
-        check(42, 120);
-        assertNull(users.selectById(11L).getRecoveredFloorLevelId());
-        levels.addExperience(11L, 100, MemberExperienceBizTypeEnum.ORDER_GIVE_CANCEL, "refund");
-        check(42, 20);
-    }
 
-    @Test
-    void failedAuditRollsBackFloorAndLevel() {
-        doThrow(new IllegalStateException("synthetic audit failure")).when(levelRecords).createLevelRecord(any(MemberLevelRecordDO.class));
-        assertThrows(IllegalStateException.class, () -> restore(37));
-        check(42, 120);
-        assertNull(users.selectById(11L).getRecoveredFloorLevelId());
-        verifyNoInteractions(experienceRecords);
-    }
 
     @Test
     void configuredTiersExposeConsumptionThresholds() {
@@ -207,11 +171,5 @@ class RecoveredLevelTest extends BaseDbUnitTest {
         assertEquals(java.util.List.of(95L,42L,37L,23L,71L), list.stream().map(row -> row.getId()).toList());
         assertEquals(1000, list.get(2).getConsumptionThreshold());
         assertEquals(1000, list.get(2).getPointTradeGiveMultiplier());
-        restore(37);
-        var info = MemberUserConvert.INSTANCE.convert(users.selectById(11L), levels.getLevel(37L));
-        assertEquals(37L, info.getLevel().getId());
-        assertEquals(98, info.getLevel().getDiscountPercent());
-        assertEquals(120, info.getExperience());
-        assertEquals(30, info.getPoint());
     }
 }

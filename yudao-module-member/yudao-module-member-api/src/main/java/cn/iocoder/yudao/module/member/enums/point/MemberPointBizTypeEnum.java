@@ -18,6 +18,7 @@ public enum MemberPointBizTypeEnum implements ArrayValuable<Integer> {
 
     SIGN(1, "签到", "签到获得 {} 积分", true),
     ADMIN(2, "管理员修改", "管理员修改 {} 积分", true),
+    YOUZAN_IMPORT(3, "有赞会员导入", "有赞会员导入 {} 积分", true),
 
     ORDER_USE(11, "订单积分抵扣", "下单使用 {} 积分", false), // 下单时，扣减积分
     ORDER_USE_CANCEL(12, "订单积分抵扣（整单取消）", "订单取消，退还 {} 积分", true), // ORDER_USE 的取消

@@ -15,7 +15,6 @@ import cn.iocoder.yudao.module.member.dal.dataobject.user.MemberUserDO;
 import cn.iocoder.yudao.module.member.service.level.MemberLevelService;
 import cn.iocoder.yudao.module.member.service.user.MemberUserService;
 import cn.iocoder.yudao.module.member.service.config.MemberConfigService;
-import cn.iocoder.yudao.module.member.service.youzan.YouzanAssetClaimService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.validation.annotation.Validated;
@@ -50,8 +49,6 @@ public class AppMemberBenefitsController {
     @Resource
     private MemberLevelService levelService;
     @Resource
-    private YouzanAssetClaimService claimService;
-    @Resource
     private MemberBenefitDefinitionMapper benefitDefinitionMapper;
     @Resource
     private MemberLevelBenefitMapper levelBenefitMapper;
@@ -67,7 +64,6 @@ public class AppMemberBenefitsController {
         }
         MemberLevelDO level = levelService.getLevel(user.getLevelId());
         AppMemberBenefitsOverviewRespVO result = buildOverview(user, level);
-        result.setYouzanAssetsRecovered(claimService.hasCompletedRecovery(user));
         return success(result);
     }
 

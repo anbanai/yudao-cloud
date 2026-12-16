@@ -13,7 +13,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.context.ApplicationEventPublisher;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static org.mockito.Mockito.*;
@@ -23,12 +22,11 @@ class MemberMobileVerificationTest {
     @Mock MemberUserMapper users;
     @Mock SmsCodeApi sms;
     @Mock SocialClientApi weixin;
-    @Mock ApplicationEventPublisher events;
     @InjectMocks MemberUserServiceImpl service;
 
     @ParameterizedTest
     @CsvSource({"sms,1", "sms,0", "weixin,1", "weixin,0"})
-    void publishesOnlyAfterSavingVerifiedMobile(String channel, int updated) {
+    void savesVerifiedMobile(String channel, int updated) {
         String mobile = "13900000000";
         when(users.updateById(any(MemberUserDO.class))).thenReturn(updated);
         if ("sms".equals(channel)) {
@@ -47,6 +45,5 @@ class MemberMobileVerificationTest {
             service.updateUserMobileByWeixin(1L, request);
         }
         verify(users).updateById(argThat((MemberUserDO user) -> mobile.equals(user.getMobile())));
-        verify(events, times(updated)).publishEvent(new MemberMobileVerified(1L, mobile));
     }
 }

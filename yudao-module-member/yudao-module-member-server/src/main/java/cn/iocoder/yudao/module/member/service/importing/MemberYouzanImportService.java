@@ -1,10 +1,17 @@
 package cn.iocoder.yudao.module.member.service.importing;
 
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.member.controller.admin.user.vo.MemberUserUpdateLevelReqVO;
 import cn.iocoder.yudao.module.member.dal.dataobject.importing.MemberYouzanImportBatchDO;
 import cn.iocoder.yudao.module.member.dal.dataobject.importing.MemberYouzanPointSnapshotDO;
+import cn.iocoder.yudao.module.member.dal.dataobject.user.MemberUserDO;
 import cn.iocoder.yudao.module.member.dal.mysql.importing.MemberYouzanImportBatchMapper;
 import cn.iocoder.yudao.module.member.dal.mysql.importing.MemberYouzanPointSnapshotMapper;
+import cn.iocoder.yudao.module.member.enums.point.MemberPointBizTypeEnum;
+import cn.iocoder.yudao.module.member.service.level.MemberLevelService;
+import cn.iocoder.yudao.module.member.service.point.MemberPointRecordService;
+import cn.iocoder.yudao.module.member.service.user.MemberUserService;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import com.fasterxml.jackson.core.type.TypeReference;
 import jakarta.annotation.Resource;
@@ -24,7 +31,6 @@ import java.util.Objects;
 import java.util.Set;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.member.dal.mysql.level.MemberLevelMapper;
-import cn.iocoder.yudao.module.member.service.youzan.YouzanAssetClaimService;
 import cn.iocoder.yudao.module.member.dal.dataobject.level.MemberLevelDO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -40,8 +46,6 @@ public class MemberYouzanImportService {
     private static final int STATUS_PREVIEW = 0;
     private static final int STATUS_IMPORTED = 1;
     private static final int STATUS_EXPIRED = 2;
-    private static final int STATUS_PENDING_ASSIGNMENT = 3;
-    private static final int STATUS_MIGRATION_FAILED = 4;
     private static final int MAX_ROWS = 10_000;
 
     @Resource
@@ -51,7 +55,11 @@ public class MemberYouzanImportService {
     @Resource
     private MemberLevelMapper levelMapper;
     @Resource
-    private YouzanAssetClaimService assetClaims;
+    private MemberUserService memberUserService;
+    @Resource
+    private MemberPointRecordService pointRecordService;
+    @Resource
+    private MemberLevelService levelService;
     @Resource
     private JdbcTemplate jdbc;
     @Resource
@@ -83,10 +91,6 @@ public class MemberYouzanImportService {
             byName.put(name, byName.containsKey(name) ? null : level.getId());
         }
         return byName;
-    }
-
-    private String observed(MemberYouzanPointSnapshotDO snapshot) {
-        return snapshot == null ? "absent" : snapshot.getId() + ":" + snapshot.getSnapshotHash() + ":" + snapshot.getRestoreStatus();
     }
 
     public PreviewResult preview(MultipartFile file, Long merchantId) throws IOException {
@@ -157,7 +161,6 @@ public class MemberYouzanImportService {
                 item.setMappedLevelId(mappedLevelId);
                 item.setUpdatePoints(updatePoints);
                 item.setUpdateLevel(updateLevel);
-                item.setObserved("absent");
                 item.setRowNumber(index + 1);
                 payload.add(item);
             } else {
@@ -195,9 +198,6 @@ public class MemberYouzanImportService {
         if (batch.getStatus() == STATUS_IMPORTED) {
             return toImportResult(batch);
         }
-        if (isConfirmedStaging(batch)) {
-            return importSnapshots(batch);
-        }
         if (batch.getStatus() != STATUS_PREVIEW) {
             throw new IllegalStateException("预览状态已失效，请重新上传");
         }
@@ -210,24 +210,8 @@ public class MemberYouzanImportService {
         return importSnapshots(batch);
     }
 
-    /** Converts a previously confirmed batch within the migration worker's tenant context. */
-    @Transactional(rollbackFor = Exception.class)
-    public void migrateConfirmedBatch(long id) {
-        var batch = batchMapper.selectByIdForUpdate(id);
-        if (batch != null && Objects.equals(batch.getTenantId(), TenantContextHolder.getRequiredTenantId())
-                && isConfirmedStaging(batch)) {
-            importSnapshots(batch);
-        }
-    }
-
-    private boolean isConfirmedStaging(MemberYouzanImportBatchDO batch) {
-        return batch.getMerchantId() == null && (batch.getStatus() == STATUS_PENDING_ASSIGNMENT
-                || batch.getStatus() == STATUS_MIGRATION_FAILED);
-    }
-
     private ImportResult importSnapshots(MemberYouzanImportBatchDO batch) {
-        boolean direct = batch.getMerchantId() == null;
-        Map<Integer, String> directOutcomes = new HashMap<>();
+        Map<Integer, String> outcomes = new HashMap<>();
         List<SnapshotPayload> payload;
         try {
             payload = PAYLOAD_JSON.readValue(batch.getEncryptedPayload(), new TypeReference<>() { });
@@ -239,14 +223,11 @@ public class MemberYouzanImportService {
         int changed = 0;
         var levels = enabledLevels(true);
         for (SnapshotPayload item : payload) {
-            // Batch options are the authoritative, immutable confirmation choice. Legacy staged
-            // batches predate these payload fields and inherit their migrated batch defaults.
+            // Batch options are the authoritative, immutable confirmation choice.
             boolean batchUpdatesPoints = Boolean.TRUE.equals(batch.getUpdatePoints());
             boolean batchUpdatesLevel = Boolean.TRUE.equals(batch.getUpdateLevel());
-            boolean payloadUpdatesPoints = item.getUpdatePoints() == null && isConfirmedStaging(batch)
-                    ? batchUpdatesPoints : Boolean.TRUE.equals(item.getUpdatePoints());
-            boolean payloadUpdatesLevel = item.getUpdateLevel() == null && isConfirmedStaging(batch)
-                    ? batchUpdatesLevel : Boolean.TRUE.equals(item.getUpdateLevel());
+            boolean payloadUpdatesPoints = Boolean.TRUE.equals(item.getUpdatePoints());
+            boolean payloadUpdatesLevel = Boolean.TRUE.equals(item.getUpdateLevel());
             if (payloadUpdatesPoints != batchUpdatesPoints || payloadUpdatesLevel != batchUpdatesLevel) {
                 throw new IllegalStateException("批次资产选择与预览数据不一致，请重新预览");
             }
@@ -255,18 +236,47 @@ public class MemberYouzanImportService {
             String mobileHash = YouzanCustomerImportRules.keyedHash(item.getMobile(), hashSecret);
             String snapshotHash = fingerprint(item);
             MemberYouzanPointSnapshotDO existing = snapshotMapper.findBatchSnapshot(batch.getId(), batch.getMerchantId(), mobileHash, true);
-            if ((!isConfirmedStaging(batch) && item.getMappedLevelId() != null
-                    && !Objects.equals(levels.get(item.getFreeLevel()), item.getMappedLevelId()))) {
+            MemberYouzanPointSnapshotDO historical = existing == null
+                    ? snapshotMapper.findSource(batch.getMerchantId(), mobileHash, true) : null;
+            if (item.getMappedLevelId() != null
+                    && !Objects.equals(levels.get(item.getFreeLevel()), item.getMappedLevelId())) {
                 throw new IllegalStateException("预览后数据已变化，请重新预览");
             }
-            if (existing != null) {
-                boolean different = !snapshotHash.equals(existing.getSnapshotHash());
+            if (existing != null || historical != null) {
+                MemberYouzanPointSnapshotDO processed = existing != null ? existing : historical;
+                boolean different = !snapshotHash.equals(processed.getSnapshotHash());
                 if (different) {
                     changed++;
                 }
-                if (direct) {
-                    directOutcomes.put(item.getRowNumber(), different ? "来源快照已变化，仅报告" : "重复快照，跳过");
-                }
+                outcomes.put(item.getRowNumber(), different ? "历史快照已处理，跳过" : "重复快照，跳过");
+                skipped++;
+                continue;
+            }
+            MemberUserDO matchedUser = memberUserService.getUserByMobile(item.getMobile());
+            if (matchedUser == null) {
+                outcomes.put(item.getRowNumber(), "未匹配到现有会员，跳过");
+                skipped++;
+                continue;
+            }
+            MemberUserDO lockedUser = memberUserService.getUserForUpdate(matchedUser.getId());
+            if (lockedUser == null || !Objects.equals(lockedUser.getTenantId(), batch.getTenantId())
+                    || !Objects.equals(lockedUser.getMobile(), item.getMobile())) {
+                outcomes.put(item.getRowNumber(), "会员手机号已变化，跳过");
+                skipped++;
+                continue;
+            }
+            if (!CommonStatusEnum.isEnable(lockedUser.getStatus())) {
+                outcomes.put(item.getRowNumber(), "会员账号已停用，跳过");
+                skipped++;
+                continue;
+            }
+            // Serialize imports for the same member, then recheck the historical source. A
+            // different batch can have completed while this batch waited for the member lock.
+            historical = snapshotMapper.findSource(batch.getMerchantId(), mobileHash, true);
+            if (historical != null) {
+                boolean different = !snapshotHash.equals(historical.getSnapshotHash());
+                if (different) changed++;
+                outcomes.put(item.getRowNumber(), different ? "历史快照已处理，跳过" : "重复快照，跳过");
                 skipped++;
                 continue;
             }
@@ -281,22 +291,17 @@ public class MemberYouzanImportService {
             snapshot.setGrowthValue(item.getGrowthValue());
             snapshot.setFreeLevel(item.getFreeLevel());
             snapshot.setSnapshotHash(snapshotHash);
-            snapshot.setRestoreStatus(0);
             snapshot.setUpdatePoints(item.getUpdatePoints() == null || item.getUpdatePoints());
             snapshot.setUpdateLevel(item.getUpdateLevel() == null || item.getUpdateLevel());
             snapshotMapper.insert(snapshot);
-            var assignment = assetClaims.applyImportedSnapshot(snapshot.getId(), item.getMobile());
-            String outcome = switch (assignment) {
-                case APPLIED -> "已匹配会员并到账";
-                case NOT_BOUND -> "未匹配到会员，已保存待验证资产";
-            };
-            directOutcomes.put(item.getRowNumber(), outcome);
+            applyMatchedAssets(lockedUser, snapshot);
+            outcomes.put(item.getRowNumber(), "已导入现有会员");
             imported++;
         }
-        if (direct) batch.setExpiresAt(null);
+        batch.setExpiresAt(null);
         List<PreviewRow> rows = maskedRows(batch).stream()
                 .map(row -> new PreviewRow(row.rowNumber(), row.maskedMobile(), row.legacyPoints(), row.levelName(),
-                        directOutcomes.getOrDefault(row.rowNumber(), row.outcome()))).toList();
+                        outcomes.getOrDefault(row.rowNumber(), row.outcome()))).toList();
         batch.setMaskedRows(JsonUtils.toJsonString(rows));
         batch.setStatus(STATUS_IMPORTED);
         batch.setImportedRows(imported);
@@ -305,6 +310,29 @@ public class MemberYouzanImportService {
         batch.setEncryptedPayload(null);
         batchMapper.updateById(batch);
         return toImportResult(batch);
+    }
+
+    private void applyMatchedAssets(MemberUserDO user, MemberYouzanPointSnapshotDO snapshot) {
+        if (Boolean.TRUE.equals(snapshot.getUpdatePoints()) && snapshot.getLegacyPoints() != null
+                && snapshot.getLegacyPoints() > 0) {
+            Math.addExact(Objects.requireNonNullElse(user.getPoint(), 0), snapshot.getLegacyPoints());
+            pointRecordService.createPointRecord(user.getId(), snapshot.getLegacyPoints(),
+                    MemberPointBizTypeEnum.YOUZAN_IMPORT, String.valueOf(snapshot.getId()));
+        }
+        if (!Boolean.TRUE.equals(snapshot.getUpdateLevel()) || snapshot.getMappedLevelId() == null) {
+            return;
+        }
+        MemberLevelDO importedLevel = levelMapper.selectById(snapshot.getMappedLevelId());
+        MemberLevelDO currentLevel = levelMapper.selectById(user.getLevelId());
+        if (importedLevel == null || !CommonStatusEnum.isEnable(importedLevel.getStatus())) {
+            throw new IllegalStateException("导入等级已失效，请重新预览");
+        }
+        if (currentLevel != null && currentLevel.getLevel() != null && importedLevel.getLevel() != null
+                && currentLevel.getLevel() >= importedLevel.getLevel()) {
+            return;
+        }
+        levelService.updateUserLevel(new MemberUserUpdateLevelReqVO().setId(user.getId())
+                .setLevelId(importedLevel.getId()).setReason("有赞会员导入"));
     }
 
     public ImportResult getResult(Long batchId) {
@@ -365,7 +393,6 @@ public class MemberYouzanImportService {
         private Integer growthValue;
         private String freeLevel;
         private Long mappedLevelId;
-        private String observed;
         private Integer rowNumber;
         private Boolean updatePoints;
         private Boolean updateLevel;

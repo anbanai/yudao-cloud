@@ -212,36 +212,6 @@ public class MemberLevelServiceImpl implements MemberLevelService {
         notifyMemberLevelChange(user.getId(), memberLevel);
     }
 
-    @Override
-    @Transactional(propagation = Propagation.MANDATORY, rollbackFor = Exception.class)
-    public String restoreHigherLevel(Long userId, Long snapshotLevelId) {
-        if (snapshotLevelId == null) {
-            return null;
-        }
-        MemberUserDO user = memberUserService.getUserForUpdate(userId);
-        if (user == null) {
-            throw exception(USER_NOT_EXISTS);
-        }
-        MemberLevelDO restored = getLevel(snapshotLevelId);
-        if (restored == null || !CommonStatusEnum.isEnable(restored.getStatus())) {
-            throw exception(LEVEL_NOT_EXISTS);
-        }
-        MemberLevelDO current = getLevel(user.getLevelId());
-        if (current == null && user.getLevelId() != null && user.getLevelId() != 0L) {
-            throw exception(LEVEL_NOT_EXISTS);
-        }
-        if (current != null && current.getLevel() >= restored.getLevel()) {
-            return null;
-        }
-        if (memberUserMapper.updateById(new MemberUserDO().setId(userId).setLevelId(snapshotLevelId)
-                .setRecoveredFloorLevelId(snapshotLevelId).setLevelCycleStartTime(LocalDateTime.now())) != 1) {
-            throw exception(USER_NOT_EXISTS);
-        }
-        MemberLevelRecordDO record = MemberLevelRecordConvert.INSTANCE.copyTo(restored, new MemberLevelRecordDO());
-        memberLevelRecordService.createLevelRecord(record.setUserId(userId).setExperience(0)
-                .setUserExperience(user.getExperience()).setDescription("有赞旧等级恢复"));
-        return restored.getName();
-    }
 
     @Override
     @Transactional(rollbackFor = Exception.class)

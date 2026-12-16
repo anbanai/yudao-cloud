@@ -24,7 +24,6 @@ import cn.iocoder.yudao.module.system.api.social.dto.SocialWxPhoneNumberInfoResp
 import cn.iocoder.yudao.module.system.enums.sms.SmsSceneEnum;
 import com.google.common.annotations.VisibleForTesting;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -66,8 +65,6 @@ public class MemberUserServiceImpl implements MemberUserService {
 
     @Resource
     private MemberUserProducer memberUserProducer;
-    @Resource
-    private ApplicationEventPublisher events;
 
     @Override
     public MemberUserDO getUserByMobile(String mobile) {
@@ -203,7 +200,7 @@ public class MemberUserServiceImpl implements MemberUserService {
                 .setScene(SmsSceneEnum.MEMBER_UPDATE_MOBILE.getScene()).setUsedIp(getClientIP())).checkError();
 
         // 3. 更新用户手机
-        updateVerifiedMobile(userId, reqVO.getMobile());
+        memberUserMapper.updateById(MemberUserDO.builder().id(userId).mobile(reqVO.getMobile()).build());
     }
 
     @Override
@@ -220,17 +217,7 @@ public class MemberUserServiceImpl implements MemberUserService {
         validateMobileUnique(userId, mobile);
 
         // 2. 更新用户手机
-        if (mainland) {
-            updateVerifiedMobile(userId, mobile);
-        } else {
-            memberUserMapper.updateById(MemberUserDO.builder().id(userId).mobile(mobile).build());
-        }
-    }
-
-    private void updateVerifiedMobile(Long userId, String mobile) {
-        if (memberUserMapper.updateById(MemberUserDO.builder().id(userId).mobile(mobile).build()) == 1) {
-            events.publishEvent(new MemberMobileVerified(userId, mobile));
-        }
+        memberUserMapper.updateById(MemberUserDO.builder().id(userId).mobile(mobile).build());
     }
 
     @Override
