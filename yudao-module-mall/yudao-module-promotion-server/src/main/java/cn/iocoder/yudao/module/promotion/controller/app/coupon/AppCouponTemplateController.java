@@ -10,7 +10,6 @@ import jakarta.validation.Valid;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.promotion.service.coupon.CouponClaimStatus;
-import cn.iocoder.yudao.framework.common.util.object.ObjectUtils;
 import cn.iocoder.yudao.module.product.api.spu.ProductSpuApi;
 import cn.iocoder.yudao.module.product.api.spu.dto.ProductSpuRespDTO;
 import cn.iocoder.yudao.module.promotion.controller.app.coupon.vo.template.AppCouponTemplatePageReqVO;
@@ -173,9 +172,12 @@ public class AppCouponTemplateController {
      * @return 商品范围编号
      */
     private Long getProductScopeValue(Integer productScope, Long spuId) {
-        // 通用券：没有商品范围
-        if (ObjectUtils.equalsAny(productScope, PromotionProductScopeEnum.ALL.getScope(), null)) {
+        if (productScope == null) {
             return null;
+        }
+        // 通用券按 SPU 匹配包含或排除名单，未指定商品时保留全部模板。
+        if (PromotionProductScopeEnum.isAll(productScope)) {
+            return spuId;
         }
         // 品类券：查询商品的品类编号
         if (Objects.equals(productScope, PromotionProductScopeEnum.CATEGORY.getScope()) && spuId != null) {

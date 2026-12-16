@@ -41,6 +41,11 @@ public interface ProductSpuApi {
             @RequestParam(value = "categoryIds", required = false) Collection<Long> categoryIds,
             @RequestParam("limit") Integer limit);
 
+    @GetMapping(PREFIX + "/top-available-sales-list")
+    @Schema(description = "按实际销量查询排除指定商品后仍可售且有库存的 SPU")
+    CommonResult<List<ProductSpuRespDTO>> getTopAvailableSpuListExcluding(
+            @RequestParam("excludedSpuIds") Collection<Long> excludedSpuIds, @RequestParam("limit") Integer limit);
+
     /**
      * 批量查询 SPU MAP
      *

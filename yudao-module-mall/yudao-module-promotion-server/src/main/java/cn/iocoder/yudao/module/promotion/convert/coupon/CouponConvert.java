@@ -44,6 +44,7 @@ public interface CouponConvert {
                 .setIssueType(issueType.getType())
                 .setUsePrice(template.getUsePrice())
                 .setProductScope(template.getProductScope())
+                .setGeneralProductScope(template.getGeneralProductScope())
                 .setProductScopeValues(template.getProductScopeValues())
                 .setDiscountType(template.getDiscountType())
                 .setDiscountPercent(template.getDiscountPercent())

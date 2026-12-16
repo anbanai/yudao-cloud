@@ -85,6 +85,8 @@ CREATE TABLE IF NOT EXISTS "promotion_coupon"
 ) COMMENT '优惠劵';
 CREATE TABLE IF NOT EXISTS promotion_coupon(id bigint AUTO_INCREMENT PRIMARY KEY,creator varchar(64) DEFAULT '',create_time datetime DEFAULT CURRENT_TIMESTAMP,updater varchar(64) DEFAULT '',update_time datetime DEFAULT CURRENT_TIMESTAMP,deleted boolean DEFAULT false,tenant_id bigint DEFAULT 0,template_id bigint,name varchar(100),use_url varchar(512),coupon_type int DEFAULT 1,exchange_spu_id bigint,exchange_sku_id bigint,can_stack boolean DEFAULT false,stack_limit int DEFAULT 1,stack_with_promotion boolean DEFAULT false,status int DEFAULT 0,user_id bigint,issue_type int,use_price int DEFAULT 0,valid_start_time datetime,valid_end_time datetime,product_scope int,product_scope_values varchar(2000),discount_type int,discount_percent int,discount_price int,discount_limit_price int,use_order_id bigint,use_time datetime,promotion_id bigint);
 ALTER TABLE promotion_coupon_template ADD COLUMN IF NOT EXISTS tenant_id bigint DEFAULT 0;
+ALTER TABLE promotion_coupon_template ADD COLUMN IF NOT EXISTS general_product_scope int NOT NULL DEFAULT 1;
+ALTER TABLE promotion_coupon ADD COLUMN IF NOT EXISTS general_product_scope int NOT NULL DEFAULT 1;
 ALTER TABLE promotion_coupon_template ADD COLUMN IF NOT EXISTS coupon_type int DEFAULT 1;
 ALTER TABLE promotion_coupon_template ADD COLUMN IF NOT EXISTS exchange_spu_id bigint;
 ALTER TABLE promotion_coupon_template ADD COLUMN IF NOT EXISTS exchange_sku_id bigint;

@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS "infra_config" (
     "type" tinyint NOT NULL,
     "name" varchar(100) NOT NULL DEFAULT '' COMMENT '名字',
     "config_key" varchar(100) NOT NULL DEFAULT '',
-    "value" varchar(500) NOT NULL DEFAULT '',
+    "value" mediumtext NOT NULL DEFAULT '',
     "visible" bit NOT NULL,
     "remark" varchar(500) DEFAULT NULL,
     "creator" varchar(64) DEFAULT '',

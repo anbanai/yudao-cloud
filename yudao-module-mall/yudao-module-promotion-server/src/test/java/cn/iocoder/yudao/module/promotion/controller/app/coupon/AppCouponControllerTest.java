@@ -116,15 +116,18 @@ class AppCouponControllerTest {
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         SecurityFrameworkUtils.setLoginUser(new LoginUser().setId(9L), request);
         try {
-            CouponDO coupon = new CouponDO().setId(12L).setTemplateId(34L).setName("社群福利券");
-            CouponTemplateDO template = new CouponTemplateDO().setId(34L)
-                    .setUseUrl("/pages/goods/list");
+            CouponDO coupon = new CouponDO().setId(12L).setTemplateId(34L).setName("社群福利券")
+                    .setProductScope(1).setGeneralProductScope(3).setProductScopeValues(List.of(11L));
+            CouponTemplateDO template = new CouponTemplateDO().setId(34L).setUseUrl("/pages/goods/list")
+                    .setProductScope(1).setGeneralProductScope(2).setProductScopeValues(List.of(12L));
             when(couponService.getCoupon(9L, 12L)).thenReturn(coupon);
             when(couponTemplateService.getCouponTemplate(34L)).thenReturn(template);
 
             var result = controller.getCoupon(12L);
 
             assertEquals("/pages/goods/list", result.getCheckedData().getUseUrl());
+            assertEquals(3, result.getCheckedData().getGeneralProductScope());
+            assertEquals(List.of(11L), result.getCheckedData().getProductScopeValues());
         } finally {
             SecurityContextHolder.clearContext();
             RequestContextHolder.resetRequestAttributes();

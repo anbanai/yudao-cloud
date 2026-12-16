@@ -12,7 +12,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import javax.sql.DataSource;
 import java.util.List;
+import java.util.stream.LongStream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertIterableEquals;
 
 class ProductSpuMapperTest extends BaseDbUnitTest {
@@ -32,6 +34,27 @@ class ProductSpuMapperTest extends BaseDbUnitTest {
     @AfterEach
     void clearTenant() {
         TenantContextHolder.clear();
+    }
+
+    @Test
+    void topSales_excludesProductsBeforeLimitingResults() {
+        for (long id = 1; id <= 108; id++) {
+            insertSpu(id, 0, false);
+        }
+        jdbc().update("UPDATE product_spu SET sales_count = 109 - id");
+        jdbc().update("UPDATE product_spu SET stock = 0 WHERE id = 101");
+        jdbc().update("UPDATE product_spu SET status = 0 WHERE id = 102");
+        jdbc().update("INSERT INTO product_merchant (id, name, status, tenant_id, deleted) "
+                + "VALUES (2, 'frozen-merchant', 40, 1, FALSE)");
+        jdbc().update("UPDATE product_spu SET merchant_id = 2 WHERE id = 103");
+        jdbc().update("UPDATE product_spu SET tenant_id = 2 WHERE id = 104");
+        jdbc().update("UPDATE product_spu SET tenant_id = 0 WHERE id = 105");
+        jdbc().update("UPDATE product_spu SET virtual_sales_count = 999 WHERE id = 108");
+        var excluded = LongStream.rangeClosed(1, 100).boxed().toList();
+
+        var products = productSpuMapper.selectTopAvailableBySales(excluded, 3);
+        assertIterableEquals(List.of(105L, 106L, 107L), products.stream().map(spu -> spu.getId()).toList());
+        assertEquals(List.of(), productSpuMapper.selectTopAvailableBySales(List.of(), 3));
     }
 
     @Test

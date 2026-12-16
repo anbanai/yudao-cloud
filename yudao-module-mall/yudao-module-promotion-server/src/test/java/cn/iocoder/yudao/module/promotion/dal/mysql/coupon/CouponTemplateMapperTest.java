@@ -22,6 +22,42 @@ class CouponTemplateMapperTest extends BaseDbUnitTest {
     private CouponTemplateMapper couponTemplateMapper;
 
     @Test
+    void generalCoupon_filtersSpuBeforeApplyingListAndPageLimits() {
+        CouponTemplateDO all = buildTemplate("all", 2);
+        CouponTemplateDO include = buildTemplate("include", 2).setProductScopeValues(List.of(11L, 12L));
+        CouponTemplateDO exclude = buildTemplate("exclude", 2).setProductScopeValues(List.of(11L, 12L));
+        couponTemplateMapper.insert(all);
+        couponTemplateMapper.insert(include.setGeneralProductScope(2));
+        couponTemplateMapper.insert(exclude.setGeneralProductScope(3));
+
+        var request = new CouponTemplatePageReqVO().setProductScope(1).setProductScopeValue(11L);
+        request.setPageSize(1);
+        var page = couponTemplateMapper.selectPage(request);
+        assertEquals(2L, page.getTotal());
+        assertEquals("include", page.getList().get(0).getName());
+        assertEquals(List.of("include"), couponTemplateMapper.selectList(null, 1, 11L, 1)
+                .stream().map(CouponTemplateDO::getName).toList());
+        assertEquals(List.of("exclude", "all"), couponTemplateMapper.selectList(null, 1, 1L, 10)
+                .stream().map(CouponTemplateDO::getName).toList());
+        assertEquals(3L, couponTemplateMapper.selectPage(request.setProductScopeValue(null)).getTotal());
+    }
+
+    @Test
+    void generalCoupon_invalidRestrictionsAreNotAdvertisedAsApplicable() {
+        couponTemplateMapper.insert(buildTemplate("no-inclusions", 2).setGeneralProductScope(2)
+                .setProductScopeValues(List.of()));
+        couponTemplateMapper.insert(buildTemplate("no-exclusions", 2).setGeneralProductScope(3)
+                .setProductScopeValues(List.of()));
+        couponTemplateMapper.insert(buildTemplate("null-exclusions", 2).setGeneralProductScope(3));
+        couponTemplateMapper.insert(buildTemplate("unknown", 2).setGeneralProductScope(4)
+                .setProductScopeValues(List.of(11L)));
+
+        assertEquals(List.of(), couponTemplateMapper.selectList(null, 1, 11L, 10));
+        var request = new CouponTemplatePageReqVO().setProductScope(1).setProductScopeValue(11L);
+        assertEquals(0L, couponTemplateMapper.selectPage(request).getTotal());
+    }
+
+    @Test
     void newcomerZoneReturnsRegistrationGiftsAndOrdinaryCoupons() {
         CouponTemplateDO registration = buildTemplate("registration", 2)
                 .setTakeType(CouponTakeTypeEnum.REGISTER.getType()).setNewcomerOnly(false);

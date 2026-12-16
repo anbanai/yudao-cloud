@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.promotion.api.coupon.dto.CouponRespDTO;
 import cn.iocoder.yudao.module.promotion.enums.common.PromotionDiscountTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.common.PromotionProductScopeEnum;
 import cn.iocoder.yudao.module.promotion.enums.common.PromotionTypeEnum;
+import cn.iocoder.yudao.module.promotion.enums.coupon.CouponGeneralProductScopeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponStatusEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTypeEnum;
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderTypeEnum;
@@ -161,6 +162,10 @@ public class TradeCouponPriceCalculator implements TradePriceCalculator {
         if (CouponTypeEnum.isExchange(coupon.getCouponType())) {
             return Objects.equals(coupon.getExchangeSpuId(), item.getSpuId())
                     && Objects.equals(coupon.getExchangeSkuId(), item.getSkuId());
+        }
+        if (PromotionProductScopeEnum.isAll(coupon.getProductScope())) {
+            return CouponGeneralProductScopeEnum.matches(coupon.getGeneralProductScope(),
+                    coupon.getProductScopeValues(), item.getSpuId());
         }
         if (PromotionProductScopeEnum.SPU.getScope().equals(coupon.getProductScope())) {
             return coupon.getProductScopeValues().contains(item.getSpuId());

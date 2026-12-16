@@ -17,8 +17,11 @@ import cn.iocoder.yudao.module.product.enums.spu.ProductSpuStatusEnum;
 import cn.iocoder.yudao.module.product.enums.merchant.ProductMerchantStatusEnum;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.annotations.*;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Set;
 
 @Mapper
@@ -130,16 +133,31 @@ public interface ProductSpuMapper extends BaseMapperX<ProductSpuDO> {
         if (ids == null || ids.isEmpty()) {
             return java.util.Collections.emptyList();
         }
-        return TenantUtils.executeIgnore(() -> {
-            Long tenantId = TenantContextHolder.getRequiredTenantId();
-            return selectList(new LambdaQueryWrapperX<ProductSpuDO>()
-                    .in(ProductSpuDO::getId, ids)
-                    .eq(ProductSpuDO::getStatus, ProductSpuStatusEnum.ENABLE.getStatus())
-                    .apply("product_spu.tenant_id IN (0, {0})", tenantId)
-                    .apply("merchant_id IN (SELECT id FROM product_merchant WHERE " + SELLER_PREDICATE + " AND tenant_id IN (0, {0}) "
-                                    + "AND status = {1} AND deleted = {2})",
-                            tenantId, ProductMerchantStatusEnum.APPROVED.getStatus(), false));
-        });
+        return TenantUtils.executeIgnore(() -> selectList(availableSpuQuery().in(ProductSpuDO::getId, ids)));
+    }
+
+    /** 在销量排序和分页前应用可售条件、库存和排除名单。 */
+    default List<ProductSpuDO> selectTopAvailableBySales(Collection<Long> excludedSpuIds, int limit) {
+        if (excludedSpuIds == null || excludedSpuIds.isEmpty()) {
+            return List.of();
+        }
+        return TenantUtils.executeIgnore(() -> selectList(new Page<>(1, limit, false), availableSpuQuery()
+                .notIn(ProductSpuDO::getId, excludedSpuIds)
+                .gt(ProductSpuDO::getStock, 0)
+                .orderByDesc(ProductSpuDO::getSalesCount)
+                .orderByDesc(ProductSpuDO::getSort)
+                .orderByDesc(ProductSpuDO::getId)));
+    }
+
+    private static LambdaQueryWrapperX<ProductSpuDO> availableSpuQuery() {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        LambdaQueryWrapperX<ProductSpuDO> query = new LambdaQueryWrapperX<>();
+        query.eq(ProductSpuDO::getStatus, ProductSpuStatusEnum.ENABLE.getStatus())
+                .apply("product_spu.tenant_id IN (0, {0})", tenantId)
+                .apply("merchant_id IN (SELECT id FROM product_merchant WHERE " + SELLER_PREDICATE + " AND tenant_id IN (0, {0}) "
+                                + "AND status = {1} AND deleted = {2})",
+                        tenantId, ProductMerchantStatusEnum.APPROVED.getStatus(), false);
+        return query;
     }
 
     /**

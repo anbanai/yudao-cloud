@@ -28,6 +28,8 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.context.annotation.Bean;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.List;
+
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -62,13 +64,16 @@ class CouponApiStartupTest {
             long templateId = 1L;
             long userId = 2L;
             CouponTemplateDO template = new CouponTemplateDO().setId(templateId).setStatus(0)
+                    .setProductScope(1).setGeneralProductScope(3).setProductScopeValues(List.of(11L))
                     .setNewcomerOnly(true).setTakeType(CouponTakeTypeEnum.USER.getType());
             when(context.getBean(CouponTemplateService.class).getCouponTemplate(templateId)).thenReturn(template);
             when(context.getBean(MemberUserApi.class).getUser(userId)).thenReturn(success(new MemberUserRespDTO()));
             when(context.getBean(TradeOrderQueryService.class).hasOrderHistory(userId)).thenReturn(true);
 
-            assertThat(context.getBean(CouponNewcomerService.class).qualification(templateId, userId).getReasonCode())
-                    .isEqualTo("ORDER_HISTORY_EXISTS");
+            var qualification = context.getBean(CouponNewcomerService.class).qualification(templateId, userId, false);
+            assertThat(qualification.getReasonCode()).isEqualTo("ORDER_HISTORY_EXISTS");
+            assertThat(qualification.getGeneralProductScope()).isEqualTo(3);
+            assertThat(qualification.getProductScopeValues()).containsExactly(11L);
         }
     }
 

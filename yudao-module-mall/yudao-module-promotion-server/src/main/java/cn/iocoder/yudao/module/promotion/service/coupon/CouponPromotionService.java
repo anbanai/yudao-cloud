@@ -13,7 +13,9 @@ import cn.iocoder.yudao.module.promotion.dal.mysql.coupon.CouponPromotionMapper;
 import cn.iocoder.yudao.module.promotion.dal.mysql.coupon.CouponPromotionTakeMapper;
 import cn.iocoder.yudao.module.promotion.dal.mysql.coupon.CouponTemplateMapper;
 import cn.iocoder.yudao.module.promotion.enums.common.PromotionProductScopeEnum;
+import cn.iocoder.yudao.module.promotion.enums.coupon.CouponGeneralProductScopeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTakeTypeEnum;
+import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTypeEnum;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -75,13 +77,26 @@ public class CouponPromotionService {
             throw exception(COUPON_PROMOTION_TEMPLATE_CANNOT_TAKE);
         }
 
+        boolean exchange = CouponTypeEnum.isExchange(template.getCouponType());
+        Integer mode = !exchange && PromotionProductScopeEnum.isAll(template.getProductScope())
+                ? template.getGeneralProductScope() : null;
+        boolean restricted = !CouponGeneralProductScopeEnum.isAll(mode);
+        List<Long> scopeValues = template.getProductScopeValues() == null ? List.of() : template.getProductScopeValues();
         List<ProductSpuRespDTO> products;
-        if (Integer.valueOf(2).equals(template.getCouponType()) && template.getExchangeSpuId() != null) {
+        if (exchange && template.getExchangeSpuId() != null) {
             products = productSpuApi.getSpuList(Collections.singletonList(template.getExchangeSpuId())).getCheckedData();
+        } else if (CouponGeneralProductScopeEnum.INCLUDE.getScope().equals(mode)) {
+            // 先过滤下架和商家不可经营的商品，再按原有选品顺序取前三。
+            products = scopeValues.isEmpty() ? List.of() : productSpuApi.getAvailableSpuList(scopeValues).getCheckedData();
+        } else if (CouponGeneralProductScopeEnum.EXCLUDE.getScope().equals(mode)) {
+            // 在商品查询分页前排除，避免销量榜前 100 件都在排除名单时漏掉其余商品。
+            products = scopeValues.isEmpty() ? List.of()
+                    : productSpuApi.getTopAvailableSpuListExcluding(scopeValues, 3).getCheckedData();
+        } else if (restricted) {
+            // 未识别的通用券范围不能回退到全场销量榜。
+            return List.of();
         } else if (PromotionProductScopeEnum.isSpu(template.getProductScope())) {
-            List<Long> selectedIds = template.getProductScopeValues() == null
-                    ? Collections.emptyList()
-                    : template.getProductScopeValues().stream().limit(3).toList();
+            List<Long> selectedIds = scopeValues.stream().limit(3).toList();
             products = selectedIds.isEmpty()
                     ? Collections.emptyList()
                     : productSpuApi.getSpuList(selectedIds).getCheckedData();
@@ -94,7 +109,10 @@ public class CouponPromotionService {
 
         List<CouponPromotionPosterProductRespVO> result = new ArrayList<>(Math.min(products.size(), 3));
         for (ProductSpuRespDTO product : products) {
-            if (product == null) {
+            if (product == null || !CouponGeneralProductScopeEnum.matches(mode, scopeValues, product.getId())) {
+                continue;
+            }
+            if (restricted && product.getStock() != null && product.getStock() <= 0) {
                 continue;
             }
             CouponPromotionPosterProductRespVO item = new CouponPromotionPosterProductRespVO();

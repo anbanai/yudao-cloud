@@ -73,6 +73,13 @@ public class ProductSpuApiImpl implements ProductSpuApi {
     }
 
     @Override
+    public CommonResult<List<ProductSpuRespDTO>> getTopAvailableSpuListExcluding(
+            Collection<Long> excludedSpuIds, Integer limit) {
+        int size = Math.min(Math.max(limit == null ? 3 : limit, 1), 100);
+        return success(convertWithMerchant(spuMapper.selectTopAvailableBySales(excludedSpuIds, size)));
+    }
+
+    @Override
     public CommonResult<List<ProductSpuRespDTO>> validateSpuList(Collection<Long> ids) {
         List<ProductSpuDO> spus = spuService.validateSpuList(ids);
         spus.forEach(spu -> spu.setGroupIds(spuService.getGroupIds(spu.getId())));

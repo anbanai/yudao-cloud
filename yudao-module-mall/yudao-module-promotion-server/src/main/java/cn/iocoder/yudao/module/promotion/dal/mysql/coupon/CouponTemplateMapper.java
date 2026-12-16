@@ -8,6 +8,8 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.mybatis.core.util.MyBatisUtils;
 import cn.iocoder.yudao.module.promotion.controller.admin.coupon.vo.template.CouponTemplatePageReqVO;
 import cn.iocoder.yudao.module.promotion.dal.dataobject.coupon.CouponTemplateDO;
+import cn.iocoder.yudao.module.promotion.enums.common.PromotionProductScopeEnum;
+import cn.iocoder.yudao.module.promotion.enums.coupon.CouponGeneralProductScopeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTakeTypeEnum;
 import cn.iocoder.yudao.module.promotion.enums.coupon.CouponTemplateValidityTypeEnum;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -38,8 +40,7 @@ public interface CouponTemplateMapper extends BaseMapperX<CouponTemplateDO> {
                 .eqIfPresent(CouponTemplateDO::getDiscountType, reqVO.getDiscountType())
                 .betweenIfPresent(CouponTemplateDO::getCreateTime, reqVO.getCreateTime())
                 .eqIfPresent(CouponTemplateDO::getProductScope, reqVO.getProductScope())
-                .and(reqVO.getProductScopeValue() != null, w -> w.apply(MyBatisUtils.findInSet("product_scope_values"),
-                        reqVO.getProductScopeValue()))
+                .and(reqVO.getProductScopeValue() != null, productScopeFilter(reqVO.getProductScope(), reqVO.getProductScopeValue()))
                 .and(canTakeConsumer != null, canTakeConsumer)
                 .eq(Boolean.TRUE.equals(reqVO.getNewcomerZone()), CouponTemplateDO::getStatus,
                         CommonStatusEnum.ENABLE.getStatus())
@@ -74,11 +75,27 @@ public interface CouponTemplateMapper extends BaseMapperX<CouponTemplateDO> {
         Consumer<LambdaQueryWrapper<CouponTemplateDO>> canTakeConsumer = buildCanTakeQueryConsumer(canTakeTypes);
         return selectList(new LambdaQueryWrapperX<CouponTemplateDO>()
                 .eqIfPresent(CouponTemplateDO::getProductScope, productScope)
-                .and(productScopeValue != null, w -> w.apply(MyBatisUtils.findInSet("product_scope_values"),
-                        productScopeValue))
+                .and(productScopeValue != null, productScopeFilter(productScope, productScopeValue))
                 .and(canTakeConsumer != null, canTakeConsumer)
                 .last(" LIMIT " + count)
                 .orderByDesc(CouponTemplateDO::getId));
+    }
+
+    // 在分页和 LIMIT 前筛选，避免不适用的通用券占用名额。
+    private static Consumer<LambdaQueryWrapper<CouponTemplateDO>> productScopeFilter(Integer scope, Long value) {
+        return query -> {
+            String contains = MyBatisUtils.findInSet("product_scope_values");
+            if (!PromotionProductScopeEnum.isAll(scope)) {
+                query.apply(contains, value);
+                return;
+            }
+            query.eq(CouponTemplateDO::getGeneralProductScope, CouponGeneralProductScopeEnum.ALL.getScope())
+                    .or(w -> w.eq(CouponTemplateDO::getGeneralProductScope, CouponGeneralProductScopeEnum.INCLUDE.getScope())
+                            .apply(contains, value))
+                    .or(w -> w.eq(CouponTemplateDO::getGeneralProductScope, CouponGeneralProductScopeEnum.EXCLUDE.getScope())
+                            .ne(CouponTemplateDO::getProductScopeValues, List.of())
+                            .apply("NOT (" + contains + ")", value));
+        };
     }
 
     default List<CouponTemplateDO> selectDirectClaimableByIds(Collection<Long> ids) {
