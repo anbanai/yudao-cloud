@@ -1,8 +1,10 @@
 package cn.iocoder.yudao.module.infra.service.config;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.infra.controller.admin.config.vo.ConfigPageReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.config.vo.ConfigSaveReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.share.vo.ShareCoverSaveReqVO;
 import cn.iocoder.yudao.module.infra.convert.config.ConfigConvert;
 import cn.iocoder.yudao.module.infra.dal.dataobject.config.ConfigDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.config.ConfigMapper;
@@ -28,6 +30,23 @@ public class ConfigServiceImpl implements ConfigService {
 
     @Resource
     private ConfigMapper configMapper;
+
+    @Override
+    public void saveShareCover(ShareCoverSaveReqVO reqVO) {
+        // 多张图片组成的 JSON 可超过通用参数的 500 字符上限，单个地址仍由 ShareCoverSaveReqVO 校验。
+        ConfigDO existing = configMapper.selectByKey(SHARE_COVER_KEY);
+        ConfigDO config = new ConfigDO().setConfigKey(SHARE_COVER_KEY)
+                .setCategory("商城基础").setName("小程序分享封面")
+                .setValue(JsonUtils.toJsonString(reqVO)).setVisible(true)
+                .setRemark("首页、个人中心及自定义页面分享卡片封面配置");
+        if (existing == null) {
+            config.setType(ConfigTypeEnum.CUSTOM.getType());
+            configMapper.insert(config);
+        } else {
+            config.setId(existing.getId());
+            configMapper.updateById(config);
+        }
+    }
 
     @Override
     public Long createConfig(ConfigSaveReqVO createReqVO) {

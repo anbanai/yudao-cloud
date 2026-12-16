@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.infra.service.config;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.infra.controller.admin.config.vo.ConfigPageReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.config.vo.ConfigSaveReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.share.vo.ShareCoverSaveReqVO;
 import cn.iocoder.yudao.module.infra.dal.dataobject.config.ConfigDO;
 import jakarta.validation.Valid;
 
@@ -14,6 +15,13 @@ import java.util.List;
  * @author 芋道源码
  */
 public interface ConfigService {
+
+    String SHARE_COVER_KEY = "shopro.share.cover";
+
+    /**
+     * 保存小程序分享封面，按单个图片地址和页面数量校验。
+     */
+    void saveShareCover(@Valid ShareCoverSaveReqVO reqVO);
 
     /**
      * 创建参数配置
