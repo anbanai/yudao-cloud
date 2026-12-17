@@ -24,6 +24,9 @@ public class TradeConfigBaseVO {
 
     // ========== 售后相关 ==========
 
+    @Schema(description = "是否开启未发货订单快速退款（仅退款自动审核并发起退款）", example = "false")
+    private Boolean afterSaleFastRefundEnabled;
+
     @Schema(description = "售后的退款理由", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotEmpty(message = "售后的退款理由不能为空")
     private List<String> afterSaleRefundReasons;

@@ -17,9 +17,11 @@ import cn.iocoder.yudao.module.pay.api.notify.dto.PayRefundNotifyReqDTO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderPageReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderDeliveryReqVO;
 import cn.iocoder.yudao.module.trade.service.message.TradeMessageService;
+import cn.iocoder.yudao.module.trade.service.config.TradeConfigService;
 import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppAfterSaleCreateReqVO;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderPageReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.config.TradeConfigDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsAccountDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleMapper;
@@ -83,6 +85,8 @@ class AfterSaleOrderStatusTest extends BaseDbUnitTest {
     private final TradeOrderQueryServiceImpl query = new TradeOrderQueryServiceImpl();
     private final TradeOrderUpdateServiceImpl update = new TradeOrderUpdateServiceImpl();
     private final AfterSaleServiceImpl afterSale = new AfterSaleServiceImpl();
+    private final TradeConfigService configService = mock(TradeConfigService.class);
+    private final AfterSaleLogService afterSaleLogs = mock(AfterSaleLogService.class);
     private final PayRefundApi pay = mock(PayRefundApi.class);
     private final SfOpenApiClient sf = mock(SfOpenApiClient.class);
     private final AfterSaleReturnShipmentServiceImpl shipmentService = new AfterSaleReturnShipmentServiceImpl();
@@ -102,6 +106,8 @@ class AfterSaleOrderStatusTest extends BaseDbUnitTest {
         setField(afterSale, "tradeOrderQueryService", query);
         setField(afterSale, "tradeOrderUpdateService", update);
         setField(afterSale, "tradeAfterSaleMapper", claims);
+        setField(afterSale, "tradeConfigService", configService);
+        setField(afterSale, "afterSaleLogService", afterSaleLogs);
         setField(afterSale, "transactionManager", new DataSourceTransactionManager(dataSource));
         setField(afterSale, "payRefundApi", pay);
         setField(afterSale, "returnShipmentService", mock(AfterSaleReturnShipmentService.class));
@@ -458,6 +464,64 @@ class AfterSaleOrderStatusTest extends BaseDbUnitTest {
         assertThat(detail.getOrder()).isNotNull();
         assertThat(detail.getOrder().getNo()).isEqualTo("T1");
         assertThat(detail.getOrderItem().getId()).isEqualTo(11L);
+    }
+
+    @Test
+    void fastRefundEnabled_autoRefundsUnshippedRefundOnlyApplication() {
+        when(configService.getTradeConfig()).thenReturn(new TradeConfigDO().setAfterSaleFastRefundEnabled(true));
+        when(pay.createRefund(any())).thenReturn(CommonResult.success(9901L));
+
+        Long id = apply(11);
+
+        assertThat(claims.selectById(id).getStatus()).isEqualTo(AfterSaleStatusEnum.WAIT_REFUND.getStatus());
+        assertThat(claims.selectById(id).getPayRefundId()).isEqualTo(9901L);
+        verify(pay).createRefund(any());
+        verify(afterSaleLogs, times(2)).createAfterSaleLog(any());
+    }
+
+    @Test
+    void fastRefundWithoutConfig_keepsUnshippedRefundApplicationForManualReview() {
+        Long id = apply(11);
+        assertThat(claims.selectById(id).getStatus()).isEqualTo(AfterSaleStatusEnum.APPLY.getStatus());
+        verifyNoInteractions(pay);
+    }
+
+    @Test
+    void fastRefundDisabled_keepsUnshippedRefundApplicationForManualReview() {
+        when(configService.getTradeConfig()).thenReturn(new TradeConfigDO().setAfterSaleFastRefundEnabled(false));
+
+        Long id = apply(11);
+
+        assertThat(claims.selectById(id).getStatus()).isEqualTo(AfterSaleStatusEnum.APPLY.getStatus());
+        verifyNoInteractions(pay);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {20, 30})
+    void fastRefundEnabled_keepsShippedOrCompletedRefundApplicationForManualReview(int status) {
+        when(configService.getTradeConfig()).thenReturn(new TradeConfigDO().setAfterSaleFastRefundEnabled(true));
+        jdbc.update("INSERT INTO trade_order_sub (id, order_id, no, user_id, merchant_id, status, product_count) "
+                + "VALUES (91, 1, 'S1', 1, 1, ?, 1)", status);
+        jdbc.update("UPDATE trade_order_item SET sub_order_id = 91 WHERE id = 11");
+
+        Long id = apply(11);
+
+        assertThat(claims.selectById(id).getStatus()).isEqualTo(AfterSaleStatusEnum.APPLY.getStatus());
+        verifyNoInteractions(pay);
+    }
+
+    @Test
+    void fastRefundEnabled_keepsReturnAndRefundApplicationForManualReview() {
+        when(configService.getTradeConfig()).thenReturn(new TradeConfigDO().setAfterSaleFastRefundEnabled(true));
+        jdbc.update("INSERT INTO trade_order_sub (id, order_id, no, user_id, merchant_id, status, product_count) "
+                + "VALUES (91, 1, 'S1', 1, 1, 20, 1)");
+        jdbc.update("UPDATE trade_order_item SET sub_order_id = 91 WHERE id = 11");
+
+        Long id = afterSale.createAfterSale(1L, new AppAfterSaleCreateReqVO()
+                .setOrderItemId(11L).setWay(20).setRefundPrice(100).setApplyReason("退货退款"));
+
+        assertThat(claims.selectById(id).getStatus()).isEqualTo(AfterSaleStatusEnum.APPLY.getStatus());
+        verifyNoInteractions(pay);
     }
 
     private Long apply(long itemId) {

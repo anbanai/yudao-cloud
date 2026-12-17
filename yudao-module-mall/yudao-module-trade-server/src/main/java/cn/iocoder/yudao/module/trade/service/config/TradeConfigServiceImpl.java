@@ -30,6 +30,9 @@ public class TradeConfigServiceImpl implements TradeConfigService {
         // 存在，则进行更新
         TradeConfigDO dbConfig = getTradeConfig();
         TradeConfigDO config = TradeConfigConvert.INSTANCE.convert(saveReqVO);
+        if (config.getAfterSaleFastRefundEnabled() == null) {
+            config.setAfterSaleFastRefundEnabled(false);
+        }
         if (config.getKefuType() == null) {
             Integer kefuType = dbConfig != null ? dbConfig.getKefuType() : null;
             if (kefuType == null) {
@@ -49,7 +52,12 @@ public class TradeConfigServiceImpl implements TradeConfigService {
     @Override
     public TradeConfigDO getTradeConfig() {
         List<TradeConfigDO> list = tradeConfigMapper.selectList();
-        return CollectionUtils.getFirst(list);
+        TradeConfigDO config = CollectionUtils.getFirst(list);
+        // Legacy rows predate fast refund; always expose the safe default.
+        if (config != null && config.getAfterSaleFastRefundEnabled() == null) {
+            config.setAfterSaleFastRefundEnabled(false);
+        }
+        return config;
     }
 
 }

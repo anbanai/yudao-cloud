@@ -37,6 +37,10 @@ public class TradeConfigDO extends BaseDO {
 
     // ========== 售后相关 ==========
 
+    /** 是否开启未发货订单快速退款 */
+    @Builder.Default
+    private Boolean afterSaleFastRefundEnabled = false;
+
     /**
      * 售后的退款理由
      */

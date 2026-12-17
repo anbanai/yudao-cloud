@@ -9121,6 +9121,7 @@ CREATE TABLE `trade_config`  (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '自增主键',
   `after_sale_refund_reasons` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '售后退款理由',
   `after_sale_return_reasons` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '售后退货理由',
+  `after_sale_fast_refund_enabled` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否开启未发货订单快速退款',
   `delivery_express_free_enabled` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否启用全场包邮',
   `delivery_express_free_price` int NOT NULL DEFAULT 0 COMMENT '全场包邮的最小金额，单位：分',
   `delivery_pick_up_enabled` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否开启自提',
@@ -9150,7 +9151,7 @@ CREATE TABLE `trade_config`  (
 -- Records of trade_config
 -- ----------------------------
 BEGIN;
-INSERT INTO `trade_config` (`id`, `after_sale_refund_reasons`, `after_sale_return_reasons`, `delivery_express_free_enabled`, `delivery_express_free_price`, `delivery_pick_up_enabled`, `delivery_shipping_notice`, `brokerage_enabled`, `brokerage_enabled_condition`, `brokerage_bind_mode`, `brokerage_poster_urls`, `brokerage_first_percent`, `brokerage_second_percent`, `brokerage_withdraw_min_price`, `brokerage_withdraw_fee_percent`, `brokerage_frozen_days`, `brokerage_withdraw_types`, `kefu_type`, `kefu_wechat_qr_code_url`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (2, '[\"不想要了\",\"商品质量问题\",\"商品描述不符\"]', '[\"不想要了\",\"商品质量问题\",\"商品描述不符\",\"商品错发漏发\",\"商品包装破损\"]', b'0', 200, b'1', NULL, b'1', 1, 1, '[\"http://test.yudao.iocoder.cn/20251009/blob_1752042302026_1759972614285.jpg\"]', 5, 10, 50, 1, 2, '2,3,4,1,5,6', 1, NULL, '1', '2023-09-28 14:26:02', '1', '2025-10-09 09:17:05', b'0', 1);
+INSERT INTO `trade_config` (`id`, `after_sale_refund_reasons`, `after_sale_return_reasons`, `after_sale_fast_refund_enabled`, `delivery_express_free_enabled`, `delivery_express_free_price`, `delivery_pick_up_enabled`, `delivery_shipping_notice`, `brokerage_enabled`, `brokerage_enabled_condition`, `brokerage_bind_mode`, `brokerage_poster_urls`, `brokerage_first_percent`, `brokerage_second_percent`, `brokerage_withdraw_min_price`, `brokerage_withdraw_fee_percent`, `brokerage_frozen_days`, `brokerage_withdraw_types`, `kefu_type`, `kefu_wechat_qr_code_url`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (2, '[\"不想要了\",\"商品质量问题\",\"商品描述不符\"]', '[\"不想要了\",\"商品质量问题\",\"商品描述不符\",\"商品错发漏发\",\"商品包装破损\"]', b'0', b'0', 200, b'1', NULL, b'1', 1, 1, '[\"http://test.yudao.iocoder.cn/20251009/blob_1752042302026_1759972614285.jpg\"]', 5, 10, 50, 1, 2, '2,3,4,1,5,6', 1, NULL, '1', '2023-09-28 14:26:02', '1', '2025-10-09 09:17:05', b'0', 1);
 COMMIT;
 
 -- ----------------------------

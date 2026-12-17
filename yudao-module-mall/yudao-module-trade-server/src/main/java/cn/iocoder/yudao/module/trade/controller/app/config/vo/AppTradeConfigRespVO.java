@@ -24,6 +24,9 @@ public class AppTradeConfigRespVO {
 
     // ========== 售后相关 ==========
 
+    @Schema(description = "是否开启未发货订单快速退款")
+    private Boolean afterSaleFastRefundEnabled;
+
     @Schema(description = "售后的退款理由", requiredMode = Schema.RequiredMode.REQUIRED)
     private List<String> afterSaleRefundReasons;
 

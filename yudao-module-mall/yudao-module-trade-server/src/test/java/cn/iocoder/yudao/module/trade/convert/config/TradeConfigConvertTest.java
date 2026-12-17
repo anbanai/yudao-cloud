@@ -24,6 +24,25 @@ class TradeConfigConvertTest {
     }
 
     @Test
+    void convert_fastRefundFlagFromAdminConfigIntoAppConfig() {
+        TradeConfigSaveReqVO request = new TradeConfigSaveReqVO();
+        request.setAfterSaleFastRefundEnabled(true);
+
+        TradeConfigDO config = TradeConfigConvert.INSTANCE.convert(request);
+        AppTradeConfigRespVO response = TradeConfigConvert.INSTANCE.convert02(config);
+
+        assertThat(config.getAfterSaleFastRefundEnabled()).isTrue();
+        assertThat(response.getAfterSaleFastRefundEnabled()).isTrue();
+    }
+
+    @Test
+    void convert_legacyMissingFastRefundFlagKeepsItDisabled() {
+        TradeConfigDO config = new TradeConfigDO();
+        AppTradeConfigRespVO response = TradeConfigConvert.INSTANCE.convert02(config);
+        assertThat(response.getAfterSaleFastRefundEnabled()).isFalse();
+    }
+
+    @Test
     void validate_rejectsShippingNoticeLongerThanOneThousandCharacters() {
         TradeConfigSaveReqVO request = new TradeConfigSaveReqVO();
         request.setDeliveryShippingNotice("a".repeat(1001));

@@ -23,8 +23,10 @@ import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppAfterSaleDel
 import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppAfterSalePageReqVO;
 import cn.iocoder.yudao.module.trade.convert.aftersale.AfterSaleConvert;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.config.TradeConfigDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.delivery.DeliveryExpressDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderLogDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleReturnShipmentMapper;
@@ -40,6 +42,8 @@ import cn.iocoder.yudao.module.trade.enums.order.TradeOrderTypeEnum;
 import cn.iocoder.yudao.module.trade.framework.aftersale.core.annotations.AfterSaleLog;
 import cn.iocoder.yudao.module.trade.framework.aftersale.core.utils.AfterSaleLogUtils;
 import cn.iocoder.yudao.module.trade.framework.order.config.TradeOrderProperties;
+import cn.iocoder.yudao.module.trade.service.aftersale.bo.AfterSaleLogCreateReqBO;
+import cn.iocoder.yudao.module.trade.service.config.TradeConfigService;
 import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressService;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderQueryService;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderUpdateService;
@@ -77,6 +81,10 @@ public class AfterSaleServiceImpl implements AfterSaleService {
     @Resource
     private DeliveryExpressService deliveryExpressService;
 
+    @Resource
+    private TradeConfigService tradeConfigService;
+    @Resource
+    private AfterSaleLogService afterSaleLogService;
     @Resource
     private AfterSaleMapper tradeAfterSaleMapper;
     @Resource
@@ -130,6 +138,7 @@ public class AfterSaleServiceImpl implements AfterSaleService {
 
         // 第二步，存储售后订单
         AfterSaleDO afterSale = createAfterSale(createReqVO, tradeOrderItem);
+        autoRefundIfEligible(userId, tradeOrderItem, afterSale);
         return afterSale.getId();
     }
 
@@ -210,6 +219,35 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         return afterSale;
     }
 
+    private void autoRefundIfEligible(Long userId, TradeOrderItemDO orderItem, AfterSaleDO afterSale) {
+        TradeConfigDO config = tradeConfigService.getTradeConfig();
+        if (config == null || !Boolean.TRUE.equals(config.getAfterSaleFastRefundEnabled())
+                || !AfterSaleWayEnum.REFUND.getWay().equals(afterSale.getWay())) {
+            return;
+        }
+        TradeOrderDO order = tradeOrderQueryService.getOrder(orderItem.getUserId(), orderItem.getOrderId());
+        Integer fulfillmentStatus = orderItem.getSubOrderId() == null ? order.getStatus() : orderItem.getSubOrderStatus();
+        if (!TradeOrderStatusEnum.isUndelivered(fulfillmentStatus)) {
+            return;
+        }
+
+        Integer approvedStatus = approveAfterSale(afterSale, 0L, null);
+        createSystemAfterSaleLog(afterSale, AfterSaleStatusEnum.APPLY.getStatus(), approvedStatus,
+                AfterSaleOperateTypeEnum.SYSTEM_AUTO_AGREE_APPLY);
+        Integer refundedStatus = refundAfterSaleInternal(order.getUserIp(), afterSale.getId());
+        createSystemAfterSaleLog(afterSale, approvedStatus, refundedStatus,
+                AfterSaleOperateTypeEnum.SYSTEM_AUTO_REFUND);
+    }
+
+    private void createSystemAfterSaleLog(AfterSaleDO afterSale, Integer beforeStatus, Integer afterStatus,
+                                          AfterSaleOperateTypeEnum operateType) {
+        afterSaleLogService.createAfterSaleLog(new AfterSaleLogCreateReqBO()
+                .setUserId(TradeOrderLogDO.USER_ID_SYSTEM).setUserType(TradeOrderLogDO.USER_TYPE_SYSTEM)
+                .setAfterSaleId(afterSale.getId())
+                .setBeforeStatus(beforeStatus).setAfterStatus(afterStatus)
+                .setOperateType(operateType.getType()).setContent(operateType.getContent()));
+    }
+
     @Override
     @Transactional(rollbackFor = Exception.class)
     @AfterSaleLog(operateType = AfterSaleOperateTypeEnum.ADMIN_AGREE_APPLY)
@@ -228,16 +266,18 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         // 校验售后单存在，并状态未审批
         AfterSaleDO afterSale = validateAfterSaleAuditable(id, merchantId);
 
-        // 更新售后单的状态
-        // 情况一：退款：标记为 WAIT_REFUND 状态。后续等退款发起成功后，在标记为 COMPLETE 状态
-        // 情况二：退货退款：需要等用户退货后，才能发起退款
-        Integer newStatus = afterSale.getWay().equals(AfterSaleWayEnum.REFUND.getWay()) ?
-                AfterSaleStatusEnum.WAIT_REFUND.getStatus() : AfterSaleStatusEnum.SELLER_AGREE.getStatus();
-        updateAfterSaleStatus(afterSale.getId(), AfterSaleStatusEnum.APPLY.getStatus(), merchantId, new AfterSaleDO()
-                .setStatus(newStatus).setAuditUserId(userId).setAuditTime(LocalDateTime.now()));
-
+        Integer newStatus = approveAfterSale(afterSale, userId, merchantId);
         // 记录售后日志
         AfterSaleLogUtils.setAfterSaleInfo(afterSale.getId(), afterSale.getStatus(), newStatus);
+    }
+
+    private Integer approveAfterSale(AfterSaleDO afterSale, Long userId, Long merchantId) {
+        // 退款申请进入 WAIT_REFUND；退货退款等待买家退货。
+        Integer newStatus = AfterSaleWayEnum.REFUND.getWay().equals(afterSale.getWay())
+                ? AfterSaleStatusEnum.WAIT_REFUND.getStatus() : AfterSaleStatusEnum.SELLER_AGREE.getStatus();
+        updateAfterSaleStatus(afterSale.getId(), AfterSaleStatusEnum.APPLY.getStatus(), merchantId, new AfterSaleDO()
+                .setStatus(newStatus).setAuditUserId(userId).setAuditTime(LocalDateTime.now()));
+        return newStatus;
     }
 
     @Override
@@ -446,9 +486,18 @@ public class AfterSaleServiceImpl implements AfterSaleService {
     @Transactional(rollbackFor = Exception.class)
     @AfterSaleLog(operateType = AfterSaleOperateTypeEnum.ADMIN_REFUND)
     public void refundAfterSale(Long userId, String userIp, Long id) {
-        // Lock the after-sale row across the complete refund claim. This closes the
-        // window where two admin requests both pass WAIT_REFUND and create refunds.
         AfterSaleDO afterSale = tradeAfterSaleMapper.selectByIdForUpdate(id);
+        Integer newStatus = refundAfterSaleInternal(userIp, id, afterSale);
+        AfterSaleLogUtils.setAfterSaleInfo(afterSale.getId(), afterSale.getStatus(), newStatus);
+    }
+
+    private Integer refundAfterSaleInternal(String userIp, Long id) {
+        return refundAfterSaleInternal(userIp, id, tradeAfterSaleMapper.selectByIdForUpdate(id));
+    }
+
+    private Integer refundAfterSaleInternal(String userIp, Long id, AfterSaleDO afterSale) {
+        // Lock the after-sale row across the complete refund claim. This closes the
+        // window where two requests both pass WAIT_REFUND and create refunds.
         if (afterSale == null) {
             throw exception(AFTER_SALE_NOT_FOUND);
         }
@@ -458,7 +507,7 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         if (afterSale.getPayRefundId() != null) {
             PayRefundRespDTO previous = getPayRefund(afterSale.getPayRefundId());
             if (!PayRefundStatusEnum.isFailure(previous.getStatus())) {
-                return;
+                return afterSale.getStatus();
             }
             validateRefundIdentity(afterSale, previous);
         }
@@ -477,8 +526,7 @@ public class AfterSaleServiceImpl implements AfterSaleService {
             newStatus = afterSale.getStatus();  // 特殊：这里状态不变，而是最终 updateAfterSaleRefunded 处理！！！
         }
 
-        // 记录售后日志
-        AfterSaleLogUtils.setAfterSaleInfo(afterSale.getId(), afterSale.getStatus(), newStatus);
+        return newStatus;
     }
 
     private void createPayRefund(String userIp, AfterSaleDO afterSale) {
