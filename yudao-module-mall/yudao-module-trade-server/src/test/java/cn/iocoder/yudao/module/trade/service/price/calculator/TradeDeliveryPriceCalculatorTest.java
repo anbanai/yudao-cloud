@@ -23,7 +23,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
-import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.PRICE_CALCULATE_DELIVERY_PRICE_TEMPLATE_NOT_FOUND;
+import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.PRICE_CALCULATE_DELIVERY_AREA_UNSUPPORTED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyCollection;
@@ -93,7 +93,7 @@ class TradeDeliveryPriceCalculatorTest {
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> calculator.calculate(param, result));
 
-        assertThat(exception.getCode()).isEqualTo(PRICE_CALCULATE_DELIVERY_PRICE_TEMPLATE_NOT_FOUND.getCode());
+        assertThat(exception.getCode()).isEqualTo(PRICE_CALCULATE_DELIVERY_AREA_UNSUPPORTED.getCode());
     }
 
     @Test
@@ -144,7 +144,31 @@ class TradeDeliveryPriceCalculatorTest {
                 .setDeliveryType(DeliveryTypeEnum.EXPRESS.getType());
         var error = assertThrows(ServiceException.class, () -> calculator.calculate(request,
                 priceResult(10L).setFreeDelivery(promotionFree)));
-        assertThat(error.getCode()).isEqualTo(PRICE_CALCULATE_DELIVERY_PRICE_TEMPLATE_NOT_FOUND.getCode());
+        assertThat(error.getCode()).isEqualTo(PRICE_CALCULATE_DELIVERY_AREA_UNSUPPORTED.getCode());
+    }
+
+    @Test
+    void calculate_uncoveredAddressReturnsActionableMessage() {
+        var calculator = newCalculator(810000, Map.of());
+        var request = new TradePriceCalculateReqBO().setUserId(2L).setAddressId(1L)
+                .setDeliveryType(DeliveryTypeEnum.EXPRESS.getType());
+
+        var error = assertThrows(ServiceException.class, () -> calculator.calculate(request, priceResult(10L)));
+
+        assertThat(error.getCode()).isEqualTo(1011003007);
+        assertThat(error.getMessage()).isEqualTo("当前订单暂不支持配送至该地区，请更换收货地址");
+    }
+
+    @Test
+    void calculate_unmetFreeThresholdWithoutChargeIsNotAnUnsupportedArea() {
+        var calculator = newCalculator(110105, Map.of(10L, templateBO(null,
+                new DeliveryExpressTemplateRespBO.Free().setFreePrice(10000).setFreeCount(10))));
+        var request = new TradePriceCalculateReqBO().setUserId(2L).setAddressId(1L)
+                .setDeliveryType(DeliveryTypeEnum.EXPRESS.getType());
+
+        var error = assertThrows(ServiceException.class, () -> calculator.calculate(request, priceResult(10L)));
+
+        assertThat(error.getCode()).isEqualTo(1011003008);
     }
 
     @Test

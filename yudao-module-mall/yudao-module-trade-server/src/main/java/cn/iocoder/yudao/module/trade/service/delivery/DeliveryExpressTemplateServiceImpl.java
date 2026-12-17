@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.trade.dal.dataobject.delivery.DeliveryExpressTemp
 import cn.iocoder.yudao.module.trade.dal.mysql.delivery.DeliveryExpressTemplateChargeMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.delivery.DeliveryExpressTemplateFreeMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.delivery.DeliveryExpressTemplateMapper;
+import cn.iocoder.yudao.module.trade.enums.delivery.DeliveryTypeEnum;
 import cn.iocoder.yudao.module.trade.service.delivery.bo.DeliveryExpressTemplateRespBO;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -272,13 +273,31 @@ public class DeliveryExpressTemplateServiceImpl implements DeliveryExpressTempla
     }
 
     @Override
+    public boolean supportsProductArea(Long spuId, Integer areaId) {
+        var spu = productSpuApi.validateSpuList(List.of(spuId)).getCheckedData().get(0);
+        if (!CollUtil.contains(spu.getDeliveryTypes(), DeliveryTypeEnum.EXPRESS.getType())) {
+            return false;
+        }
+        Long templateId = spu.getDeliveryTemplateId();
+        if (templateId == null) {
+            throw exception(EXPRESS_TEMPLATE_NOT_EXISTS);
+        }
+        var template = validateDeliveryExpressTemplate(templateId);
+        return matchTemplates(List.of(templateId), areaId, List.of(template)).containsKey(templateId);
+    }
+
+    @Override
     public Map<Long, DeliveryExpressTemplateRespBO> getExpressTemplateMapByIdsAndArea(Collection<Long> ids, Integer areaId) {
         Assert.notNull(areaId, "区域编号 {} 不能为空", areaId);
         // 查询 template 数组
         if (CollUtil.isEmpty(ids)) {
             return Collections.emptyMap();
         }
-        List<DeliveryExpressTemplateDO> templateList = expressTemplateMapper.selectByIds(ids);
+        return matchTemplates(ids, areaId, expressTemplateMapper.selectByIds(ids));
+    }
+
+    private Map<Long, DeliveryExpressTemplateRespBO> matchTemplates(Collection<Long> ids, Integer areaId,
+                                                                    List<DeliveryExpressTemplateDO> templateList) {
         // 查询 templateCharge 数组
         List<DeliveryExpressTemplateChargeDO> chargeList = expressTemplateChargeMapper.selectByTemplateIds(ids);
         // 查询 templateFree 数组

@@ -125,8 +125,8 @@ public class TradeDeliveryPriceCalculator implements TradePriceCalculator {
         // 2.2 计算配送费用
         if (CollUtil.isEmpty(expressTemplateMap)
                 || !expressTemplateMap.keySet().containsAll(deliveryTemplateIds)) {
-            log.error("[calculate][找不到商品 templateIds {} areaId{} 对应的运费模板]", deliveryTemplateIds, address.getAreaId());
-            throw exception(PRICE_CALCULATE_DELIVERY_PRICE_TEMPLATE_NOT_FOUND);
+            log.debug("[calculateExpress][运费模板 {} 未完全覆盖收货地区 {}]", deliveryTemplateIds, address.getAreaId());
+            throw exception(PRICE_CALCULATE_DELIVERY_AREA_UNSUPPORTED);
         }
         // 先确认每个发货地都能送到收货地址，再应用活动或包裹包邮。
         if (Boolean.TRUE.equals(result.getFreeDelivery())) {

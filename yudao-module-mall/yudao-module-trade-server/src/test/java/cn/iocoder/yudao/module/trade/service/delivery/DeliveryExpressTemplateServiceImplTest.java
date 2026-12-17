@@ -3,6 +3,8 @@ package cn.iocoder.yudao.module.trade.service.delivery;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.product.api.spu.ProductSpuApi;
+import cn.iocoder.yudao.module.product.api.spu.dto.ProductSpuRespDTO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.delivery.DeliveryExpressTemplateChargeDO;
 import cn.iocoder.yudao.module.trade.controller.admin.delivery.vo.expresstemplate.DeliveryExpressTemplateChargeBaseVO;
 import cn.iocoder.yudao.module.trade.controller.admin.delivery.vo.expresstemplate.DeliveryExpressTemplateCreateReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.delivery.vo.expresstemplate.DeliveryExpressTemplateUpdateReqVO;
@@ -43,6 +45,20 @@ class DeliveryExpressTemplateServiceImplTest {
         ReflectionTestUtils.setField(service, "productSpuApi", products);
         when(cards.getForTemplateSelection(6L, 4L))
                 .thenReturn(new MerchantShippingCardDO().setId(4L).setMerchantId(6L).setSenderCity("乐山"));
+    }
+
+    @Test
+    void supportsProductArea_usesSameRegionalRulesAsSettlement() {
+        var spu = new ProductSpuRespDTO().setId(8L).setDeliveryTypes(List.of(1)).setDeliveryTemplateId(12L);
+        when(products.validateSpuList(List.of(8L))).thenReturn(CommonResult.success(List.of(spu)));
+        when(templates.selectById(12L)).thenReturn(new DeliveryExpressTemplateDO().setId(12L).setChargeMode(1));
+        when(charges.selectByTemplateIds(List.of(12L))).thenReturn(List.of(
+                new DeliveryExpressTemplateChargeDO().setTemplateId(12L).setAreaIds(List.of(110000))));
+
+        assertThat(service.supportsProductArea(8L, 110105)).isTrue();
+        assertThat(service.supportsProductArea(8L, 810000)).isFalse();
+        spu.setDeliveryTypes(List.of(2));
+        assertThat(service.supportsProductArea(8L, 110105)).isFalse();
     }
 
     @Test

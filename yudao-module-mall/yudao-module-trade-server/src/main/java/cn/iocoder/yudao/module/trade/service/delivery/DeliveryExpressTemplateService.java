@@ -86,6 +86,9 @@ public interface DeliveryExpressTemplateService {
      */
     DeliveryExpressTemplateDO validateDeliveryExpressTemplate(Long templateId);
 
+    /** 商品详情预检，仅判断快递区域覆盖，最终运费以结算为准。 */
+    boolean supportsProductArea(Long spuId, Integer areaId);
+
     /**
      * 基于运费模板编号数组和收件人地址区域编号，获取匹配运费模板
      *

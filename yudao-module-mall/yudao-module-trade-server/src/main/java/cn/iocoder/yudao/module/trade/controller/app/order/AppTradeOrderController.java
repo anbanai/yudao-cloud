@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.trade.framework.order.config.TradeOrderProperties
 import cn.iocoder.yudao.module.trade.service.order.TradeWechatShippingService;
 import cn.iocoder.yudao.module.trade.service.aftersale.AfterSaleService;
 import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressService;
+import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressTemplateService;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderQueryService;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderUpdateService;
 import cn.iocoder.yudao.module.trade.service.order.WechatWaybillQueryService;
@@ -56,6 +57,8 @@ public class AppTradeOrderController {
     @Resource
     private DeliveryExpressService deliveryExpressService;
     @Resource
+    private DeliveryExpressTemplateService deliveryTemplateService;
+    @Resource
     private AfterSaleService afterSaleService;
     @Resource
     private TradePriceService priceService;
@@ -71,6 +74,13 @@ public class AppTradeOrderController {
     @Operation(summary = "获得订单结算信息")
     public CommonResult<AppTradeOrderSettlementRespVO> settlementOrder(@Valid AppTradeOrderSettlementReqVO settlementReqVO) {
         return success(tradeOrderUpdateService.settlementOrder(getLoginUserId(), settlementReqVO));
+    }
+
+    @GetMapping("/delivery-available")
+    @Operation(summary = "检查商品是否支持快递配送至指定地区")
+    public CommonResult<Boolean> deliveryAvailable(@RequestParam("spuId") Long spuId,
+                                                   @RequestParam("areaId") Integer areaId) {
+        return success(deliveryTemplateService.supportsProductArea(spuId, areaId));
     }
 
     @GetMapping("/settlement-product")
