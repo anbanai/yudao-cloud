@@ -10,10 +10,12 @@ import cn.iocoder.yudao.module.member.api.user.MemberUserApi;
 import cn.iocoder.yudao.module.promotion.api.combination.CombinationRecordApi;
 import cn.iocoder.yudao.module.member.api.user.dto.MemberUserRespDTO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsTraceRespVO;
+import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleOrderShipmentRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderPageReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderFilterOptionsRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderSummaryRespVO;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderPageReqVO;
+import cn.iocoder.yudao.module.trade.convert.aftersale.AfterSaleConvert;
 import cn.iocoder.yudao.module.trade.dal.dataobject.delivery.DeliveryExpressDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsWaybillDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
@@ -24,6 +26,7 @@ import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderItemMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderSubMapper;
 import cn.iocoder.yudao.module.trade.dal.redis.RedisKeyConstants;
+import cn.iocoder.yudao.module.trade.enums.delivery.DeliveryTypeEnum;
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderRefundStatusEnum;
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderStatusEnum;
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderTypeEnum;
@@ -33,6 +36,7 @@ import cn.iocoder.yudao.module.trade.framework.delivery.core.client.dto.ExpressT
 import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressService;
 import cn.iocoder.yudao.module.trade.service.logistics.LogisticsWaybillService;
 import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -50,6 +54,7 @@ import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.ORDER_NOT_F
  * @author 芋道源码
  */
 @Service
+@Slf4j
 public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
 
     @Resource
@@ -221,6 +226,56 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
     }
 
     @Override
+    public AfterSaleOrderShipmentRespVO getAfterSaleOrderShipment(TradeOrderDO order, TradeOrderItemDO item,
+                                                                  boolean queryTrack) {
+        if (order == null || item == null || !Objects.equals(order.getId(), item.getOrderId())) {
+            return null;
+        }
+        Long logisticsId = order.getLogisticsId();
+        String logisticsNo = order.getLogisticsNo();
+        AfterSaleOrderShipmentRespVO shipment = new AfterSaleOrderShipmentRespVO()
+                .setStatus(order.getStatus()).setDeliveryTime(order.getDeliveryTime()).setReceiveTime(order.getReceiveTime());
+        // 拆单时主单发货可能滞后，且其他包裹的单号和时间不属于本售后商品。
+        if (item.getSubOrderId() != null) {
+            TradeOrderSubDO sub = tradeOrderSubMapper.selectShipmentIncludingDeleted(order.getId(), item.getSubOrderId());
+            if (sub == null) {
+                return null;
+            }
+            logisticsId = sub.getLogisticsId();
+            logisticsNo = sub.getLogisticsNo();
+            shipment.setStatus(sub.getStatus()).setDeliveryTime(sub.getDeliveryTime()).setReceiveTime(sub.getReceiveTime());
+        }
+        if (!DeliveryTypeEnum.EXPRESS.getType().equals(order.getDeliveryType()) || logisticsId == null) {
+            return shipment;
+        }
+        if (TradeOrderDO.LOGISTICS_ID_NULL.equals(logisticsId)) {
+            return shipment.setNoExpress(true);
+        }
+        DeliveryExpressDO express = deliveryExpressService.getDeliveryExpress(logisticsId);
+        if (express != null) {
+            shipment.setCarrier(express.getName());
+        }
+        if (StrUtil.isBlank(logisticsNo)) {
+            return shipment;
+        }
+        shipment.setMaskedWaybillNo(logisticsNo.length() > 4 ? "****" + StrUtil.subSufByLength(logisticsNo, 4) : "****");
+        if (queryTrack && express != null) {
+            try {
+                getExpressTrackList(order.getId(), express, logisticsNo, order.getReceiverMobile()).stream()
+                        .filter(track -> track.getTime() != null)
+                        .max(Comparator.comparing(ExpressTrackRespDTO::getTime))
+                        .ifPresent(track -> shipment.setTrackTime(track.getTime())
+                                .setTrackStatus(AfterSaleConvert.describeTrack(track)));
+            } catch (RuntimeException ex) {
+                // 承运商错误原文可能包含完整运单号或联系方式。
+                log.warn("售后原订单物流查询失败，orderId={}, errorType={}", order.getId(), ex.getClass().getSimpleName());
+                shipment.setTrackStatus("物流查询失败");
+            }
+        }
+        return shipment;
+    }
+
+    @Override
     public List<ExpressTrackRespDTO> getExpressTrackList(Long id, Long userId) {
         // 查询订单
         TradeOrderDO order = tradeOrderMapper.selectByIdAndUserId(id, userId);
@@ -289,6 +344,11 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
         if (express == null) {
             throw exception(EXPRESS_NOT_EXISTS);
         }
+        return getExpressTrackList(orderId, express, logisticsNo, receiverMobile);
+    }
+
+    private List<ExpressTrackRespDTO> getExpressTrackList(Long orderId, DeliveryExpressDO express,
+                                                          String logisticsNo, String receiverMobile) {
         if ("SF".equalsIgnoreCase(express.getCode())) {
             if (StrUtil.isBlank(logisticsNo)) {
                 return Collections.emptyList();

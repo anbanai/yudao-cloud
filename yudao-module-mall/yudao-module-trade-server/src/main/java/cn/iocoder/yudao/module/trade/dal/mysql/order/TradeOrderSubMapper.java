@@ -54,6 +54,13 @@ public interface TradeOrderSubMapper extends BaseMapperX<TradeOrderSubDO> {
                 .in(TradeOrderSubDO::getId, ids));
     }
 
+    @org.apache.ibatis.annotations.Select("""
+            SELECT status, logistics_id, logistics_no, delivery_time, receive_time FROM trade_order_sub
+            WHERE order_id = #{orderId} AND id = #{subOrderId}
+            """)
+    TradeOrderSubDO selectShipmentIncludingDeleted(@org.apache.ibatis.annotations.Param("orderId") Long orderId,
+                                                   @org.apache.ibatis.annotations.Param("subOrderId") Long subOrderId);
+
     @org.apache.ibatis.annotations.Select("SELECT * FROM trade_order_sub WHERE order_id = #{orderId} ORDER BY id")
     List<TradeOrderSubDO> selectListByOrderIdIncludingDeleted(
             @org.apache.ibatis.annotations.Param("orderId") Long orderId);

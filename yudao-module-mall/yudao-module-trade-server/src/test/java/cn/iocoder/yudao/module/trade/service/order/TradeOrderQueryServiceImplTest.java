@@ -1,10 +1,14 @@
 package cn.iocoder.yudao.module.trade.service.order;
 
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsTraceRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderPageReqVO;
+import cn.iocoder.yudao.module.trade.convert.aftersale.AfterSaleConvert;
 import cn.iocoder.yudao.module.trade.dal.dataobject.delivery.DeliveryExpressDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsWaybillDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsWaybillMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderMapper;
 import cn.iocoder.yudao.module.trade.framework.delivery.core.client.dto.ExpressTrackRespDTO;
@@ -21,6 +25,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class TradeOrderQueryServiceImplTest {
@@ -45,6 +50,71 @@ class TradeOrderQueryServiceImplTest {
         ReflectionTestUtils.setField(service, "tradeLogisticsWaybillMapper", waybillMapper);
         ReflectionTestUtils.setField(service, "logisticsWaybillService", waybillService);
         ReflectionTestUtils.setField(service, "deliveryExpressService", deliveryExpressService);
+    }
+
+    @Test
+    void afterSaleTrackDoesNotTreatInstructionsAsDeliveryConfirmation() {
+        assertThat(AfterSaleConvert.describeTrack(new ExpressTrackRespDTO().setContent("正在派送，请本人签收"))).isEqualTo("派送中");
+        assertThat(AfterSaleConvert.describeTrack(new ExpressTrackRespDTO().setContent("未签收。如已签收请忽略"))).isEqualTo("物流有更新");
+        assertThat(AfterSaleConvert.describeTrack(new ExpressTrackRespDTO().setContent("快件已签收。若有异常请致电快递员"))).isEqualTo("已签收");
+        assertThat(AfterSaleConvert.describeTrack(new ExpressTrackRespDTO().setContent("如已签收可忽略此消息"))).isEqualTo("物流有更新");
+        assertThat(AfterSaleConvert.describeTrack(new ExpressTrackRespDTO().setContent("快件已签收，请评价服务"))).isEqualTo("已签收");
+        assertThat(AfterSaleConvert.describeTrack(new ExpressTrackRespDTO().setContent("快件正在派送，请勿拒收"))).isEqualTo("派送中");
+        assertThat(AfterSaleConvert.describeTrack(new ExpressTrackRespDTO().setContent("签收失败"))).isEqualTo("物流异常");
+    }
+
+    @Test
+    void afterSaleSummaryOnlyIncludesSafeOrderFields() {
+        TradeOrderDO order = new TradeOrderDO().setNo("E123").setStatus(10).setPayStatus(true)
+                .setPayChannelCode("wx_lite").setPayPrice(89800).setRefundPrice(200).setPayOrderId(12345L).setUserIp("127.0.0.1")
+                .setReceiverName("姓名").setReceiverMobile("13800000000").setReceiverDetailAddress("详细地址")
+                .setRemark("内部备注").setUserRemark("留言").setPickUpVerifyCode("123456").setLogisticsNo("SF123456");
+        String json = JsonUtils.toJsonString(AfterSaleConvert.INSTANCE.convert(order));
+        assertThat(json).contains("E123", "微信小程序支付", "\"status\":10", "\"payPrice\":89800", "\"refundPrice\":200")
+                .doesNotContain("receiver", "userIp", "remark", "userRemark", "payOrderId", "pickUpVerifyCode", "SF123456");
+    }
+
+    @Test
+    void afterSaleShipmentUsesOnlyTheClaimedParcelAndLatestSafeEvent() {
+        TradeOrderDO order = new TradeOrderDO().setId(1L).setStatus(10).setDeliveryType(1).setLogisticsNo("OTHER");
+        TradeOrderItemDO item = new TradeOrderItemDO().setOrderId(1L).setSubOrderId(5L);
+        LocalDateTime time = LocalDateTime.of(2026, 12, 17, 9, 30);
+        when(parcels.selectShipmentIncludingDeleted(1L, 5L)).thenReturn(new TradeOrderSubDO().setStatus(20)
+                .setLogisticsId(2L).setLogisticsNo("SF12345678").setDeliveryTime(time.minusDays(1)));
+        when(deliveryExpressService.getDeliveryExpress(2L)).thenReturn(new DeliveryExpressDO().setCode("SF").setName("顺丰"));
+        var snapshot = service.getAfterSaleOrderShipment(order, item, false);
+        assertThat(snapshot.getStatus()).isEqualTo(20);
+        assertThat(snapshot.getDeliveryTime()).isEqualTo(time.minusDays(1));
+        assertThat(snapshot.getCarrier()).isEqualTo("顺丰");
+        assertThat(snapshot.getMaskedWaybillNo()).isEqualTo("****5678");
+        verifyNoInteractions(waybillService);
+
+        when(waybillService.queryTrace("SF12345678")).thenReturn(List.of(
+                new LogisticsTraceRespVO().setOperateTime(time).setContent("正在派送，联系电话 13800000000"),
+                new LogisticsTraceRespVO().setOperateTime(time.minusDays(1)).setContent("已揽收")));
+        var shipment = service.getAfterSaleOrderShipment(order, item, true);
+        assertThat(shipment.getTrackTime()).isEqualTo(time);
+        assertThat(shipment.getTrackStatus()).isEqualTo("派送中");
+        assertThat(JsonUtils.toJsonString(shipment)).doesNotContain("13800000000", "SF12345678", "OTHER");
+    }
+
+    @Test
+    void afterSaleShipmentNeverFallsBackToAnotherParcelOrLeaksCarrierErrors() {
+        TradeOrderDO order = new TradeOrderDO().setId(1L).setDeliveryType(1).setLogisticsId(2L).setLogisticsNo("1234");
+        TradeOrderItemDO item = new TradeOrderItemDO().setOrderId(1L).setSubOrderId(5L);
+        assertThat(service.getAfterSaleOrderShipment(order, item, true)).isNull();
+        item.setSubOrderId(null);
+        order.setDeliveryType(2);
+        assertThat(service.getAfterSaleOrderShipment(order, item, true).getMaskedWaybillNo()).isNull();
+        order.setDeliveryType(1).setLogisticsId(0L);
+        assertThat(service.getAfterSaleOrderShipment(order, item, true).isNoExpress()).isTrue();
+        verifyNoInteractions(deliveryExpressService, waybillService);
+        order.setLogisticsId(2L);
+        when(deliveryExpressService.getDeliveryExpress(2L)).thenReturn(new DeliveryExpressDO().setCode("SF"));
+        when(waybillService.queryTrace("1234")).thenThrow(new IllegalStateException("运单 1234 查询失败"));
+        var shipment = service.getAfterSaleOrderShipment(order, item, true);
+        assertThat(shipment.getMaskedWaybillNo()).isEqualTo("****");
+        assertThat(shipment.getTrackStatus()).isEqualTo("物流查询失败");
     }
 
     @Test

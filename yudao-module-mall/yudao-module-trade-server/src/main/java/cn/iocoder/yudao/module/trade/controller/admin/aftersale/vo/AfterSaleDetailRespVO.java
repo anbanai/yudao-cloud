@@ -1,13 +1,12 @@
 package cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo;
 
 import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.log.AfterSaleLogRespVO;
-import cn.iocoder.yudao.module.trade.controller.admin.base.member.user.MemberUserRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.base.product.property.ProductPropertyValueDetailRespVO;
-import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderBaseVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderItemBaseVO;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Schema(description = "管理后台 - 售后订单的详情 Response VO")
@@ -26,21 +25,36 @@ public class AfterSaleDetailRespVO extends AfterSaleBaseVO {
     /**
      * 订单基本信息
      */
-    private TradeOrderBaseVO order;
+    private OriginalOrder order;
     /**
      * 订单项列表
      */
     private OrderItem orderItem;
 
     /**
-     * 用户信息
-     */
-    private MemberUserRespVO user;
-
-    /**
      * 售后日志
      */
     private List<AfterSaleLogRespVO> logs;
+
+    // 单独维护售后可见的字段，避免通用订单 VO 携带收件资料、支付单号、备注等信息。
+    @Schema(description = "管理后台 - 售后原始订单摘要")
+    @Data
+    public static class OriginalOrder {
+        private String no;
+        private Integer status;
+        private Integer type;
+        private Integer terminal;
+        private LocalDateTime createTime;
+        private Boolean payStatus;
+        private String payChannelName;
+        private LocalDateTime payTime;
+        @Schema(description = "订单应付金额，单位：分")
+        private Integer payPrice;
+        @Schema(description = "订单累计已退金额，单位：分")
+        private Integer refundPrice;
+        private Integer deliveryType;
+        private AfterSaleOrderShipmentRespVO shipment;
+    }
 
     @Schema(description = "管理后台 - 交易订单的详情的订单项目")
     @Data

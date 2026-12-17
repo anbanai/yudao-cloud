@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.trade.service.order;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleOrderShipmentRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderPageReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderFilterOptionsRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderSummaryRespVO;
@@ -106,6 +107,9 @@ public interface TradeOrderQueryService {
 
     /** 查询用户是否存在任意状态的订单，取消单和未支付订单也计入历史。 */
     boolean hasOrderHistory(Long userId);
+
+    /** 原订单履约快照。仅单独刷新物流时访问承运商，避免阻塞售后详情及退款轮询。 */
+    AfterSaleOrderShipmentRespVO getAfterSaleOrderShipment(TradeOrderDO order, TradeOrderItemDO item, boolean queryTrack);
 
     /**
      * 【前台】获得订单的物流轨迹

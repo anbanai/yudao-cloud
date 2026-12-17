@@ -25,6 +25,22 @@ class TradeOrderFilterTest extends BaseDbUnitTest {
     private DataSource dataSource;
 
     @Test
+    void afterSaleShipmentRequiresMatchingParentAndReadsOnlyLogisticsEvenAfterDeletion() {
+        JdbcTemplate jdbc = seedFulfillmentOrder();
+        jdbc.update("""
+                UPDATE trade_order_sub SET status = 20, logistics_id = 7, logistics_no = 'SF123456',
+                    delivery_time = '2026-12-16 09:00:00', sender_phone = '13800000000', deleted = TRUE WHERE id = 2
+                """);
+        assertThat(subOrderMapper.selectShipmentIncludingDeleted(99L, 2L)).isNull();
+        TradeOrderSubDO parcel = subOrderMapper.selectShipmentIncludingDeleted(1L, 2L);
+        assertThat(parcel.getStatus()).isEqualTo(20);
+        assertThat(parcel.getLogisticsId()).isEqualTo(7L);
+        assertThat(parcel.getLogisticsNo()).isEqualTo("SF123456");
+        assertThat(parcel.getDeliveryTime()).isEqualTo("2026-12-16T09:00:00");
+        assertThat(parcel.getSenderPhone()).isNull();
+    }
+
+    @Test
     void fulfillmentFiltersRequireOneMatchingLiveSubOrderForPageAndSummary() {
         JdbcTemplate jdbc = seedFulfillmentOrder();
         assertFulfillmentMatches(new TradeOrderPageReqVO(), true);

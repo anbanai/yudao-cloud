@@ -1,24 +1,27 @@
 package cn.iocoder.yudao.module.trade.convert.aftersale;
 
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.member.api.user.dto.MemberUserRespDTO;
 import cn.iocoder.yudao.module.pay.api.refund.dto.PayRefundCreateReqDTO;
+import cn.iocoder.yudao.module.pay.enums.PayChannelEnum;
 import cn.iocoder.yudao.module.product.api.property.dto.ProductPropertyValueDetailRespDTO;
 import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleDetailRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleRespPageItemVO;
 import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.log.AfterSaleLogRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.base.member.user.MemberUserRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.base.product.property.ProductPropertyValueDetailRespVO;
-import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderBaseVO;
 import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppAfterSaleCreateReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleLogDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
+import cn.iocoder.yudao.module.trade.framework.delivery.core.client.dto.ExpressTrackRespDTO;
 import cn.iocoder.yudao.module.trade.framework.order.config.TradeOrderProperties;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.Mappings;
+import org.mapstruct.Named;
 import org.mapstruct.factory.Mappers;
 
 import java.util.List;
@@ -63,10 +66,8 @@ public interface AfterSaleConvert {
     ProductPropertyValueDetailRespVO convert(ProductPropertyValueDetailRespDTO bean);
 
     default AfterSaleDetailRespVO convert(AfterSaleDO afterSale, TradeOrderDO order, TradeOrderItemDO orderItem,
-                                          MemberUserRespDTO user, List<AfterSaleLogDO> logs) {
+                                          List<AfterSaleLogDO> logs) {
         AfterSaleDetailRespVO respVO = convert02(afterSale);
-        // 处理用户信息
-        respVO.setUser(convert(user));
         // 处理订单信息
         respVO.setOrder(convert(order));
         respVO.setOrderItem(convert02(orderItem));
@@ -78,6 +79,41 @@ public interface AfterSaleConvert {
     List<AfterSaleLogRespVO> convertList1(List<AfterSaleLogDO> list);
     AfterSaleDetailRespVO convert02(AfterSaleDO bean);
     AfterSaleDetailRespVO.OrderItem convert02(TradeOrderItemDO bean);
-    TradeOrderBaseVO convert(TradeOrderDO bean);
+
+    @Mapping(target = "payChannelName", source = "payChannelCode", qualifiedByName = "payChannelName")
+    @Mapping(target = "shipment", ignore = true)
+    AfterSaleDetailRespVO.OriginalOrder convert(TradeOrderDO bean);
+
+    @Named("payChannelName")
+    static String payChannelName(String code) {
+        PayChannelEnum channel = PayChannelEnum.getByCode(code);
+        return channel == null ? null : channel.getName();
+    }
+
+    /** 轨迹原文可能包含姓名、联系方式及详细地址，只输出固定文案。 */
+    static String describeTrack(ExpressTrackRespDTO track) {
+        // 忽略快递短信末尾的签收提示、免责声明等内容。
+        String event = StrUtil.blankToDefault(track.getContent(), "").split("[。；;！!\\n]|[，,]\\s*(?=请|若|如|是否)", 2)[0];
+        if (StrUtil.startWithAny(event, "请", "如已", "若", "是否")) {
+            return "物流有更新";
+        }
+        if (StrUtil.containsAny(event, "拒收", "退回", "退件", "拦截", "派送异常", "派送失败", "签收失败", "无法派送")) {
+            return "物流异常";
+        }
+        if (StrUtil.containsAny(event, "正在派送", "正在派件", "派送中", "派件中")) {
+            return "派送中";
+        }
+        if (!StrUtil.containsAny(event, "未签收", "请", "若", "如已", "如果", "是否", "尚未", "未能", "取消签收")
+                && StrUtil.containsAny(event, "已签收", "已被签收", "签收成功", "已由本人签收")) {
+            return "已签收";
+        }
+        if (StrUtil.containsAny(event, "已到达", "已离开", "已发出", "已发往", "运输中", "转运中")) {
+            return "运输中";
+        }
+        if (StrUtil.containsAny(event, "已揽收", "已揽件", "已收取快件", "已收件")) {
+            return "已揽收";
+        }
+        return "物流有更新";
+    }
 
 }

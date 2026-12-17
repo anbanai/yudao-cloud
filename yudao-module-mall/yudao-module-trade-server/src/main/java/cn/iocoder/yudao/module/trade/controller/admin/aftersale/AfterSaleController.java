@@ -100,9 +100,11 @@ public class AfterSaleController {
         // 查询订单项
         TradeOrderItemDO orderItem = tradeOrderQueryService.getOrderItem(afterSale.getOrderItemId());
         // 拼接数据
-        MemberUserRespDTO user = memberUserApi.getUser(afterSale.getUserId()).getCheckedData();
         List<AfterSaleLogDO> logs = afterSaleLogService.getAfterSaleLogList(afterSale.getId());
-        AfterSaleDetailRespVO detail = AfterSaleConvert.INSTANCE.convert(afterSale, order, orderItem, user, logs);
+        AfterSaleDetailRespVO detail = AfterSaleConvert.INSTANCE.convert(afterSale, order, orderItem, logs);
+        if (detail.getOrder() != null) {
+            detail.getOrder().setShipment(tradeOrderQueryService.getAfterSaleOrderShipment(order, orderItem, false));
+        }
         if (afterSale.getLogisticsId() != null) {
             var express = deliveryExpressService.getDeliveryExpress(afterSale.getLogisticsId());
             if (express != null) detail.setLogisticsName(express.getName());
@@ -112,6 +114,19 @@ public class AfterSaleController {
             detail.setPayRefundStatus(refund == null ? null : refund.getStatus());
         }
         return success(detail);
+    }
+
+    @GetMapping("/{id}/order-shipment")
+    @Operation(summary = "查询售后商品所属的原订单包裹及最新物流状态")
+    @PreAuthorize("@ss.hasPermission('trade:after-sale:query')")
+    public CommonResult<AfterSaleOrderShipmentRespVO> getOrderShipment(@PathVariable("id") Long id) {
+        AfterSaleDO afterSale = afterSaleService.getAfterSale(id);
+        if (afterSale == null) {
+            return success(null);
+        }
+        TradeOrderDO order = tradeOrderQueryService.getAdminOrderIncludingDeleted(afterSale.getOrderId());
+        TradeOrderItemDO item = tradeOrderQueryService.getOrderItem(afterSale.getOrderItemId());
+        return success(tradeOrderQueryService.getAfterSaleOrderShipment(order, item, true));
     }
 
     @PutMapping("/agree")
