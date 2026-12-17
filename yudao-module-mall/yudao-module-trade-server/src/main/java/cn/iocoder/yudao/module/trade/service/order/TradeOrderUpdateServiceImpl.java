@@ -26,7 +26,9 @@ import cn.iocoder.yudao.module.pay.api.order.dto.PayOrderRespDTO;
 import cn.iocoder.yudao.module.pay.api.order.dto.PayOrderUpdatePriceReqDTO;
 import cn.iocoder.yudao.module.pay.api.refund.PayRefundApi;
 import cn.iocoder.yudao.module.pay.api.refund.dto.PayRefundCreateReqDTO;
+import cn.iocoder.yudao.module.pay.api.refund.dto.PayRefundFundAllocationDTO;
 import cn.iocoder.yudao.module.pay.api.refund.dto.PayRefundRespDTO;
+import cn.iocoder.yudao.module.pay.enums.PayChannelEnum;
 import cn.iocoder.yudao.module.pay.enums.order.PayOrderStatusEnum;
 import cn.iocoder.yudao.module.pay.enums.refund.PayRefundStatusEnum;
 import cn.iocoder.yudao.module.product.api.comment.ProductCommentApi;
@@ -785,12 +787,43 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
             throw exception(ORDER_ADMIN_CANCEL_FAIL_STATUS);
         }
 
-        boolean paid = Boolean.TRUE.equals(order.getPayStatus());
-        cancelOrder0(order, TradeOrderCancelTypeEnum.ADMIN_CANCEL);
-        if (paid && order.getPayPrice() > 0) {
-            createOrderRefund(order, order.getPayPrice(), StrUtil.blankToDefault(reason, "运营取消订单"),
-                    "order-" + order.getId(), getClientIP());
+        cancelOrderWithRefund(order, TradeOrderCancelTypeEnum.ADMIN_CANCEL,
+                StrUtil.blankToDefault(reason, "运营取消订单"), getClientIP());
+    }
+
+    private void cancelOrderWithRefund(TradeOrderDO order, TradeOrderCancelTypeEnum cancelType,
+                                       String reason, String userIp) {
+        boolean requiresRefund = Boolean.TRUE.equals(order.getPayStatus()) && order.getPayPrice() > 0;
+        List<PayRefundFundAllocationDTO> allocation = null;
+        if (requiresRefund && PayChannelEnum.YEEPAY_WX_LITE.getCode().equals(order.getPayChannelCode())) {
+            allocation = buildCancelRefundAllocation(order);
         }
+        cancelOrder0(order, cancelType);
+        if (requiresRefund) {
+            createOrderRefund(order, order.getPayPrice(), reason, "order-" + order.getId(), userIp, allocation);
+        }
+    }
+
+    private List<PayRefundFundAllocationDTO> buildCancelRefundAllocation(TradeOrderDO order) {
+        // 与支付时的分账快照一致：按商家子单实付退款，全额抵扣的子单没有资金明细。
+        List<PayRefundFundAllocationDTO> allocations = new ArrayList<>();
+        long total = 0;
+        for (TradeOrderSubDO sub : tradeOrderSubMapper.selectListByOrderId(order.getId())) {
+            if (sub.getId() == null || sub.getMerchantId() == null
+                    || sub.getPayPrice() == null || sub.getPayPrice() < 0) {
+                throw exception(ORDER_REFUND_FAIL_INVALID_ALLOCATION);
+            }
+            if (sub.getPayPrice() == 0) {
+                continue;
+            }
+            allocations.add(new PayRefundFundAllocationDTO().setTradeOrderSubId(sub.getId())
+                    .setMerchantId(sub.getMerchantId()).setAmount(sub.getPayPrice()));
+            total += sub.getPayPrice();
+        }
+        if (total != order.getPayPrice()) {
+            throw exception(ORDER_REFUND_FAIL_INVALID_ALLOCATION);
+        }
+        return allocations;
     }
 
     @Override
@@ -813,18 +846,18 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
         }
         int targetRefundPrice = refunded + reqVO.getRefundPrice();
         createOrderRefund(order, reqVO.getRefundPrice(), StrUtil.blankToDefault(reqVO.getReason(), "订单部分退款"),
-                "order-" + order.getId() + "-partial-" + targetRefundPrice, userIp);
+                "order-" + order.getId() + "-partial-" + targetRefundPrice, userIp, null);
     }
 
     private void createOrderRefund(TradeOrderDO order, Integer refundPrice, String reason,
-                                   String merchantRefundId, String userIp) {
+                                   String merchantRefundId, String userIp, List<PayRefundFundAllocationDTO> allocation) {
         payRefundApi.createRefund(new PayRefundCreateReqDTO()
                 .setAppKey(tradeOrderProperties.getPayAppKey())
                 .setUserIp(StrUtil.blankToDefault(userIp, NetUtil.getLocalhostStr()))
                 .setUserId(order.getUserId()).setUserType(UserTypeEnum.MEMBER.getValue())
                 .setMerchantOrderId(String.valueOf(order.getId()))
                 .setMerchantRefundId(merchantRefundId)
-                .setReason(reason).setPrice(refundPrice)).checkError();
+                .setReason(reason).setPrice(refundPrice).setFundAllocation(allocation)).checkError();
     }
 
     @Override
@@ -1304,18 +1337,8 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
             throw exception(ORDER_CANCEL_PAID_FAIL, "未退款");
         }
 
-        // 2.1 取消订单
-        cancelOrder0(order, TradeOrderCancelTypeEnum.COMBINATION_CLOSE);
-        // 2.2 创建退款单
-        payRefundApi.createRefund(new PayRefundCreateReqDTO()
-                .setAppKey(tradeOrderProperties.getPayAppKey())  // 支付应用
-                .setUserIp(NetUtil.getLocalhostStr()) // 使用本机 IP，因为是服务器发起退款的
-                .setUserId(order.getUserId()).setUserType(UserTypeEnum.MEMBER.getValue()) // 用户信息
-                .setMerchantOrderId(String.valueOf(order.getId())) // 支付单号
-                // 特殊：因为订单支持 AfterSale 单个售后退款，也支持整单退款，所以需要通过 order- 进行下区分
-                //      具体可见 AfterSaleController 的 updateAfterSaleRefunded 方法
-                .setMerchantRefundId("order-" + order.getId())
-                .setReason(TradeOrderCancelTypeEnum.COMBINATION_CLOSE.getName()).setPrice(order.getPayPrice())).checkError(); // 价格信息
+        cancelOrderWithRefund(order, TradeOrderCancelTypeEnum.COMBINATION_CLOSE,
+                TradeOrderCancelTypeEnum.COMBINATION_CLOSE.getName(), NetUtil.getLocalhostStr());
     }
 
     @Override

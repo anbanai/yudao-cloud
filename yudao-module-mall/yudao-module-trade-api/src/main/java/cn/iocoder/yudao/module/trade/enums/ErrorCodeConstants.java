@@ -51,6 +51,7 @@ public interface ErrorCodeConstants {
     ErrorCode ORDER_REFUND_FAIL_NOT_PAID = new ErrorCode(1_011_000_044, "订单尚未支付，不能退款");
     ErrorCode ORDER_REFUND_FAIL_AMOUNT_EXCEEDS_REMAINING = new ErrorCode(1_011_000_045, "退款金额超过订单剩余可退金额");
     ErrorCode ORDER_REFUND_FAIL_ALREADY_CANCELLED = new ErrorCode(1_011_000_046, "订单已取消，请勿重复退款");
+    ErrorCode ORDER_REFUND_FAIL_INVALID_ALLOCATION = new ErrorCode(1_011_000_052, "取消失败，商家子单信息不完整或实付合计与订单不符，请核对后重试");
     ErrorCode ORDER_DELIVERY_FAIL_LOGISTICS_NO_INVALID = new ErrorCode(1_011_000_047, "物流单号不能为空，且只能包含英文字母、数字和连字符");
     ErrorCode ORDER_COMMENT_FAIL_ITEM_AFTER_SALE = new ErrorCode(1_011_000_048, "商品正在售后或已退款，无法评价");
 
