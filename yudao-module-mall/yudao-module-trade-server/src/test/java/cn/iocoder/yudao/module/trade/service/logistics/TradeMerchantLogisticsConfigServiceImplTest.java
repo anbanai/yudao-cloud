@@ -183,17 +183,45 @@ class TradeMerchantLogisticsConfigServiceImplTest {
     }
 
     @Test
-    void merchantSettingsReadinessDoesNotDependOnMonthlyCard() {
+    void cardBasedSettingsReadinessDoesNotDependOnGlobalSenderOrMonthlyCard() {
         when(configMapper.selectByMerchantId(12L)).thenReturn(new TradeMerchantLogisticsConfigDO()
                 .setServiceCode("2").setDefaultWeightKg(BigDecimal.ONE)
-                .setSenderName("仓库").setSenderPhone("13800138000").setSenderProvince("四川")
-                .setSenderCity("成都").setSenderAddress("一号")
-                .setPaperWidthMm(76).setPaperHeightMm(130).setDpi(203));
+                .setReturnSameAsSender(true).setPaperWidthMm(76).setPaperHeightMm(130).setDpi(203));
 
         var result = service.getForMerchant(12L);
 
         assertThat(result.isShippingSettingsConfigured()).isTrue();
         assertThat(result.isConfigured()).isFalse();
+    }
+
+    @Test
+    void savingDefaultsDoesNotValidateOrReplaceExistingDelegationDetails() {
+        var config = new TradeMerchantLogisticsConfigDO().setId(3L).setMerchantId(12L)
+                .setDelegateEnabled(true).setSenderName("旧代发仓");
+        when(configMapper.selectByMerchantIdForUpdate(12L)).thenReturn(config);
+
+        service.saveForMerchant(12L, new MerchantSfLogisticsConfigSaveReqVO()
+                .setServiceCode("247").setReturnServiceCode("2").setReturnSameAsSender(true));
+
+        verify(configMapper).updateById(config);
+        assertThat(config.getDelegateEnabled()).isTrue();
+        assertThat(config.getSenderName()).isEqualTo("旧代发仓");
+        assertThat(config.getServiceCode()).isEqualTo("247");
+    }
+
+    @Test
+    void revokingDelegationDoesNotRequireCompletingAnExistingReturnAddress() {
+        var config = new TradeMerchantLogisticsConfigDO().setId(3L).setMerchantId(12L)
+                .setDelegateEnabled(true).setReturnSameAsSender(false);
+        when(configMapper.selectByMerchantIdForUpdate(12L)).thenReturn(config);
+
+        service.saveForMerchant(12L, new MerchantSfLogisticsConfigSaveReqVO().setDelegateEnabled(false));
+
+        verify(configMapper).updateById(config);
+        assertThat(config.getDelegateEnabled()).isFalse();
+        assertThatThrownBy(() -> service.saveForMerchant(12L,
+                new MerchantSfLogisticsConfigSaveReqVO().setReturnSameAsSender(false)))
+                .hasMessageContaining("独立退货地址");
     }
 
     @Test

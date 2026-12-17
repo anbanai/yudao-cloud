@@ -95,14 +95,14 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
         if (StrUtil.isNotBlank(request.getMonthlyCard())) {
             config.setMonthlyCard(request.getMonthlyCard().trim());
         }
-        if (Boolean.TRUE.equals(config.getDelegateEnabled()) && StrUtil.isBlank(config.getMonthlyCard())) {
+        if (Boolean.TRUE.equals(request.getDelegateEnabled()) && StrUtil.isBlank(config.getMonthlyCard())) {
             throw exception(TRADE_MERCHANT_MONTHLY_CARD_NOT_CONFIGURED, merchantId);
         }
         if (request.getPaperWidthMm() != null || request.getPaperHeightMm() != null || request.getDpi() != null) {
             templates.requireTemplate(accountMapper.selectDefaultEnabled(),
                     config.getPaperWidthMm(), config.getPaperHeightMm(), config.getDpi());
         }
-        if (Boolean.FALSE.equals(config.getReturnSameAsSender()) && !hasReturnAddress(config)) {
+        if (updatesReturnAddress(request) && Boolean.FALSE.equals(config.getReturnSameAsSender()) && !hasReturnAddress(config)) {
             throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "请补全独立退货地址、收件人和手机号");
         }
         if (config.getId() == null) {
@@ -217,18 +217,26 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
     }
 
     private static boolean configured(TradeMerchantLogisticsConfigDO config) {
-        return StrUtil.isNotBlank(config.getMonthlyCard()) && shippingSettingsConfigured(config);
+        return StrUtil.isNotBlank(config.getMonthlyCard()) && hasSender(config) && shippingSettingsConfigured(config);
     }
 
     private static boolean shippingSettingsConfigured(TradeMerchantLogisticsConfigDO config) {
         return validProduct(config) && validStandardProduct(config.resolveReturnServiceCode()) && validWeight(config)
-                && hasSender(config) && hasReturnAddress(config)
+                // 使用原单地址时，在退货时校验订单的发件快照，旧订单仍按原逻辑校验。
+                && (!Boolean.FALSE.equals(config.getReturnSameAsSender()) || hasReturnAddress(config))
                 && SfLabelSpec.supports(config.getPaperWidthMm(), config.getPaperHeightMm(), config.getDpi());
     }
 
     private static boolean hasSender(TradeMerchantLogisticsConfigDO config) {
         return StrUtil.isAllNotBlank(config.getSenderName(), config.getSenderPhone(), config.getSenderProvince(),
                 config.getSenderCity(), config.getSenderAddress());
+    }
+
+    private static boolean updatesReturnAddress(MerchantSfLogisticsConfigSaveReqVO request) {
+        return request.getReturnSameAsSender() != null || request.getReturnName() != null
+                || request.getReturnPhone() != null || request.getReturnProvince() != null
+                || request.getReturnCity() != null || request.getReturnDistrict() != null
+                || request.getReturnAddress() != null;
     }
 
     private static boolean hasReturnAddress(TradeMerchantLogisticsConfigDO config) {
