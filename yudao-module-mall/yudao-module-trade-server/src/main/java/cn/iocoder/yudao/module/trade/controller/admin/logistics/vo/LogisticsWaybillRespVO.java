@@ -17,6 +17,7 @@ public class LogisticsWaybillRespVO {
     private String merchantName;
     private Long shippingCardId;
     private String shippingCardName;
+    private String serviceCode;
     private String senderCity;
     private String merchantMonthlyCardMasked;
     private String orderNo;

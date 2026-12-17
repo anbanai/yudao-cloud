@@ -28,6 +28,7 @@ public class MerchantShippingCardDO extends TenantBaseDO {
     private String senderCity;
     private String senderDistrict;
     private String senderAddress;
+    private String serviceCode;
     private BigDecimal defaultWeightKg;
     private Integer paperWidthMm;
     private Integer paperHeightMm;

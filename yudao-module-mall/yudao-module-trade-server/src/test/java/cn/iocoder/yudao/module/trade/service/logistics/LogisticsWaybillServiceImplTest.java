@@ -364,8 +364,10 @@ class LogisticsWaybillServiceImplTest {
         TenantContextHolder.setTenantId(9L);
         try {
             var result = service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(20L));
+            assertThat(result.getServiceCode()).isEqualTo("2");
             assertThat(result.getJobId()).startsWith("JOB-");
             verify(sfClient).createWaybill(eq(account), argThat(payload -> payload.path("orderId").asText().equals("original")
+                    && payload.path("expressTypeId").intValue() == 2
                     && payload.path("monthlyCard").asText().equals("CARD-30")
                     && payload.path("contactInfoList").get(0).path("contact").asText().equals("A 仓")));
         } finally {
@@ -452,6 +454,7 @@ class LogisticsWaybillServiceImplTest {
         var result = service.createWaybill(new LogisticsWaybillCreateReqVO().setOrderId(10L).setSubOrderId(20L));
 
         assertThat(result.getStatus()).isEqualTo("UNKNOWN");
+        assertThat(result.getServiceCode()).isEqualTo("1");
         verify(sfClient).queryByProviderOrderNo(account, "original");
         verifyNoInteractions(deviceMapper);
         verify(taskMapper, never()).insert(any(TradeLogisticsPrintTaskDO.class));

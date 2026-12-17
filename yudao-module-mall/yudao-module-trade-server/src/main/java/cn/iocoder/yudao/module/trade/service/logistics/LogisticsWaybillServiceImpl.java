@@ -640,8 +640,11 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
     private LogisticsWaybillRespVO toResp(TradeLogisticsWaybillDO waybill, TradeLogisticsPrintTaskDO task) {
         TradeOrderSubDO subOrder = waybill.getSubOrderId() == null ? null : orderSubMapper.selectById(waybill.getSubOrderId());
         String monthlyCardMasked = null;
+        String serviceCode = null;
         if (waybill.getCreateRequestSnapshot() != null) {
-            String card = JsonUtils.parseTree(waybill.getCreateRequestSnapshot()).path("monthlyCard").textValue();
+            JsonNode snapshot = JsonUtils.parseTree(waybill.getCreateRequestSnapshot());
+            serviceCode = snapshot.path("expressTypeId").asText(null);
+            String card = snapshot.path("monthlyCard").textValue();
             if (StrUtil.isNotBlank(card)) {
                 monthlyCardMasked = card.length() > 4 ? "****" + StrUtil.subSuf(card, card.length() - 4) : "****";
             }
@@ -651,6 +654,7 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
                 .setMerchantName(subOrder == null ? null : subOrder.getMerchantName())
                 .setShippingCardId(subOrder == null ? null : subOrder.getShippingCardId())
                 .setShippingCardName(subOrder == null ? null : subOrder.getShippingCardName())
+                .setServiceCode(serviceCode)
                 .setSenderCity(subOrder == null ? null : subOrder.getSenderCity())
                 .setSfDelegateMerchantId(waybill.getSfDelegateMerchantId()).setMerchantMonthlyCardMasked(monthlyCardMasked)
                 .setOrderNo(waybill.getOrderNo()).setProviderOrderNo(waybill.getProviderOrderNo())

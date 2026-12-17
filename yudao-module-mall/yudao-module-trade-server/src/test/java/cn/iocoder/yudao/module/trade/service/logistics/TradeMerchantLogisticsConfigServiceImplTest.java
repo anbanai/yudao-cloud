@@ -51,7 +51,7 @@ class TradeMerchantLogisticsConfigServiceImplTest {
                 .setSenderCity("成都").setSenderAddress("四号路");
         var account = new TradeLogisticsAccountDO().setServiceCode("2").setDefaultWeightKg(BigDecimal.ONE)
                 .setPaperWidthMm(76).setPaperHeightMm(130).setDpi(203);
-        when(shippingCards.get(12L, 4L)).thenReturn(new MerchantShippingCardDO());
+        when(shippingCards.get(12L, 4L)).thenReturn(new MerchantShippingCardDO().setServiceCode("247"));
         var shipping = service.getRequiredOriginShippingConfig(origin, account);
         assertThat(shipping.getMonthlyCard()).isEqualTo("SF-4");
         assertThat(shipping.getServiceCode()).isEqualTo("247");
@@ -67,7 +67,7 @@ class TradeMerchantLogisticsConfigServiceImplTest {
                 .setSenderName("四号仓").setSenderPhone("12345678").setSenderProvince("四川")
                 .setSenderCity("成都").setSenderAddress("原发件地址");
         when(shippingCards.get(12L, 4L)).thenReturn(new MerchantShippingCardDO()
-                .setMonthlyCard("not-the-snapshot").setSenderAddress("当前发件地址")
+                .setServiceCode("1").setMonthlyCard("not-the-snapshot").setSenderAddress("当前发件地址")
                 .setDefaultWeightKg(new BigDecimal("2.100")).setPaperWidthMm(100).setPaperHeightMm(150).setDpi(203)
                 .setReturnSameAsSender(false).setReturnName("退货仓").setReturnPhone("15912345678")
                 .setReturnProvince("上海").setReturnCity("上海").setReturnAddress("五号路"));
@@ -76,7 +76,7 @@ class TradeMerchantLogisticsConfigServiceImplTest {
         assertThat(shipping.getPaperWidthMm()).isEqualTo(100);
         assertThat(shipping.getMonthlyCard()).isEqualTo("SF-4");
         assertThat(shipping.getSenderAddress()).isEqualTo("原发件地址");
-        assertThat(shipping.getServiceCode()).isEqualTo("247");
+        assertThat(shipping.getServiceCode()).isEqualTo("1");
         var returns = service.getRequiredOriginReturnConfig(origin, null);
         assertThat(returns.getReturnAddress()).isEqualTo("五号路");
         assertThat(returns.resolveReturnServiceCode()).isEqualTo("2");

@@ -18,6 +18,7 @@ public class ShippingCardRespVO {
     private String senderCity;
     private String senderDistrict;
     private String senderAddress;
+    private String serviceCode;
     private List<String> supportedPaperSpecs;
     private BigDecimal defaultWeightKg;
     private Integer paperWidthMm;

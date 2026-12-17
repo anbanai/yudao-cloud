@@ -24,6 +24,12 @@ public class MerchantShippingCardController {
         return success(cards.listForMerchant(security.requireOperatingMerchantId()));
     }
 
+    @GetMapping("/options")
+    public CommonResult<ShippingCardOptionsRespVO> options() {
+        security.requireOperatingMerchantId();
+        return success(cards.getCreateOptions());
+    }
+
     @PutMapping("/update")
     @ApiAccessLog(requestEnable = false)
     public CommonResult<ShippingCardRespVO> update(@RequestParam Long id, @Valid @RequestBody ShippingCardUpdateReqVO request) {
