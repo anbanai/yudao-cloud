@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsAccountMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeMerchantLogisticsConfigMapper;
 import cn.iocoder.yudao.module.trade.enums.logistics.SfLabelSpec;
+import cn.iocoder.yudao.module.trade.enums.logistics.SfProductCodes;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +34,7 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
     private final TradeLogisticsAccountMapper accountMapper;
     private final SfLabelTemplateResolver templates;
     private final ProductMerchantApi productMerchantApi;
+    private final MerchantShippingCardService shippingCards;
 
     @Override
     public Map<Long, String> getDelegateMerchants() {
@@ -52,7 +54,7 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
         if (StrUtil.isBlank(config.getMonthlyCard())) {
             throw exception(TRADE_MERCHANT_MONTHLY_CARD_NOT_CONFIGURED, merchantId);
         }
-        return validateShipping(config);
+        return validateShipping(config.setServiceCode(SfProductCodes.ECOMMERCE_STANDARD));
     }
 
     @Override
@@ -114,19 +116,20 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
 
     @Override
     public TradeMerchantLogisticsConfigDO getRequiredShippingConfig(Long merchantId) {
-        return validateShipping(requireBilledConfig(merchantId));
+        return validateShipping(requireBilledConfig(merchantId).setServiceCode(SfProductCodes.ECOMMERCE_STANDARD));
     }
 
     @Override
     public TradeMerchantLogisticsConfigDO getOriginConfig(TradeOrderSubDO origin, TradeLogisticsAccountDO account) {
-        TradeMerchantLogisticsConfigDO config = BeanUtil.copyProperties(forDisplay(origin.getMerchantId()), TradeMerchantLogisticsConfigDO.class);
-        // 月结卡与寄件人固定在成交时；商家独立退货地址、产品、纸张等仍按原设置。
+        var card = shippingCards.get(origin.getMerchantId(), origin.getShippingCardId());
+        TradeMerchantLogisticsConfigDO config = BeanUtils.toBean(card, TradeMerchantLogisticsConfigDO.class)
+                .setServiceCode(SfProductCodes.ECOMMERCE_STANDARD).setReturnServiceCode(SfProductCodes.STANDARD);
+        // 发件人和计费卡使用成交时的快照，打印及退货设置从原卡读取。
         config.setMonthlyCard(origin.getMonthlyCard()).setSenderName(origin.getSenderName())
                 .setSenderPhone(origin.getSenderPhone()).setSenderProvince(origin.getSenderProvince())
                 .setSenderCity(origin.getSenderCity()).setSenderDistrict(origin.getSenderDistrict())
                 .setSenderAddress(origin.getSenderAddress());
         if (account != null) {
-            if (config.getServiceCode() == null) config.setServiceCode(account.getServiceCode());
             if (config.getDefaultWeightKg() == null) config.setDefaultWeightKg(account.getDefaultWeightKg());
             if (config.getPaperWidthMm() == null) {
                 config.setPaperWidthMm(account.getPaperWidthMm()).setPaperHeightMm(account.getPaperHeightMm())
@@ -170,7 +173,7 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
 
     @Override
     public TradeMerchantLogisticsConfigDO getRequiredReturnConfig(Long merchantId) {
-        return validateReturn(requireBilledConfig(merchantId));
+        return validateReturn(requireBilledConfig(merchantId).setReturnServiceCode(SfProductCodes.STANDARD));
     }
 
     private static TradeMerchantLogisticsConfigDO validateReturn(TradeMerchantLogisticsConfigDO config) {

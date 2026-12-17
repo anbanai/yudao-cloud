@@ -27,6 +27,9 @@ import org.mapstruct.factory.Mappers;
 import java.util.List;
 import java.util.Map;
 
+import static cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleOrderShipmentRespVO.TRACK_RETURN_TO_SENDER;
+import static cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleOrderShipmentRespVO.TRACK_SIGNED;
+
 @Mapper
 public interface AfterSaleConvert {
 
@@ -97,7 +100,11 @@ public interface AfterSaleConvert {
         if (StrUtil.startWithAny(event, "请", "如已", "若", "是否")) {
             return "物流有更新";
         }
-        if (StrUtil.containsAny(event, "拒收", "退回", "退件", "拦截", "派送异常", "派送失败", "签收失败", "无法派送")) {
+        if (!StrUtil.containsAny(event, "未拒收", "未退回", "取消退回", "取消退件")
+                && StrUtil.containsAny(event, "拒收", "退回", "退件")) {
+            return TRACK_RETURN_TO_SENDER;
+        }
+        if (StrUtil.containsAny(event, "拦截", "派送异常", "派送失败", "签收失败", "无法派送")) {
             return "物流异常";
         }
         if (StrUtil.containsAny(event, "正在派送", "正在派件", "派送中", "派件中")) {
@@ -105,7 +112,7 @@ public interface AfterSaleConvert {
         }
         if (!StrUtil.containsAny(event, "未签收", "请", "若", "如已", "如果", "是否", "尚未", "未能", "取消签收")
                 && StrUtil.containsAny(event, "已签收", "已被签收", "签收成功", "已由本人签收")) {
-            return "已签收";
+            return TRACK_SIGNED;
         }
         if (StrUtil.containsAny(event, "已到达", "已离开", "已发出", "已发往", "运输中", "转运中")) {
             return "运输中";

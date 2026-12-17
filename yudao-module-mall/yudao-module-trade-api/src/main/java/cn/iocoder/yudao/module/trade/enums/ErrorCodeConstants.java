@@ -85,6 +85,8 @@ public interface ErrorCodeConstants {
     ErrorCode RETURN_SHIPMENT_CANCEL_UNCONFIRMED = new ErrorCode(1_011_000_127, "顺丰取件撤单未确认，请稍后重试或联系客服");
     ErrorCode RETURN_SHIPMENT_REFUND_FEE_NOT_READY = new ErrorCode(1_011_000_123, "退货运费尚未确认，暂不能退款");
     ErrorCode RETURN_SHIPMENT_REFUND_FEE_EXCEEDS_REFUND = new ErrorCode(1_011_000_124, "退货运费超过可退款金额，暂不能退款");
+    ErrorCode RETURN_SHIPMENT_ORIGINAL_PARCEL_NOT_RECEIVED = new ErrorCode(1_011_000_128, "原包裹签收后才可预约上门取件");
+    ErrorCode RETURN_SHIPMENT_ORIGINAL_PARCEL_RETURNING = new ErrorCode(1_011_000_129, "原包裹已走原单退回，请通过原运单跟进，无需另约取件");
 
     // ========== Cart 模块 1-011-002-000 ==========
     ErrorCode CARD_ITEM_NOT_FOUND = new ErrorCode(1_011_002_000, "购物车项不存在");

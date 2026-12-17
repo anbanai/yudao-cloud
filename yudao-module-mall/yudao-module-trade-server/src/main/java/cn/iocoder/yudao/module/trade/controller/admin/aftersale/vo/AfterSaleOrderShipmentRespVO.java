@@ -11,6 +11,9 @@ import java.time.LocalDateTime;
 @Accessors(chain = true)
 public class AfterSaleOrderShipmentRespVO {
 
+    public static final String TRACK_SIGNED = "已签收";
+    public static final String TRACK_RETURN_TO_SENDER = "原单退回";
+
     @Schema(description = "商品所属履约订单状态")
     private Integer status;
     private LocalDateTime deliveryTime;

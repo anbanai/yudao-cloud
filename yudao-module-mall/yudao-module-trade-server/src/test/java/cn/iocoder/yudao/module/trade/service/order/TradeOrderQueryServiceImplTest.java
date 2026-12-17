@@ -61,6 +61,7 @@ class TradeOrderQueryServiceImplTest {
         assertThat(AfterSaleConvert.describeTrack(new ExpressTrackRespDTO().setContent("快件已签收，请评价服务"))).isEqualTo("已签收");
         assertThat(AfterSaleConvert.describeTrack(new ExpressTrackRespDTO().setContent("快件正在派送，请勿拒收"))).isEqualTo("派送中");
         assertThat(AfterSaleConvert.describeTrack(new ExpressTrackRespDTO().setContent("签收失败"))).isEqualTo("物流异常");
+        assertThat(AfterSaleConvert.describeTrack(new ExpressTrackRespDTO().setContent("申请拦截"))).isEqualTo("物流异常");
     }
 
     @Test
@@ -96,6 +97,21 @@ class TradeOrderQueryServiceImplTest {
         assertThat(shipment.getTrackTime()).isEqualTo(time);
         assertThat(shipment.getTrackStatus()).isEqualTo("派送中");
         assertThat(JsonUtils.toJsonString(shipment)).doesNotContain("13800000000", "SF12345678", "OTHER");
+    }
+
+    @Test
+    void warehouseSignatureDoesNotOverrideAnOriginalParcelReturn() {
+        TradeOrderDO order = new TradeOrderDO().setId(1L).setDeliveryType(1).setLogisticsId(2L).setLogisticsNo("SF12345678");
+        TradeOrderItemDO item = new TradeOrderItemDO().setOrderId(1L);
+        LocalDateTime time = LocalDateTime.of(2026, 12, 17, 9, 30);
+        when(deliveryExpressService.getDeliveryExpress(2L)).thenReturn(new DeliveryExpressDO().setCode("SF"));
+        when(waybillService.queryTrace("SF12345678")).thenReturn(List.of(
+                new LogisticsTraceRespVO().setOperateTime(time).setContent("已签收"),
+                new LogisticsTraceRespVO().setOperateTime(time.minusDays(1)).setContent("收件人拒收，快件退回")));
+
+        var shipment = service.getAfterSaleOrderShipment(order, item, true);
+        assertThat(shipment.getTrackStatus()).isEqualTo("原单退回");
+        assertThat(shipment.getTrackTime()).isEqualTo(time.minusDays(1));
     }
 
     @Test

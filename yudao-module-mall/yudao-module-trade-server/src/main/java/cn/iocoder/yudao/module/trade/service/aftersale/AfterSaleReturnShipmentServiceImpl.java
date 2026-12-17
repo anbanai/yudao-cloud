@@ -56,6 +56,8 @@ import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import static cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleOrderShipmentRespVO.TRACK_RETURN_TO_SENDER;
+import static cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleOrderShipmentRespVO.TRACK_SIGNED;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.*;
 
@@ -142,9 +144,9 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
             return ReturnShipmentStateMachine.canUseManualFallback(existing.statusEnum())
                     ? applyReturnRecipient(existing, afterSale) : existing;
         }
+        TradeOrderSubDO origin = requireReceivedOrigin(afterSale);
         TradeLogisticsAccountDO account = accountMapper.selectDefaultEnabled();
         if (account == null) throw exception(LOGISTICS_ACCOUNT_NOT_EXISTS);
-        TradeOrderSubDO origin = requireSubOrder(afterSale);
         Long merchantId = origin.getMerchantId();
         TradeMerchantLogisticsConfigDO config = origin.getShippingCardId() != null
                 ? merchantLogisticsConfigService.getRequiredOriginReturnConfig(origin, account)
@@ -205,9 +207,9 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
                 || StrUtil.isBlank(pickupMobile) || !pickupMobile.matches("^1\\d{10}$")) {
             throw exception(RETURN_SHIPMENT_ADDRESS_INVALID);
         }
+        TradeOrderSubDO origin = requireReceivedOrigin(afterSale);
         TradeLogisticsAccountDO account = accountMapper.selectDefaultEnabled();
         if (account == null) throw exception(LOGISTICS_ACCOUNT_NOT_EXISTS);
-        TradeOrderSubDO origin = requireSubOrder(afterSale);
         Long merchantId = origin.getMerchantId();
         TradeMerchantLogisticsConfigDO config = origin.getShippingCardId() != null
                 ? merchantLogisticsConfigService.getRequiredOriginReturnConfig(origin, account)
@@ -717,10 +719,21 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
         return returnShipmentFeePolicy.resolve(afterSale);
     }
 
-    private TradeOrderSubDO requireSubOrder(AfterSaleDO afterSale) {
+    private TradeOrderSubDO requireReceivedOrigin(AfterSaleDO afterSale) {
         TradeOrderItemDO item = afterSale.getOrderItemId() == null ? null : orderItemMapper.selectById(afterSale.getOrderItemId());
         TradeOrderSubDO origin = item != null && afterSale.getOrderId().equals(item.getOrderId()) ? findSubOrder(item) : null;
-        if (origin == null || origin.getMerchantId() == null) throw exception(TRADE_MERCHANT_LOGISTICS_CONFIG_NOT_EXISTS, afterSale.getId());
+        if (origin == null || origin.getMerchantId() == null) {
+            throw exception(TRADE_MERCHANT_LOGISTICS_CONFIG_NOT_EXISTS, afterSale.getId());
+        }
+        var order = tradeOrderQueryService.getOrder(afterSale.getOrderId());
+        var shipment = tradeOrderQueryService.getAfterSaleOrderShipment(order, item, true);
+        String trackStatus = shipment == null ? null : shipment.getTrackStatus();
+        if (TRACK_RETURN_TO_SENDER.equals(trackStatus)) {
+            throw exception(RETURN_SHIPMENT_ORIGINAL_PARCEL_RETURNING);
+        }
+        if (origin.getReceiveTime() == null && !TRACK_SIGNED.equals(trackStatus)) {
+            throw exception(RETURN_SHIPMENT_ORIGINAL_PARCEL_NOT_RECEIVED);
+        }
         return origin;
     }
 

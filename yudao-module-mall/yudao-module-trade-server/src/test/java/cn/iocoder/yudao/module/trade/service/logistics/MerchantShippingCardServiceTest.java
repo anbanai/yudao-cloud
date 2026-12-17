@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.MerchantShippingCa
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsPrintDeviceDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.delivery.DeliveryExpressTemplateMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.MerchantShippingCardMapper;
+import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsAccountMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsPrintDeviceMapper;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
@@ -31,7 +32,8 @@ class MerchantShippingCardServiceTest {
     private final MerchantShippingCardMapper mapper = mock(MerchantShippingCardMapper.class);
     private final DeliveryExpressTemplateMapper templates = mock(DeliveryExpressTemplateMapper.class);
     private final TradeLogisticsPrintDeviceMapper devices = mock(TradeLogisticsPrintDeviceMapper.class);
-    private final MerchantShippingCardService service = new MerchantShippingCardService(mapper, templates);
+    private final TradeLogisticsAccountMapper accounts = mock(TradeLogisticsAccountMapper.class);
+    private final MerchantShippingCardService service = new MerchantShippingCardService(mapper, templates, accounts, new SfLabelTemplateResolver("", ""));
     private final MerchantShippingCardDO card = new MerchantShippingCardDO().setId(2L).setMerchantId(3L)
             .setMonthlyCard("1234567890").setSenderName("发件人").setSenderPhone("13800138000")
             .setSenderProvince("四川").setSenderCity("乐山").setSenderDistrict("峨眉山").setSenderAddress("仓库");

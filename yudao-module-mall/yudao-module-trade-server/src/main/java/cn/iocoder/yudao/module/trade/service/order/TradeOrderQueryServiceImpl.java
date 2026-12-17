@@ -43,6 +43,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.*;
 
+import static cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleOrderShipmentRespVO.TRACK_RETURN_TO_SENDER;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
 import static cn.iocoder.yudao.module.trade.enums.ErrorCodeConstants.EXPRESS_NOT_EXISTS;
@@ -261,11 +262,16 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
         shipment.setMaskedWaybillNo(logisticsNo.length() > 4 ? "****" + StrUtil.subSufByLength(logisticsNo, 4) : "****");
         if (queryTrack && express != null) {
             try {
-                getExpressTrackList(order.getId(), express, logisticsNo, order.getReceiverMobile()).stream()
+                var tracks = getExpressTrackList(order.getId(), express, logisticsNo, order.getReceiverMobile()).stream()
                         .filter(track -> track.getTime() != null)
-                        .max(Comparator.comparing(ExpressTrackRespDTO::getTime))
-                        .ifPresent(track -> shipment.setTrackTime(track.getTime())
-                                .setTrackStatus(AfterSaleConvert.describeTrack(track)));
+                        .sorted(Comparator.comparing(ExpressTrackRespDTO::getTime).reversed()).toList();
+                if (!tracks.isEmpty()) {
+                    // 原单退回后，后续的「签收」可能是发件仓签收退件。
+                    var displayTrack = tracks.stream()
+                            .filter(track -> TRACK_RETURN_TO_SENDER.equals(AfterSaleConvert.describeTrack(track)))
+                            .findFirst().orElse(tracks.get(0));
+                    shipment.setTrackTime(displayTrack.getTime()).setTrackStatus(AfterSaleConvert.describeTrack(displayTrack));
+                }
             } catch (RuntimeException ex) {
                 // 承运商错误原文可能包含完整运单号或联系方式。
                 log.warn("售后原订单物流查询失败，orderId={}, errorType={}", order.getId(), ex.getClass().getSimpleName());

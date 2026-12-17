@@ -3,12 +3,16 @@ package cn.iocoder.yudao.module.trade.service.logistics;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.trade.controller.merchant.logistics.vo.ShippingCardCreateReqVO;
+import cn.iocoder.yudao.module.trade.controller.merchant.logistics.vo.ShippingCardDefaultsSaveReqVO;
 import cn.iocoder.yudao.module.trade.controller.merchant.logistics.vo.ShippingCardRespVO;
+import cn.iocoder.yudao.module.trade.controller.merchant.logistics.vo.ShippingCardReturnSaveReqVO;
 import cn.iocoder.yudao.module.trade.controller.merchant.logistics.vo.ShippingCardUpdateReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.delivery.DeliveryExpressTemplateDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.MerchantShippingCardDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsAccountDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.delivery.DeliveryExpressTemplateMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.MerchantShippingCardMapper;
+import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsAccountMapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
@@ -26,20 +30,49 @@ public class MerchantShippingCardService {
 
     private final MerchantShippingCardMapper mapper;
     private final DeliveryExpressTemplateMapper templates;
+    private final TradeLogisticsAccountMapper accounts;
+    private final SfLabelTemplateResolver labelTemplates;
 
     public List<ShippingCardRespVO> list(Long merchantId) {
         return mapper.selectByMerchantId(merchantId).stream()
                 .map(MerchantShippingCardService::view).toList();
     }
 
+    public List<ShippingCardRespVO> listForMerchant(Long merchantId) {
+        List<ShippingCardRespVO> cards = list(merchantId);
+        if (cards.isEmpty()) return cards;
+        var account = accounts.selectDefaultEnabled();
+        var paperSpecs = labelTemplates.supportedPaperSpecs(account);
+        return cards.stream().map(card -> withCarrierDefaults(card, account, paperSpecs)).toList();
+    }
+
+    private ShippingCardRespVO merchantView(MerchantShippingCardDO card) {
+        var account = accounts.selectDefaultEnabled();
+        return withCarrierDefaults(view(card), account, labelTemplates.supportedPaperSpecs(account));
+    }
+
+    private static ShippingCardRespVO withCarrierDefaults(ShippingCardRespVO card,
+                                                           TradeLogisticsAccountDO account,
+                                                           List<String> paperSpecs) {
+        card.setSupportedPaperSpecs(paperSpecs);
+        if (account == null) return card;
+        if (card.getDefaultWeightKg() == null) card.setDefaultWeightKg(account.getDefaultWeightKg());
+        if (card.getPaperWidthMm() == null) {
+            card.setPaperWidthMm(account.getPaperWidthMm()).setPaperHeightMm(account.getPaperHeightMm())
+                    .setDpi(account.getDpi());
+        }
+        return card;
+    }
+
     public ShippingCardRespVO create(Long merchantId, ShippingCardCreateReqVO request) {
-        var card = BeanUtils.toBean(request, MerchantShippingCardDO.class).setMerchantId(merchantId);
+        var card = BeanUtils.toBean(request, MerchantShippingCardDO.class)
+                .setMerchantId(merchantId).setReturnSameAsSender(true);
         try {
             mapper.insert(card);
         } catch (DuplicateKeyException ex) {
             throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "此月结卡已登记，请在列表中选用或编辑");
         }
-        return view(card);
+        return merchantView(card);
     }
 
     @Transactional
@@ -51,7 +84,45 @@ public class MerchantShippingCardService {
                 .eq(DeliveryExpressTemplateDO::getMerchantId, merchantId)
                 .eq(DeliveryExpressTemplateDO::getBillingCardId, id)
                 .set(DeliveryExpressTemplateDO::getSenderCity, card.getSenderCity()));
-        return view(card);
+        return merchantView(card);
+    }
+
+    public void saveDefaults(Long merchantId, Long id, ShippingCardDefaultsSaveReqVO request) {
+        get(merchantId, id);
+        MerchantShippingCardDO update = new MerchantShippingCardDO().setId(id)
+                .setDefaultWeightKg(request.defaultWeightKg());
+        if (request.paperWidthMm() != null || request.paperHeightMm() != null || request.dpi() != null) {
+            labelTemplates.requireTemplate(accounts.selectDefaultEnabled(),
+                    request.paperWidthMm(), request.paperHeightMm(), request.dpi());
+            update.setPaperWidthMm(request.paperWidthMm()).setPaperHeightMm(request.paperHeightMm())
+                    .setDpi(request.dpi());
+        }
+        mapper.updateById(update);
+    }
+
+    public void saveReturns(Long merchantId, Long id, ShippingCardReturnSaveReqVO request) {
+        get(merchantId, id);
+        boolean sameAsSender = Boolean.TRUE.equals(request.returnSameAsSender());
+        String name = StrUtil.trim(request.returnName());
+        String phone = StrUtil.trim(request.returnPhone());
+        String province = StrUtil.trim(request.returnProvince());
+        String city = StrUtil.trim(request.returnCity());
+        String district = StrUtil.trim(request.returnDistrict());
+        String address = StrUtil.trim(request.returnAddress());
+        if (!sameAsSender && (StrUtil.hasBlank(name, phone, province, city, district, address)
+                || !phone.matches("^1[0-9]{10}$"))) {
+            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "请填写完整的售后仓地址、收件人和11位手机号");
+        }
+        mapper.update(null, new LambdaUpdateWrapper<MerchantShippingCardDO>()
+                .eq(MerchantShippingCardDO::getId, id)
+                .eq(MerchantShippingCardDO::getMerchantId, merchantId)
+                .set(MerchantShippingCardDO::getReturnSameAsSender, sameAsSender)
+                .set(MerchantShippingCardDO::getReturnName, sameAsSender ? null : name)
+                .set(MerchantShippingCardDO::getReturnPhone, sameAsSender ? null : phone)
+                .set(MerchantShippingCardDO::getReturnProvince, sameAsSender ? null : province)
+                .set(MerchantShippingCardDO::getReturnCity, sameAsSender ? null : city)
+                .set(MerchantShippingCardDO::getReturnDistrict, sameAsSender ? null : district)
+                .set(MerchantShippingCardDO::getReturnAddress, sameAsSender ? null : address));
     }
 
     public MerchantShippingCardDO getForTemplateSelection(Long merchantId, Long id) {
@@ -86,7 +157,7 @@ public class MerchantShippingCardService {
                 card.getSenderAddress());
     }
 
-    private MerchantShippingCardDO get(Long merchantId, Long id) {
+    MerchantShippingCardDO get(Long merchantId, Long id) {
         var card = id == null ? null : mapper.selectById(id);
         if (card == null || merchantId == null || !merchantId.equals(card.getMerchantId())) {
             throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "月结卡不属于该商家");

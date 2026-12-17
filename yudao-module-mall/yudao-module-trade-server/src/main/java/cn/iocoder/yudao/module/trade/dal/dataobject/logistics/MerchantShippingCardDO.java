@@ -7,6 +7,8 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 import lombok.ToString;
 
+import java.math.BigDecimal;
+
 @Data
 @TableName(value = "trade_merchant_shipping_card", autoResultMap = true)
 public class MerchantShippingCardDO extends TenantBaseDO {
@@ -26,4 +28,15 @@ public class MerchantShippingCardDO extends TenantBaseDO {
     private String senderCity;
     private String senderDistrict;
     private String senderAddress;
+    private BigDecimal defaultWeightKg;
+    private Integer paperWidthMm;
+    private Integer paperHeightMm;
+    private Integer dpi;
+    private Boolean returnSameAsSender;
+    private String returnName;
+    private String returnPhone;
+    private String returnProvince;
+    private String returnCity;
+    private String returnDistrict;
+    private String returnAddress;
 }

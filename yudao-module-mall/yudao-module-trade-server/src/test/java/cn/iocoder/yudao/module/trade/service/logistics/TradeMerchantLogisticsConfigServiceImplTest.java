@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.trade.service.logistics;
 
 import cn.iocoder.yudao.module.product.api.merchant.ProductMerchantApi;
 import cn.iocoder.yudao.module.trade.controller.merchant.logistics.vo.MerchantSfLogisticsConfigSaveReqVO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.MerchantShippingCardDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsAccountDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeMerchantLogisticsConfigDO;
@@ -33,12 +34,14 @@ class TradeMerchantLogisticsConfigServiceImplTest {
     private TradeLogisticsAccountMapper accountMapper;
     @Mock
     private ProductMerchantApi productMerchantApi;
+    @Mock
+    private MerchantShippingCardService shippingCards;
     private final SfLabelTemplateResolver templates = new SfLabelTemplateResolver("", "");
     private TradeMerchantLogisticsConfigServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new TradeMerchantLogisticsConfigServiceImpl(configMapper, accountMapper, templates, productMerchantApi);
+        service = new TradeMerchantLogisticsConfigServiceImpl(configMapper, accountMapper, templates, productMerchantApi, shippingCards);
     }
 
     @Test
@@ -48,35 +51,36 @@ class TradeMerchantLogisticsConfigServiceImplTest {
                 .setSenderCity("成都").setSenderAddress("四号路");
         var account = new TradeLogisticsAccountDO().setServiceCode("2").setDefaultWeightKg(BigDecimal.ONE)
                 .setPaperWidthMm(76).setPaperHeightMm(130).setDpi(203);
-        assertThat(service.getRequiredOriginShippingConfig(origin, account).getMonthlyCard()).isEqualTo("SF-4");
+        when(shippingCards.get(12L, 4L)).thenReturn(new MerchantShippingCardDO());
+        var shipping = service.getRequiredOriginShippingConfig(origin, account);
+        assertThat(shipping.getMonthlyCard()).isEqualTo("SF-4");
+        assertThat(shipping.getServiceCode()).isEqualTo("247");
+        assertThat(shipping.getPaperWidthMm()).isEqualTo(76);
         var returns = service.getRequiredOriginReturnConfig(origin, account);
         assertThat(returns.getSenderAddress()).isEqualTo("四号路");
-        assertThat(returns.getServiceCode()).isEqualTo("2");
-        when(configMapper.selectByMerchantId(12L)).thenReturn(new TradeMerchantLogisticsConfigDO()
-                .setReturnSameAsSender(false).setReturnName("退货仓").setReturnPhone("87654321")
-                .setReturnProvince("上海").setReturnCity("上海").setReturnAddress("五号路"));
-        assertThat(service.getRequiredOriginReturnConfig(origin, account).getReturnAddress()).isEqualTo("五号路");
+        assertThat(returns.resolveReturnServiceCode()).isEqualTo("2");
     }
 
     @Test
-    void merchantCanSaveAndUseIndependentProductsForOriginFulfilmentAndNewReturns() {
-        var config = new TradeMerchantLogisticsConfigDO().setId(3L).setMerchantId(12L)
-                .setDefaultWeightKg(BigDecimal.ONE).setPaperWidthMm(76).setPaperHeightMm(130).setDpi(203);
+    void usesOnlyTheOriginCardsWeightPaperAndReturnAddress() {
         var origin = new TradeOrderSubDO().setMerchantId(12L).setShippingCardId(4L).setMonthlyCard("SF-4")
                 .setSenderName("四号仓").setSenderPhone("12345678").setSenderProvince("四川")
-                .setSenderCity("成都").setSenderAddress("四号路");
-        when(configMapper.selectByMerchantIdForUpdate(12L)).thenReturn(config);
-        when(configMapper.selectByMerchantId(12L)).thenReturn(config);
-
-        service.saveForMerchant(12L, new MerchantSfLogisticsConfigSaveReqVO()
-                .setServiceCode("247").setReturnServiceCode("2"));
-
-        verify(configMapper).updateById(config);
-        assertThat(service.getForMerchant(12L).getReturnServiceCode()).isEqualTo("2");
-        assertThat(service.getRequiredOriginShippingConfig(origin, null).getServiceCode()).isEqualTo("247");
-        assertThat(service.getRequiredOriginReturnConfig(origin, null).resolveReturnServiceCode()).isEqualTo("2");
-        config.setReturnServiceCode("247");
-        assertThatThrownBy(() -> service.getRequiredOriginReturnConfig(origin, null)).hasMessageContaining("退货产品");
+                .setSenderCity("成都").setSenderAddress("原发件地址");
+        when(shippingCards.get(12L, 4L)).thenReturn(new MerchantShippingCardDO()
+                .setMonthlyCard("not-the-snapshot").setSenderAddress("当前发件地址")
+                .setDefaultWeightKg(new BigDecimal("2.100")).setPaperWidthMm(100).setPaperHeightMm(150).setDpi(203)
+                .setReturnSameAsSender(false).setReturnName("退货仓").setReturnPhone("15912345678")
+                .setReturnProvince("上海").setReturnCity("上海").setReturnAddress("五号路"));
+        var shipping = service.getRequiredOriginShippingConfig(origin, null);
+        assertThat(shipping.getDefaultWeightKg()).isEqualByComparingTo("2.100");
+        assertThat(shipping.getPaperWidthMm()).isEqualTo(100);
+        assertThat(shipping.getMonthlyCard()).isEqualTo("SF-4");
+        assertThat(shipping.getSenderAddress()).isEqualTo("原发件地址");
+        assertThat(shipping.getServiceCode()).isEqualTo("247");
+        var returns = service.getRequiredOriginReturnConfig(origin, null);
+        assertThat(returns.getReturnAddress()).isEqualTo("五号路");
+        assertThat(returns.resolveReturnServiceCode()).isEqualTo("2");
+        org.mockito.Mockito.verifyNoInteractions(configMapper);
     }
 
     @Test
@@ -99,6 +103,7 @@ class TradeMerchantLogisticsConfigServiceImplTest {
             context.registerBean(ProductMerchantApi.class, () -> productMerchantApi);
             context.registerBean(SfLabelTemplateResolver.class, () -> templates);
             context.register(TradeMerchantLogisticsConfigServiceImpl.class);
+            context.registerBean(MerchantShippingCardService.class, () -> shippingCards);
             context.refresh();
 
             when(configMapper.selectByMerchantId(12L)).thenReturn(new TradeMerchantLogisticsConfigDO()

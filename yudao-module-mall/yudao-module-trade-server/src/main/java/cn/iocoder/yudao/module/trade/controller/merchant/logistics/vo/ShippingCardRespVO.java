@@ -2,6 +2,9 @@ package cn.iocoder.yudao.module.trade.controller.merchant.logistics.vo;
 
 import lombok.Data;
 
+import java.math.BigDecimal;
+import java.util.List;
+
 @Data
 public class ShippingCardRespVO {
     private Long id;
@@ -15,4 +18,16 @@ public class ShippingCardRespVO {
     private String senderCity;
     private String senderDistrict;
     private String senderAddress;
+    private List<String> supportedPaperSpecs;
+    private BigDecimal defaultWeightKg;
+    private Integer paperWidthMm;
+    private Integer paperHeightMm;
+    private Integer dpi;
+    private Boolean returnSameAsSender;
+    private String returnName;
+    private String returnPhone;
+    private String returnProvince;
+    private String returnCity;
+    private String returnDistrict;
+    private String returnAddress;
 }

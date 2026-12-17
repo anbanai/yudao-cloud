@@ -21,13 +21,29 @@ public class MerchantShippingCardController {
 
     @GetMapping("/list")
     public CommonResult<List<ShippingCardRespVO>> list() {
-        return success(cards.list(security.requireOperatingMerchantId()));
+        return success(cards.listForMerchant(security.requireOperatingMerchantId()));
     }
 
     @PutMapping("/update")
     @ApiAccessLog(requestEnable = false)
     public CommonResult<ShippingCardRespVO> update(@RequestParam Long id, @Valid @RequestBody ShippingCardUpdateReqVO request) {
         return success(cards.update(security.requireOperatingMerchantId(), id, request));
+    }
+
+    @PutMapping("/defaults")
+    @ApiAccessLog(requestEnable = false)
+    public CommonResult<Boolean> saveDefaults(@RequestParam Long id,
+                                               @Valid @RequestBody ShippingCardDefaultsSaveReqVO request) {
+        cards.saveDefaults(security.requireOperatingMerchantId(), id, request);
+        return success(true);
+    }
+
+    @PutMapping("/returns")
+    @ApiAccessLog(requestEnable = false)
+    public CommonResult<Boolean> saveReturns(@RequestParam Long id,
+                                              @Valid @RequestBody ShippingCardReturnSaveReqVO request) {
+        cards.saveReturns(security.requireOperatingMerchantId(), id, request);
+        return success(true);
     }
 
     @PostMapping("/create")
