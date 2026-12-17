@@ -731,7 +731,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
 
     static AfterSaleReturnShipmentDO applyReturnSettings(AfterSaleReturnShipmentDO shipment,
                                                          TradeMerchantLogisticsConfigDO config) {
-        shipment.setServiceCode(config.getServiceCode()).setMonthlyCard(config.getMonthlyCard());
+        shipment.setServiceCode(config.resolveReturnServiceCode()).setMonthlyCard(config.getMonthlyCard());
         if (Boolean.FALSE.equals(config.getReturnSameAsSender())) {
             return shipment.setWarehouseName(config.getReturnName()).setWarehousePhone(config.getReturnPhone())
                     .setWarehouseProvince(config.getReturnProvince()).setWarehouseCity(config.getReturnCity())

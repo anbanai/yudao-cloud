@@ -102,6 +102,27 @@ class AfterSaleReturnShipmentSettingsTest {
     }
 
     @Test
+    void newReturnBookingDefaultsToSfStandardWhenOutboundUsesEcommerceStandard() {
+        var config = new TradeMerchantLogisticsConfigDO().setServiceCode("247");
+
+        var booking = AfterSaleReturnShipmentServiceImpl.applyReturnSettings(new AfterSaleReturnShipmentDO(), config);
+
+        assertThat(booking.getServiceCode()).isEqualTo("2");
+    }
+
+    @Test
+    void newReturnBookingUsesExplicitReturnProductAndKeepsItWhenSettingsChange() {
+        var config = new TradeMerchantLogisticsConfigDO().setServiceCode("1").setReturnServiceCode("2");
+        var booking = AfterSaleReturnShipmentServiceImpl.applyReturnSettings(new AfterSaleReturnShipmentDO(), config);
+        config.setServiceCode("247").setReturnServiceCode("1");
+
+        var next = AfterSaleReturnShipmentServiceImpl.applyReturnSettings(new AfterSaleReturnShipmentDO(), config);
+
+        assertThat(booking.getServiceCode()).isEqualTo("2");
+        assertThat(next.getServiceCode()).isEqualTo("1");
+    }
+
+    @Test
     void bookingsRetainTheirSelectedWarehouseAndBillingWhenMerchantUpdatesSettings() {
         var config = new TradeMerchantLogisticsConfigDO().setServiceCode("2").setMonthlyCard("card-a")
                 .setSenderName("发货人").setSenderPhone("13800000000").setSenderProvince("浙江省")

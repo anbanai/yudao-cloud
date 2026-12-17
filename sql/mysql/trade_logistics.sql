@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS `trade_merchant_logistics_config` (
   `merchant_id` bigint NOT NULL COMMENT '商家编号',
   `monthly_card` varchar(512) NOT NULL COMMENT '顺丰月结卡，加密保存',
   `service_code` varchar(32) DEFAULT NULL,
+  `return_service_code` varchar(32) DEFAULT NULL COMMENT '顺丰退货新单产品编码',
   `default_weight_kg` decimal(10,3) DEFAULT NULL,
   `paper_width_mm` int DEFAULT NULL,
   `paper_height_mm` int DEFAULT NULL,
@@ -217,6 +218,7 @@ CALL `tmp_sf_add_column`('trade_merchant_logistics_config', 'delegate_enabled', 
 CALL `tmp_sf_add_column`('trade_logistics_account', 'signing_mode', 'varchar(24) NOT NULL DEFAULT ''STANDARD_MD5'' COMMENT ''顺丰数字签名模式''');
 CALL `tmp_sf_add_column`('trade_logistics_waybill', 'sf_delegate_merchant_id', 'bigint');
 CALL `tmp_sf_add_column`('trade_merchant_logistics_config', 'service_code', 'varchar(32)');
+CALL `tmp_sf_add_column`('trade_merchant_logistics_config', 'return_service_code', 'varchar(32) DEFAULT NULL COMMENT ''顺丰退货新单产品编码''');
 CALL `tmp_sf_add_column`('trade_merchant_logistics_config', 'default_weight_kg', 'decimal(10,3)');
 CALL `tmp_sf_add_column`('trade_merchant_logistics_config', 'paper_width_mm', 'int');
 CALL `tmp_sf_add_column`('trade_merchant_logistics_config', 'paper_height_mm', 'int');

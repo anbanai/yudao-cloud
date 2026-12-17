@@ -17,8 +17,9 @@ class LogisticsWaybillRequestValidationTest {
         try (var factory = Validation.buildDefaultValidatorFactory()) {
             var validator = factory.getValidator();
             var single = new LogisticsWaybillCreateReqVO().setOrderId(1L).setSubOrderId(2L);
-            var order = new LogisticsWaybillOrderCreateReqVO().setOrderId(1L);
-            var batch = new LogisticsWaybillBatchCreateReqVO().setOrderIds(List.of(1L));
+            var order = new LogisticsWaybillOrderCreateReqVO().setOrderId(1L).setMerchantId(4L).setShippingCardId(5L);
+            var batch = new LogisticsWaybillBatchCreateReqVO().setOrderIds(List.of(1L))
+                    .setMerchantId(4L).setShippingCardId(5L);
             assertThat(validator.validate(single)).anyMatch(v -> v.getPropertyPath().toString().equals("deviceId"));
             assertThat(validator.validate(order)).anyMatch(v -> v.getPropertyPath().toString().equals("deviceId"));
             assertThat(validator.validate(batch)).anyMatch(v -> v.getPropertyPath().toString().equals("deviceId"));

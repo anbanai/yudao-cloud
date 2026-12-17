@@ -16,6 +16,7 @@ public class MerchantSfLogisticsConfigRespVO {
     private boolean shippingSettingsConfigured;
     private List<String> supportedPaperSpecs;
     private String serviceCode;
+    private String returnServiceCode;
     private Boolean delegateEnabled;
     private BigDecimal defaultWeightKg;
     private Integer paperWidthMm;

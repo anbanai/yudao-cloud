@@ -59,6 +59,27 @@ class TradeMerchantLogisticsConfigServiceImplTest {
     }
 
     @Test
+    void merchantCanSaveAndUseIndependentProductsForOriginFulfilmentAndNewReturns() {
+        var config = new TradeMerchantLogisticsConfigDO().setId(3L).setMerchantId(12L)
+                .setDefaultWeightKg(BigDecimal.ONE).setPaperWidthMm(76).setPaperHeightMm(130).setDpi(203);
+        var origin = new TradeOrderSubDO().setMerchantId(12L).setShippingCardId(4L).setMonthlyCard("SF-4")
+                .setSenderName("四号仓").setSenderPhone("12345678").setSenderProvince("四川")
+                .setSenderCity("成都").setSenderAddress("四号路");
+        when(configMapper.selectByMerchantIdForUpdate(12L)).thenReturn(config);
+        when(configMapper.selectByMerchantId(12L)).thenReturn(config);
+
+        service.saveForMerchant(12L, new MerchantSfLogisticsConfigSaveReqVO()
+                .setServiceCode("247").setReturnServiceCode("2"));
+
+        verify(configMapper).updateById(config);
+        assertThat(service.getForMerchant(12L).getReturnServiceCode()).isEqualTo("2");
+        assertThat(service.getRequiredOriginShippingConfig(origin, null).getServiceCode()).isEqualTo("247");
+        assertThat(service.getRequiredOriginReturnConfig(origin, null).resolveReturnServiceCode()).isEqualTo("2");
+        config.setReturnServiceCode("247");
+        assertThatThrownBy(() -> service.getRequiredOriginReturnConfig(origin, null)).hasMessageContaining("退货产品");
+    }
+
+    @Test
     void manualReturnRequiresAnAddressButNoCarrierBillingAccount() {
         var config = new TradeMerchantLogisticsConfigDO().setSenderName("仓库").setSenderPhone("12345678")
                 .setSenderProvince("四川省").setSenderCity("成都市").setSenderAddress("1号");

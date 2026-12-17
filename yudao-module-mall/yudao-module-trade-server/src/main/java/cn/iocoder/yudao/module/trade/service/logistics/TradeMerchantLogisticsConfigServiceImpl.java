@@ -174,7 +174,9 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
     }
 
     private static TradeMerchantLogisticsConfigDO validateReturn(TradeMerchantLogisticsConfigDO config) {
-        requireProduct(config);
+        if (!validStandardProduct(config.resolveReturnServiceCode())) {
+            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "请选择默认退货产品");
+        }
         requireWeight(config);
         if (!hasReturnAddress(config)) {
             throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "请补全退货收件人、手机号和地址");
@@ -203,7 +205,11 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
     }
 
     private static boolean validProduct(TradeMerchantLogisticsConfigDO config) {
-        return "1".equals(config.getServiceCode()) || "2".equals(config.getServiceCode());
+        return "247".equals(config.getServiceCode()) || validStandardProduct(config.getServiceCode());
+    }
+
+    private static boolean validStandardProduct(String serviceCode) {
+        return "1".equals(serviceCode) || "2".equals(serviceCode);
     }
 
     private static boolean validWeight(TradeMerchantLogisticsConfigDO config) {
@@ -215,7 +221,7 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
     }
 
     private static boolean shippingSettingsConfigured(TradeMerchantLogisticsConfigDO config) {
-        return validProduct(config) && validWeight(config)
+        return validProduct(config) && validStandardProduct(config.resolveReturnServiceCode()) && validWeight(config)
                 && hasSender(config) && hasReturnAddress(config)
                 && SfLabelSpec.supports(config.getPaperWidthMm(), config.getPaperHeightMm(), config.getDpi());
     }

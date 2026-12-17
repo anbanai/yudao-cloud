@@ -318,7 +318,8 @@ class LogisticsWaybillServiceImplTest {
                 .merchantId(31L).status(10).refundStatus(TradeOrderRefundStatusEnum.NONE.getStatus()).build());
         when(accountMapper.selectDefaultEnabled()).thenReturn(account());
         when(merchantLogisticsConfigService.getRequiredShippingConfig(31L)).thenReturn(new TradeMerchantLogisticsConfigDO()
-                .setMonthlyCard("CARD-31").setServiceCode("1").setSenderName("B 仓").setDefaultWeightKg(BigDecimal.TEN)
+                .setMonthlyCard("CARD-31").setServiceCode("247").setReturnServiceCode("2")
+                .setSenderName("B 仓").setDefaultWeightKg(BigDecimal.TEN)
                 .setPaperWidthMm(100).setPaperHeightMm(150).setDpi(203));
         when(deviceMapper.selectOnlineEnabled(eq(30L), any())).thenReturn(readyDevice());
         when(deviceMapper.selectOnlineEnabled(eq(31L), any())).thenReturn(readyDevice().setId(6L).setMerchantId(31L));
@@ -338,7 +339,7 @@ class LogisticsWaybillServiceImplTest {
         assertThat(requests).extracting(r -> r.path("contactInfoList").get(0).path("contact").asText())
                 .containsExactly("A 仓", "B 仓");
         assertThat(requests).extracting(r -> r.path("totalWeight").intValue()).containsExactly(1, 10);
-        assertThat(requests).extracting(r -> r.path("expressTypeId").intValue()).containsExactly(2, 1);
+        assertThat(requests).extracting(r -> r.path("expressTypeId").intValue()).containsExactly(2, 247);
     }
 
     @Test
