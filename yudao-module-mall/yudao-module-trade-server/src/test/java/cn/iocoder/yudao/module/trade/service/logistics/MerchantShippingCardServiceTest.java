@@ -87,6 +87,7 @@ class MerchantShippingCardServiceTest {
         var created = service.create(3L, request);
 
         assertThat(created.isShippingDetailsComplete()).isTrue();
+        assertThat(created.getReturnServiceCode()).isEqualTo("2");
         assertThat(JsonUtils.toJsonString(created))
                 .doesNotContain("status", "verificationMessage", "monthlyCard");
         verify(mapper).insert(argThat((MerchantShippingCardDO saved) -> saved.getStatus() == null && saved.getVerificationMessage() == null));
@@ -100,7 +101,7 @@ class MerchantShippingCardServiceTest {
         request.setSenderName("寄件仓");
         request.setDefaults(new ShippingCardDefaultsSaveReqVO(new BigDecimal("1.25"), null, null, null));
         request.setReturns(new ShippingCardReturnSaveReqVO(false, " 售后仓 ", "13800138000",
-                "四川", "乐山", "峨眉山", "仓库"));
+                "四川", "乐山", "峨眉山", "仓库", "247"));
 
         var saved = service.create(3L, request);
 
@@ -109,6 +110,7 @@ class MerchantShippingCardServiceTest {
                         && new BigDecimal("1.25").equals(inserted.getDefaultWeightKg())));
         assertThat(saved.getReturnSameAsSender()).isFalse();
         assertThat(saved.getReturnName()).isEqualTo("售后仓");
+        assertThat(saved.getReturnServiceCode()).isEqualTo("247");
     }
 
     @ParameterizedTest
@@ -125,10 +127,34 @@ class MerchantShippingCardServiceTest {
         verify(mapper, never()).updateById(any(MerchantShippingCardDO.class));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"1", "", "999"})
+    void rejectsUnsupportedReturnProductsBeforeWriting(String code) {
+        var returns = new ShippingCardReturnSaveReqVO(true, null, null, null, null, null, null, code);
+        var create = new ShippingCardCreateReqVO();
+        create.setServiceCode("2").setReturns(returns);
+        assertThatThrownBy(() -> service.create(3L, create))
+                .isInstanceOf(ServiceException.class).hasMessageContaining("退货新单产品");
+        assertThatThrownBy(() -> service.update(3L, 2L, create))
+                .isInstanceOf(ServiceException.class).hasMessageContaining("退货新单产品");
+        verify(mapper, never()).insert(any(MerchantShippingCardDO.class));
+        verify(mapper, never()).updateById(any(MerchantShippingCardDO.class));
+        verify(mapper, never()).update(any(), any());
+    }
+
+    @Test
+    void legacyReturnAddressChangePreservesTheSelectedProduct() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), MerchantShippingCardDO.class);
+        card.setReturnServiceCode("247");
+        service.saveReturns(3L, 2L, new ShippingCardReturnSaveReqVO(true, null, null, null, null, null, null, null));
+        assertThat(card.getReturnServiceCode()).isEqualTo("247");
+        verify(mapper).update(isNull(), argThat(wrapper -> !wrapper.getSqlSet().contains("return_service_code")));
+    }
+
     @Test
     void updateRejectsInvalidReturnBeforeWritingCardOrTemplate() {
         var request = new ShippingCardUpdateReqVO().setServiceCode("2").setSenderCity("成都")
-                .setReturns(new ShippingCardReturnSaveReqVO(false, null, null, null, null, null, null));
+                .setReturns(new ShippingCardReturnSaveReqVO(false, null, null, null, null, null, null, "2"));
 
         assertThatThrownBy(() -> service.update(3L, 2L, request))
                 .isInstanceOf(ServiceException.class).hasMessageContaining("售后仓");
@@ -145,14 +171,16 @@ class MerchantShippingCardServiceTest {
         card.setReturnSameAsSender(false).setReturnName("售后仓");
         var request = new ShippingCardUpdateReqVO().setServiceCode("2").setSenderCity("成都")
                 .setDefaults(new ShippingCardDefaultsSaveReqVO(new BigDecimal("2.25"), null, null, null))
-                .setReturns(new ShippingCardReturnSaveReqVO(true, null, null, null, null, null, null));
+                .setReturns(new ShippingCardReturnSaveReqVO(true, null, null, null, null, null, null, "247"));
 
         var updated = service.update(3L, 2L, request);
 
         verify(mapper).updateById(argThat((MerchantShippingCardDO update) ->
                 "成都".equals(update.getSenderCity()) && new BigDecimal("2.25").equals(update.getDefaultWeightKg())));
         verify(mapper).update(isNull(), argThat(wrapper -> wrapper.getSqlSet().contains("return_name")
+                && wrapper.getSqlSet().contains("return_service_code")
                 && wrapper.getCustomSqlSegment().contains("merchant_id")));
+        assertThat(updated.getReturnServiceCode()).isEqualTo("247");
         assertThat(updated.getReturnSameAsSender()).isTrue();
         assertThat(updated.getReturnName()).isNull();
         assertThat(updated.getDefaultWeightKg()).isEqualByComparingTo("2.25");

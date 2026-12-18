@@ -77,7 +77,7 @@ public class MerchantShippingCardService {
     @Transactional
     public ShippingCardRespVO create(Long merchantId, ShippingCardCreateReqVO request) {
         var card = BeanUtils.toBean(request, MerchantShippingCardDO.class)
-                .setMerchantId(merchantId).setReturnSameAsSender(true);
+                .setMerchantId(merchantId).setReturnSameAsSender(true).setReturnServiceCode(SfProductCodes.STANDARD);
         validateServiceCode(card.getServiceCode());
         if (request.getDefaults() != null) {
             applyDefaults(card, request.getDefaults());
@@ -114,7 +114,7 @@ public class MerchantShippingCardService {
         }
         mapper.updateById(update);
         if (request.getReturns() != null) {
-            writeReturns(card);
+            writeReturns(card, request.getReturns().returnServiceCode());
         }
         templates.update(null, new LambdaUpdateWrapper<DeliveryExpressTemplateDO>()
                 .eq(DeliveryExpressTemplateDO::getMerchantId, merchantId)
@@ -149,10 +149,16 @@ public class MerchantShippingCardService {
     public void saveReturns(Long merchantId, Long id, ShippingCardReturnSaveReqVO request) {
         MerchantShippingCardDO card = get(merchantId, id);
         applyReturns(card, request);
-        writeReturns(card);
+        writeReturns(card, request.returnServiceCode());
     }
 
     private static void applyReturns(MerchantShippingCardDO card, ShippingCardReturnSaveReqVO request) {
+        if (request.returnServiceCode() != null) {
+            if (!SfProductCodes.isReturnProduct(request.returnServiceCode())) {
+                throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "请选择有效的退货新单产品");
+            }
+            card.setReturnServiceCode(request.returnServiceCode());
+        }
         boolean sameAsSender = Boolean.TRUE.equals(request.returnSameAsSender());
         String name = StrUtil.trim(request.returnName());
         String phone = StrUtil.trim(request.returnPhone());
@@ -170,10 +176,12 @@ public class MerchantShippingCardService {
                 .setReturnDistrict(sameAsSender ? null : district).setReturnAddress(sameAsSender ? null : address);
     }
 
-    private void writeReturns(MerchantShippingCardDO card) {
+    private void writeReturns(MerchantShippingCardDO card, String returnServiceCode) {
         mapper.update(null, new LambdaUpdateWrapper<MerchantShippingCardDO>()
                 .eq(MerchantShippingCardDO::getId, card.getId())
                 .eq(MerchantShippingCardDO::getMerchantId, card.getMerchantId())
+                // 旧客户端仅提交退货地址，不修改已选产品。
+                .set(returnServiceCode != null, MerchantShippingCardDO::getReturnServiceCode, returnServiceCode)
                 .set(MerchantShippingCardDO::getReturnSameAsSender, card.getReturnSameAsSender())
                 .set(MerchantShippingCardDO::getReturnName, card.getReturnName())
                 .set(MerchantShippingCardDO::getReturnPhone, card.getReturnPhone())

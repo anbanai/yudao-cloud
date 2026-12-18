@@ -123,7 +123,8 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
     public TradeMerchantLogisticsConfigDO getOriginConfig(TradeOrderSubDO origin, TradeLogisticsAccountDO account) {
         var card = shippingCards.get(origin.getMerchantId(), origin.getShippingCardId());
         TradeMerchantLogisticsConfigDO config = BeanUtils.toBean(card, TradeMerchantLogisticsConfigDO.class)
-                .setServiceCode(card.getServiceCode()).setReturnServiceCode(SfProductCodes.STANDARD);
+                .setServiceCode(card.getServiceCode())
+                .setReturnServiceCode(card.getReturnServiceCode() == null ? SfProductCodes.STANDARD : card.getReturnServiceCode());
         // 发件人和计费卡使用成交时的快照，打印及退货设置从原卡读取。
         config.setMonthlyCard(origin.getMonthlyCard()).setSenderName(origin.getSenderName())
                 .setSenderPhone(origin.getSenderPhone()).setSenderProvince(origin.getSenderProvince())
@@ -177,8 +178,8 @@ public class TradeMerchantLogisticsConfigServiceImpl implements TradeMerchantLog
     }
 
     private static TradeMerchantLogisticsConfigDO validateReturn(TradeMerchantLogisticsConfigDO config) {
-        if (!validStandardProduct(config.resolveReturnServiceCode())) {
-            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "请选择默认退货产品");
+        if (!SfProductCodes.isReturnProduct(config.resolveReturnServiceCode())) {
+            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "请选择有效的退货新单产品");
         }
         requireWeight(config);
         if (!hasReturnAddress(config)) {

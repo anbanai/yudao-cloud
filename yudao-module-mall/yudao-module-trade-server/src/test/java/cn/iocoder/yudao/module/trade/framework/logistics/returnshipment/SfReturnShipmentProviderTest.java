@@ -8,6 +8,8 @@ import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfOpenApiClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -24,8 +26,9 @@ import static org.mockito.Mockito.when;
 
 class SfReturnShipmentProviderTest {
 
-    @Test
-    void createRequestsCourierPickupAtTheSelectedTime() {
+    @ParameterizedTest
+    @ValueSource(ints = {2, 247})
+    void createRequestsCourierPickupAtTheSelectedTime(int product) {
         var provider = new SfReturnShipmentProvider();
         var accounts = mock(TradeLogisticsAccountMapper.class);
         var api = mock(SfOpenApiClient.class);
@@ -39,13 +42,14 @@ class SfReturnShipmentProviderTest {
                 .thenReturn(JsonNodeFactory.instance.objectNode().put("waybillNo", "SF001"));
 
         var result = provider.create(new AfterSaleReturnShipmentDO().setAccountId(1L)
-                .setProviderOrderNo("RET-1").setMonthlyCard("CARD-1").setServiceCode("2").setPickupMobile("13800000123")
+                .setProviderOrderNo("RET-1").setMonthlyCard("CARD-1").setServiceCode(String.valueOf(product))
+                .setPickupMobile("13800000123")
                 .setPackageWeight(BigDecimal.ONE).setAppointmentTime(LocalDateTime.of(2027, 1, 3, 16, 25)));
 
         assertThat(request.getValue().path("sendStartTm").asText()).isEqualTo("2027-01-03 16:25:00");
         assertThat(request.getValue().path("isDocall").intValue()).isOne();
         assertThat(request.getValue().path("monthlyCard").asText()).isEqualTo("CARD-1");
-        assertThat(request.getValue().path("expressTypeId").intValue()).isEqualTo(2);
+        assertThat(request.getValue().path("expressTypeId").intValue()).isEqualTo(product);
         assertThat(request.getValue().path("payMethod").intValue()).isOne();
         assertThat(request.getValue().path("remark").asText()).isEqualTo("退换货");
         assertThat(request.getValue().path("remark").asText()).doesNotContain("CARD-1");

@@ -67,7 +67,7 @@ class TradeMerchantLogisticsConfigServiceImplTest {
                 .setSenderName("四号仓").setSenderPhone("12345678").setSenderProvince("四川")
                 .setSenderCity("成都").setSenderAddress("原发件地址");
         when(shippingCards.get(12L, 4L)).thenReturn(new MerchantShippingCardDO()
-                .setServiceCode("1").setMonthlyCard("not-the-snapshot").setSenderAddress("当前发件地址")
+                .setServiceCode("1").setReturnServiceCode("247").setMonthlyCard("not-the-snapshot").setSenderAddress("当前发件地址")
                 .setDefaultWeightKg(new BigDecimal("2.100")).setPaperWidthMm(100).setPaperHeightMm(150).setDpi(203)
                 .setReturnSameAsSender(false).setReturnName("退货仓").setReturnPhone("15912345678")
                 .setReturnProvince("上海").setReturnCity("上海").setReturnAddress("五号路"));
@@ -79,7 +79,7 @@ class TradeMerchantLogisticsConfigServiceImplTest {
         assertThat(shipping.getServiceCode()).isEqualTo("1");
         var returns = service.getRequiredOriginReturnConfig(origin, null);
         assertThat(returns.getReturnAddress()).isEqualTo("五号路");
-        assertThat(returns.resolveReturnServiceCode()).isEqualTo("2");
+        assertThat(returns.resolveReturnServiceCode()).isEqualTo("247");
         org.mockito.Mockito.verifyNoInteractions(configMapper);
     }
 
