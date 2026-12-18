@@ -25,10 +25,13 @@ import cn.iocoder.yudao.module.promotion.service.combination.CombinationActivity
 import cn.iocoder.yudao.module.promotion.service.seckill.SeckillActivityService;
 import cn.iocoder.yudao.module.promotion.service.seckill.SeckillConfigService;
 import cn.iocoder.yudao.module.promotion.service.point.PointActivityService;
+import cn.iocoder.yudao.module.promotion.controller.app.seckill.vo.activity.AppSeckillActivityPageReqVO;
+import cn.iocoder.yudao.module.promotion.dal.dataobject.point.PointProductDO;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -94,6 +97,40 @@ class PromotionMerchantVisibilityTest extends BaseMockitoUnitTest {
         when(bargainActivityService.getBargainActivityPage(any(PageParam.class))).thenReturn(new PageResult<>(List.of(activity), 1L));
         assertThat(bargainController.getBargainActivityList(6).getCheckedData()).isEmpty();
         assertThat(bargainController.getBargainActivityPage(new PageParam()).getCheckedData().getList()).isEmpty();
+    }
+
+    @Test
+    void pointCardsKeepActivityQuotaWhenProductIsSoldOut() {
+        var activity = new PointActivityDO().setId(1L).setSpuId(100L).setStock(5);
+        when(pointActivityService.getPointActivityPage(any())).thenReturn(new PageResult<>(List.of(activity), 1L));
+        when(pointActivityService.getPointProductListByActivityIds(any())).thenReturn(new ArrayList<>(List.of(
+                new PointProductDO().setActivityId(1L).setPoint(10))));
+        when(spuApi.getAvailableSpuList(any())).thenReturn(CommonResult.success(List.of(
+                new ProductSpuRespDTO().setId(100L).setStock(0))));
+
+        var card = pointController.getPointActivityPage(new AppPointActivityPageReqVO()).getCheckedData().getList().get(0);
+
+        assertThat(card.getStock()).isEqualTo(5);
+        assertThat(card.getSpuStock()).isZero();
+    }
+
+    @Test
+    void seckillCardsKeepActivityQuotaWhenProductIsSoldOut() {
+        var activity = new SeckillActivityDO().setId(1L).setSpuId(100L).setStock(5);
+        when(seckillActivityService.getSeckillActivityAppPageByConfigId(any()))
+                .thenReturn(new PageResult<>(List.of(activity), 1L));
+        when(seckillActivityService.getSeckillProductListByActivityIds(List.of(1L))).thenReturn(List.of(
+                new SeckillProductDO().setActivityId(1L).setSeckillPrice(120)));
+        when(spuApi.getAvailableSpuList(List.of(100L))).thenReturn(CommonResult.success(List.of(
+                new ProductSpuRespDTO().setId(100L).setStock(0))));
+
+        var page = seckillController.getSeckillActivityPage(new AppSeckillActivityPageReqVO()).getCheckedData();
+
+        assertThat(page.getTotal()).isEqualTo(1L);
+        var card = page.getList().get(0);
+        assertThat(card.getSeckillPrice()).isEqualTo(120);
+        assertThat(card.getStock()).isEqualTo(5);
+        assertThat(card.getSpuStock()).isZero();
     }
 
     @Test

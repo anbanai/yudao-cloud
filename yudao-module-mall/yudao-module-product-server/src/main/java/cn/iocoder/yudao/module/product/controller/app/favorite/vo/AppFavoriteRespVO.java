@@ -24,4 +24,7 @@ public class AppFavoriteRespVO {
     @Schema(description = "商品单价", example = "100")
     private Integer price;
 
+    @Schema(description = "商品库存", example = "0")
+    private Integer stock;
+
 }

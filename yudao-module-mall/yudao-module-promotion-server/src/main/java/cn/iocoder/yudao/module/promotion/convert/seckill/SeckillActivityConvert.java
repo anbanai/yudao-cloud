@@ -105,19 +105,17 @@ public interface SeckillActivityConvert {
     }
 
     default List<AppSeckillActivityRespVO> convertAppList(List<SeckillActivityDO> list,
-                                                              List<SeckillProductDO> productList,
-                                                              List<ProductSpuRespDTO> spuList) {
-        List<AppSeckillActivityRespVO> activityList = BeanUtils.toBean(list, AppSeckillActivityRespVO.class);
+                                                        List<SeckillProductDO> productList,
+                                                        List<ProductSpuRespDTO> spuList) {
+        List<AppSeckillActivityRespVO> activityList = convertList3(list);
         Map<Long, ProductSpuRespDTO> spuMap = convertMap(spuList, ProductSpuRespDTO::getId);
         Map<Long, List<SeckillProductDO>> productMap = convertMultiMap(productList, SeckillProductDO::getActivityId);
-        return CollectionUtils.convertList(activityList, item -> {
-            // 设置 product 信息
+        activityList.forEach(item -> {
             item.setSeckillPrice(getMinValue(productMap.get(item.getId()), SeckillProductDO::getSeckillPrice));
-            // 设置 SPU 信息
             findAndThen(spuMap, item.getSpuId(), spu -> item.setSpuName(spu.getName())
-                    .setPicUrl(spu.getPicUrl()).setMarketPrice(spu.getMarketPrice()));
-            return item;
+                    .setPicUrl(spu.getPicUrl()).setMarketPrice(spu.getMarketPrice()).setSpuStock(spu.getStock()));
         });
+        return activityList;
     }
 
     List<SeckillProductRespVO> convertList2(List<SeckillProductDO> list);
@@ -126,36 +124,14 @@ public interface SeckillActivityConvert {
 
     default AppSeckillActivityNowRespVO convert(SeckillConfigDO filteredConfig, List<SeckillActivityDO> activityList,
                                                 List<SeckillProductDO> productList, List<ProductSpuRespDTO> spuList) {
-        AppSeckillActivityNowRespVO respVO = new AppSeckillActivityNowRespVO();
-        respVO.setConfig(SeckillConfigConvert.INSTANCE.convert1(filteredConfig));
-        Map<Long, ProductSpuRespDTO> spuMap = convertMap(spuList, ProductSpuRespDTO::getId);
-        Map<Long, List<SeckillProductDO>> productMap = convertMultiMap(productList, SeckillProductDO::getActivityId);
-        respVO.setActivities(CollectionUtils.convertList(convertList3(activityList), item -> {
-            // product 信息
-            item.setSeckillPrice(getMinValue(productMap.get(item.getId()), SeckillProductDO::getSeckillPrice));
-            // spu 信息
-            findAndThen(spuMap, item.getSpuId(), spu ->
-                    item.setPicUrl(spu.getPicUrl()).setMarketPrice(spu.getMarketPrice()));
-            return item;
-        }));
-        return respVO;
+        return new AppSeckillActivityNowRespVO().setConfig(SeckillConfigConvert.INSTANCE.convert1(filteredConfig))
+                .setActivities(convertAppList(activityList, productList, spuList));
     }
 
-    PageResult<AppSeckillActivityRespVO> convertPage1(PageResult<SeckillActivityDO> pageResult);
-
-    default PageResult<AppSeckillActivityRespVO> convertPage02(PageResult<SeckillActivityDO> pageResult, List<SeckillProductDO> productList, List<ProductSpuRespDTO> spuList) {
-        PageResult<AppSeckillActivityRespVO> result = convertPage1(pageResult);
-        Map<Long, ProductSpuRespDTO> spuMap = convertMap(spuList, ProductSpuRespDTO::getId);
-        Map<Long, List<SeckillProductDO>> productMap = convertMultiMap(productList, SeckillProductDO::getActivityId);
-        List<AppSeckillActivityRespVO> list = CollectionUtils.convertList(result.getList(), item -> {
-            // product 信息
-            item.setSeckillPrice(getMinValue(productMap.get(item.getId()), SeckillProductDO::getSeckillPrice));
-            // spu 信息
-            findAndThen(spuMap, item.getSpuId(), spu -> item.setPicUrl(spu.getPicUrl()).setMarketPrice(spu.getMarketPrice()));
-            return item;
-        });
-        result.setList(list);
-        return result;
+    default PageResult<AppSeckillActivityRespVO> convertPage02(PageResult<SeckillActivityDO> pageResult,
+                                                              List<SeckillProductDO> productList,
+                                                              List<ProductSpuRespDTO> spuList) {
+        return new PageResult<>(convertAppList(pageResult.getList(), productList, spuList), pageResult.getTotal());
     }
 
     AppSeckillActivityDetailRespVO convert2(SeckillActivityDO seckillActivity);

@@ -27,6 +27,9 @@ public class AppSeckillActivityRespVO {
             example = "50")
     private Integer marketPrice;
 
+    @Schema(description = "商品 SPU 库存（独立于活动剩余库存）", example = "0")
+    private Integer spuStock;
+
     @Schema(description = "秒杀活动状态", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     private Integer status;
 

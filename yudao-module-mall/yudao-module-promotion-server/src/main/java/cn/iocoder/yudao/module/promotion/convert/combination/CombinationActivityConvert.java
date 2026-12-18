@@ -153,7 +153,7 @@ public interface CombinationActivityConvert {
             item.setCombinationPrice(getMinValue(productMap.get(item.getId()), CombinationProductDO::getCombinationPrice));
             // 设置 SPU 信息
             findAndThen(spuMap, item.getSpuId(), spu -> item.setSpuName(spu.getName())
-                    .setPicUrl(spu.getPicUrl()).setMarketPrice(spu.getMarketPrice()));
+                    .setPicUrl(spu.getPicUrl()).setMarketPrice(spu.getMarketPrice()).setStock(spu.getStock()));
             return item;
         });
     }

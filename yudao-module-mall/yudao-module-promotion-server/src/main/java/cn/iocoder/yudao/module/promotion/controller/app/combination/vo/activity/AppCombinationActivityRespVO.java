@@ -25,6 +25,8 @@ public class AppCombinationActivityRespVO {
     private String picUrl; // 从 SPU 的 picUrl 读取
     @Schema(description = "商品市场价，单位：分", requiredMode = Schema.RequiredMode.REQUIRED, example = "50")
     private Integer marketPrice; // 从 SPU 的 marketPrice 读取
+    @Schema(description = "商品库存", example = "0")
+    private Integer stock;
 
     @Schema(description = "拼团金额，单位：分", requiredMode = Schema.RequiredMode.REQUIRED, example = "100")
     private Integer combinationPrice; // 从 products 获取最小 price 读取

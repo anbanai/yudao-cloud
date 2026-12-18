@@ -122,7 +122,7 @@ public class AppPointActivityController {
             activity.setPoint(minProduct.getPoint()).setPrice(minProduct.getPrice());
             findAndThen(spuMap, activity.getSpuId(),
                     spu -> activity.setSpuName(spu.getName()).setIntroduction(spu.getIntroduction())
-                            .setPicUrl(spu.getPicUrl()).setMarketPrice(spu.getMarketPrice()));
+                            .setPicUrl(spu.getPicUrl()).setMarketPrice(spu.getMarketPrice()).setSpuStock(spu.getStock()));
         });
         return result;
     }
