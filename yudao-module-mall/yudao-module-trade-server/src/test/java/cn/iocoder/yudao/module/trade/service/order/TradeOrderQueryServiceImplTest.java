@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsWayb
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
+import cn.iocoder.yudao.module.trade.dal.mysql.logistics.MerchantShippingCardMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsWaybillMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderMapper;
 import cn.iocoder.yudao.module.trade.framework.delivery.core.client.dto.ExpressTrackRespDTO;
@@ -42,6 +43,7 @@ class TradeOrderQueryServiceImplTest {
         service = new TradeOrderQueryServiceImpl();
         parcels = mock(cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderSubMapper.class);
         ReflectionTestUtils.setField(service, "tradeOrderSubMapper", parcels);
+        ReflectionTestUtils.setField(service, "merchantShippingCardMapper", mock(MerchantShippingCardMapper.class));
         orderMapper = mock(TradeOrderMapper.class);
         waybillMapper = mock(TradeLogisticsWaybillMapper.class);
         waybillService = mock(LogisticsWaybillService.class);

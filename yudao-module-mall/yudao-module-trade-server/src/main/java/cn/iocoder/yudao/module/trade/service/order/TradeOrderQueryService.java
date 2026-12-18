@@ -27,7 +27,7 @@ public interface TradeOrderQueryService {
 
     Map<Long, Integer> getCombinationStatuses(Collection<TradeOrderDO> orders);
 
-    /** 从履约快照提供筛选选项，按商家限制发货卡选项。 */
+    /** 按商家筛选当前发货档案，并保留历史履约单使用过的档案。 */
     TradeOrderFilterOptionsRespVO getOrderFilterOptions(Long merchantId);
 
     // =================== Order ===================

@@ -7,6 +7,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.hutool.extra.spring.SpringUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.member.api.user.MemberUserApi;
+import cn.iocoder.yudao.module.product.api.merchant.ProductMerchantApi;
 import cn.iocoder.yudao.module.promotion.api.combination.CombinationRecordApi;
 import cn.iocoder.yudao.module.member.api.user.dto.MemberUserRespDTO;
 import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsTraceRespVO;
@@ -17,10 +18,12 @@ import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderSummary
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderPageReqVO;
 import cn.iocoder.yudao.module.trade.convert.aftersale.AfterSaleConvert;
 import cn.iocoder.yudao.module.trade.dal.dataobject.delivery.DeliveryExpressDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.MerchantShippingCardDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsWaybillDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
+import cn.iocoder.yudao.module.trade.dal.mysql.logistics.MerchantShippingCardMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsWaybillMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderItemMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderMapper;
@@ -72,6 +75,10 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
     private TradeOrderItemMapper tradeOrderItemMapper;
     @Resource
     private TradeOrderSubMapper tradeOrderSubMapper;
+    @Resource
+    private MerchantShippingCardMapper merchantShippingCardMapper;
+    @Resource
+    private ProductMerchantApi productMerchantApi;
 
     @Resource
     private DeliveryExpressService deliveryExpressService;
@@ -96,19 +103,37 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
     public TradeOrderFilterOptionsRespVO getOrderFilterOptions(Long merchantId) {
         Map<Long, TradeOrderFilterOptionsRespVO.MerchantOption> merchants = new LinkedHashMap<>();
         Map<Long, TradeOrderFilterOptionsRespVO.ShippingCardOption> cards = new LinkedHashMap<>();
-        for (TradeOrderSubDO sub : tradeOrderSubMapper.selectFilterOptions()) {
+        List<MerchantShippingCardDO> configured = merchantShippingCardMapper.selectOrderFilterOptions();
+        List<Long> merchantIds = configured.stream().map(MerchantShippingCardDO::getMerchantId).distinct().toList();
+        Map<Long, String> names = merchantIds.isEmpty() ? Map.of() : productMerchantApi.getAvailableNames(merchantIds).getCheckedData();
+        List<TradeOrderSubDO> snapshots = tradeOrderSubMapper.selectFilterOptions();
+        for (TradeOrderSubDO sub : snapshots) {
             if (sub.getMerchantId() == null) {
                 continue;
             }
-            String merchantName = StrUtil.blankToDefault(sub.getMerchantName(), "商家 #" + sub.getMerchantId());
+            String merchantName = StrUtil.blankToDefault(names.get(sub.getMerchantId()), sub.getMerchantName());
             merchants.putIfAbsent(sub.getMerchantId(), new TradeOrderFilterOptionsRespVO.MerchantOption()
-                    .setId(sub.getMerchantId()).setName(merchantName));
-            if (sub.getShippingCardId() != null && (merchantId == null || merchantId.equals(sub.getMerchantId()))) {
+                    .setId(sub.getMerchantId()).setName(StrUtil.blankToDefault(merchantName, "商家 #" + sub.getMerchantId())));
+        }
+        for (MerchantShippingCardDO card : configured) {
+            Long ownerId = card.getMerchantId();
+            var merchant = merchants.computeIfAbsent(ownerId, id -> new TradeOrderFilterOptionsRespVO.MerchantOption()
+                    .setId(id).setName(StrUtil.blankToDefault(names.get(id), "商家 #" + id)));
+            if (merchantId == null || merchantId.equals(ownerId)) {
+                cards.put(card.getId(), new TradeOrderFilterOptionsRespVO.ShippingCardOption()
+                        .setId(card.getId()).setName(card.getName()).setSenderCity(card.getSenderCity())
+                        .setMerchantId(ownerId).setMerchantName(merchant.getName()));
+            }
+        }
+        // 同一档案优先使用当前配置，缺失时取最近一次履约快照。
+        for (TradeOrderSubDO sub : snapshots) {
+            if (sub.getMerchantId() != null && sub.getShippingCardId() != null
+                    && (merchantId == null || merchantId.equals(sub.getMerchantId()))) {
                 cards.putIfAbsent(sub.getShippingCardId(), new TradeOrderFilterOptionsRespVO.ShippingCardOption()
                         .setId(sub.getShippingCardId())
                         .setName(StrUtil.blankToDefault(sub.getShippingCardName(), "发货卡 #" + sub.getShippingCardId()))
-                        .setMerchantId(sub.getMerchantId()).setMerchantName(merchantName)
-                        .setSenderCity(sub.getSenderCity()));
+                        .setMerchantId(sub.getMerchantId()).setMerchantName(merchants.get(sub.getMerchantId()).getName())
+                        .setSenderCity(sub.getSenderCity()).setHistorical(true));
             }
         }
         return new TradeOrderFilterOptionsRespVO().setMerchants(new ArrayList<>(merchants.values()))

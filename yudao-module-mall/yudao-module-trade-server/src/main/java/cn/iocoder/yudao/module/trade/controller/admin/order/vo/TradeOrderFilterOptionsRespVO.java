@@ -25,5 +25,7 @@ public class TradeOrderFilterOptionsRespVO {
         private Long merchantId;
         private String merchantName;
         private String senderCity;
+        @Schema(description = "仅保留在历史履约单中的发货档案")
+        private boolean historical;
     }
 }

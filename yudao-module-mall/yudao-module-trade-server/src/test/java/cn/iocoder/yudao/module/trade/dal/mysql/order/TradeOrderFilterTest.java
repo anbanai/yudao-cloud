@@ -1,22 +1,42 @@
 package cn.iocoder.yudao.module.trade.dal.mysql.order;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.member.api.user.MemberUserApi;
+import cn.iocoder.yudao.module.product.api.merchant.ProductMerchantApi;
+import cn.iocoder.yudao.module.promotion.api.combination.CombinationRecordApi;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderPageReqVO;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderPageReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
+import cn.iocoder.yudao.module.trade.framework.delivery.core.client.ExpressClientFactory;
+import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressService;
+import cn.iocoder.yudao.module.trade.service.logistics.LogisticsWaybillService;
+import cn.iocoder.yudao.module.trade.service.order.TradeOrderQueryServiceImpl;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import javax.sql.DataSource;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
+import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.when;
 
+@Import(TradeOrderQueryServiceImpl.class)
+@MockitoBean(types = {MemberUserApi.class, CombinationRecordApi.class, ExpressClientFactory.class,
+        DeliveryExpressService.class, LogisticsWaybillService.class})
 class TradeOrderFilterTest extends BaseDbUnitTest {
 
+    @Resource
+    private TradeOrderQueryServiceImpl queryService;
+    @MockitoBean
+    private ProductMerchantApi merchantApi;
     @Resource
     private TradeOrderMapper orderMapper;
     @Resource
@@ -68,6 +88,50 @@ class TradeOrderFilterTest extends BaseDbUnitTest {
         assertFulfillmentMatches(new TradeOrderPageReqVO().setStatus(10).setMerchantId(4L), true);
         jdbc.update("UPDATE trade_order_item SET after_sale_status = 0, deleted = TRUE WHERE sub_order_id = 2");
         assertFulfillmentMatches(query, false);
+    }
+
+    @Test
+    void filterOptionsIncludeConfiguredMerchantsAndCardsBeforeFirstOrder() {
+        new JdbcTemplate(dataSource).update("""
+                INSERT INTO trade_merchant_shipping_card (id, merchant_id, name, sender_city, deleted)
+                VALUES (21, 3, '乐山仓', '乐山市', FALSE), (22, 4, '成都仓', '成都市', FALSE),
+                       (23, 3, '已删除', '乐山市', TRUE)
+                """);
+        when(merchantApi.getAvailableNames(anyList())).thenReturn(success(Map.of(3L, "茶行", 4L, "茶厂")));
+
+        var all = queryService.getOrderFilterOptions(null);
+        assertThat(all.getMerchants()).extracting(m -> m.getName()).containsExactlyInAnyOrder("茶行", "茶厂");
+        assertThat(all.getShippingCards()).extracting(c -> c.getId()).containsExactlyInAnyOrder(21L, 22L);
+        assertThat(queryService.getOrderFilterOptions(3L).getShippingCards()).singleElement().satisfies(card -> {
+            assertThat(card.getId()).isEqualTo(21L);
+            assertThat(card.getMerchantName()).isEqualTo("茶行");
+            assertThat(card.getSenderCity()).isEqualTo("乐山市");
+        });
+        assertThat(queryService.getOrderFilterOptions(99L).getShippingCards()).isEmpty();
+    }
+
+    @Test
+    void filterOptionsPreferCurrentNameAndCityAndKeepDeletedCardsForOlderOrders() {
+        JdbcTemplate jdbc = seedFulfillmentOrder();
+        jdbc.update("UPDATE trade_order_sub SET shipping_card_name = '旧仓', sender_city = '旧址'");
+        jdbc.update("""
+                INSERT INTO trade_merchant_shipping_card (id, merchant_id, name, sender_city, deleted)
+                VALUES (12, 3, '新仓', '乐山市', FALSE), (13, 4, '已删除', '成都市', TRUE)
+                """);
+        when(merchantApi.getAvailableNames(anyList())).thenReturn(success(Map.of(3L, "茶行")));
+
+        assertThat(queryService.getOrderFilterOptions(3L).getShippingCards()).singleElement().satisfies(card -> {
+            assertThat(card.getId()).isEqualTo(12L);
+            assertThat(card.getName()).isEqualTo("新仓");
+            assertThat(card.getSenderCity()).isEqualTo("乐山市");
+            assertThat(card.isHistorical()).isFalse();
+        });
+        assertThat(queryService.getOrderFilterOptions(4L).getShippingCards()).singleElement().satisfies(card -> {
+            assertThat(card.getId()).isEqualTo(13L);
+            assertThat(card.getName()).isEqualTo("旧仓");
+            assertThat(card.getSenderCity()).isEqualTo("旧址");
+            assertThat(card.isHistorical()).isTrue();
+        });
     }
 
     @Test
