@@ -36,9 +36,9 @@ public class ConfigServiceImpl implements ConfigService {
         // 多张图片组成的 JSON 可超过通用参数的 500 字符上限，单个地址仍由 ShareCoverSaveReqVO 校验。
         ConfigDO existing = configMapper.selectByKey(SHARE_COVER_KEY);
         ConfigDO config = new ConfigDO().setConfigKey(SHARE_COVER_KEY)
-                .setCategory("商城基础").setName("小程序分享封面")
+                .setCategory("商城基础").setName("小程序分享配置")
                 .setValue(JsonUtils.toJsonString(reqVO)).setVisible(true)
-                .setRemark("首页、个人中心及自定义页面分享卡片封面配置");
+                .setRemark("首页、个人中心及自定义页面分享卡片标题和封面配置");
         if (existing == null) {
             config.setType(ConfigTypeEnum.CUSTOM.getType());
             configMapper.insert(config);

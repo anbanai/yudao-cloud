@@ -5,12 +5,16 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.web.config.WebProperties;
 import cn.iocoder.yudao.framework.web.config.YudaoWebAutoConfiguration;
 import cn.iocoder.yudao.module.infra.controller.app.config.AppConfigController;
+import cn.iocoder.yudao.module.infra.dal.dataobject.config.ConfigDO;
+import cn.iocoder.yudao.module.infra.dal.mysql.config.ConfigMapper;
 import cn.iocoder.yudao.module.infra.service.config.ConfigServiceImpl;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Resource;
 import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.autoconfigure.validation.ValidationAutoConfiguration;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -19,6 +23,9 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -45,6 +52,8 @@ class ShareCoverControllerTest extends BaseDbUnitTest {
     private AppConfigController appConfigController;
     @Resource
     private ObjectMapper objectMapper;
+    @Resource
+    private ConfigMapper configMapper;
 
     private MockMvc mvc;
 
@@ -59,11 +68,11 @@ class ShareCoverControllerTest extends BaseDbUnitTest {
     @Test
     void testSaveConfig_createAndUpdateThroughAdminApi() throws Exception {
         String original = """
-                {"default":"default.jpg","home":"home.jpg","user":"user.jpg","pages":{"page:123":"page.jpg"}}
+                {"default":"default.jpg","defaultTitle":"发现一杯好茶","home":"home.jpg","homeTitle":"白茶溯源专场","user":"user.jpg","userTitle":"邀你一起品茶","pages":{"page:123":"page.jpg"},"pageTitles":{"page:123":"茶山直播"}}
                 """;
         saveAndReadBack(original);
         saveAndReadBack("""
-                {"default":"new.jpg","home":"","user":"user.jpg","pages":{}}
+                {"default":"new.jpg","defaultTitle":"","home":"","homeTitle":"","user":"user.jpg","userTitle":"","pages":{},"pageTitles":{}}
                 """);
     }
 
@@ -71,8 +80,59 @@ class ShareCoverControllerTest extends BaseDbUnitTest {
     void testSaveConfig_multipleValidUrlsExceed500CharactersInTotal() throws Exception {
         String url = "https://cdn.example.com/" + "a".repeat(150) + ".jpg";
         saveAndReadBack("""
-                {"default":"%s","home":"%s","user":"%s","pages":{"page:123":"%s"}}
+                {"default":"%s","defaultTitle":"默认宣传语","home":"%s","homeTitle":"首页宣传语","user":"%s","userTitle":"个人中心宣传语","pages":{"page:123":"%s"},"pageTitles":{"page:123":"页面宣传语"}}
                 """.formatted(url, url, url, url));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"defaultTitle", "homeTitle", "userTitle"})
+    void testSaveConfig_rejectsOversizedTitle(String field) throws Exception {
+        mvc.perform(put("/admin-api/infra/share-cover/save").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(field, "a".repeat(201)))))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/admin-api/infra/share-cover/get"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.homeTitle").value(""));
+    }
+
+    @Test
+    void testGetConfig_legacyCoverOnlyConfiguration() throws Exception {
+        configMapper.insert(new ConfigDO().setConfigKey("shopro.share.cover").setCategory("商城基础")
+                .setName("小程序分享封面").setType(2).setVisible(true)
+                .setValue("{\"default\":\"legacy.jpg\",\"pages\":{\"page:123\":\"page.jpg\"}}"));
+        mvc.perform(get("/admin-api/infra/share-cover/get"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.default").value("legacy.jpg"))
+                .andExpect(jsonPath("$.data.defaultTitle").value(""))
+                .andExpect(jsonPath("$.data.homeTitle").value(""))
+                .andExpect(jsonPath("$.data.userTitle").value(""))
+                .andExpect(jsonPath("$.data.pageTitles").isEmpty());
+    }
+
+    @Test
+    void testSaveConfig_rejectsOversizedCustomPageTitle() throws Exception {
+        mvc.perform(put("/admin-api/infra/share-cover/save").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("pageTitles", Map.of("page:123", "a".repeat(201))))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void testSaveConfig_rejectsTooManyCustomPageTitles() throws Exception {
+        Map<String, String> titles = new LinkedHashMap<>();
+        for (int i = 0; i < 101; i++) {
+            titles.put("page:" + i, "宣传语");
+        }
+        mvc.perform(put("/admin-api/infra/share-cover/save").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("pageTitles", titles))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void testSaveConfig_acceptsTitleLengthBoundary() throws Exception {
+        String title = "茶".repeat(200);
+        String json = objectMapper.writeValueAsString(Map.of(
+                "default", "", "defaultTitle", title, "home", "", "homeTitle", title,
+                "user", "", "userTitle", title, "pages", Map.of(), "pageTitles", Map.of("page:123", title)));
+        saveAndReadBack(json);
     }
 
     @Test

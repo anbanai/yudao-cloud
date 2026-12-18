@@ -19,7 +19,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.CONFIG_NOT_EXISTS;
 
-@Tag(name = "商城基础 - 小程序分享封面")
+@Tag(name = "商城基础 - 小程序分享配置")
 @RestController
 @RequestMapping("/infra/share-cover")
 @Validated
@@ -31,7 +31,7 @@ public class ShareCoverController {
     private ObjectMapper objectMapper;
 
     @GetMapping("/get")
-    @Operation(summary = "获取小程序分享封面配置")
+    @Operation(summary = "获取小程序分享配置")
     public CommonResult<ShareCoverConfigRespVO> getConfig() {
         ConfigDO config = configService.getConfigByKey(ConfigService.SHARE_COVER_KEY);
         if (config == null || config.getValue() == null || config.getValue().trim().isEmpty()) {
@@ -45,7 +45,7 @@ public class ShareCoverController {
     }
 
     @PutMapping("/save")
-    @Operation(summary = "保存小程序分享封面配置")
+    @Operation(summary = "保存小程序分享配置")
     @PreAuthorize("@ss.hasPermission('infra:share-cover:save')")
     public CommonResult<Boolean> saveConfig(@Valid @RequestBody ShareCoverSaveReqVO reqVO) {
         configService.saveShareCover(reqVO);
