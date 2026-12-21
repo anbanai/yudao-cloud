@@ -22,10 +22,14 @@ import org.springframework.transaction.annotation.Transactional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -82,20 +86,20 @@ class LogisticsPrintBridgeServiceImplTest {
     @Test
     void authenticate_firstPollAtomicallyAdoptsPrintBridgeIdentity() {
         TradeLogisticsPrintDeviceDO pending = new TradeLogisticsPrintDeviceDO().setId(9L).setTenantId(3L)
-                .setDeviceCode("generated-device-id").setDeviceName("打印工作站-123456").setStatus(0)
+                .setDeviceCode("generated-device-id").setDeviceName("PrintStation-9").setStatus(0)
                 .setEnrollmentKey("ACTIVE")
                 .setTokenCreatedTime(LocalDateTime.now());
         when(deviceMapper.selectByTokenHashIgnoreTenant(LogisticsTokenUtils.hash("secret-token")))
                 .thenReturn(pending);
-        when(deviceMapper.bindPendingDevice(9L, LogisticsTokenUtils.hash("secret-token"), "generated-device-id", "打印工作站-123456"))
+        when(deviceMapper.bindPendingDevice(9L, LogisticsTokenUtils.hash("secret-token"), "generated-device-id", "packing-station"))
                 .thenReturn(1);
 
         TradeLogisticsPrintDeviceDO actual = service.authenticate(
                 "secret-token", "generated-device-id", "packing-station");
 
         assertThat(actual.getDeviceCode()).isEqualTo("generated-device-id");
-        assertThat(actual.getDeviceName()).isEqualTo("打印工作站-123456");
-        verify(deviceMapper).bindPendingDevice(9L, LogisticsTokenUtils.hash("secret-token"), "generated-device-id", "打印工作站-123456");
+        assertThat(actual.getDeviceName()).isEqualTo("packing-station");
+        verify(deviceMapper).bindPendingDevice(9L, LogisticsTokenUtils.hash("secret-token"), "generated-device-id", "packing-station");
     }
 
     @Test
@@ -127,18 +131,18 @@ class LogisticsPrintBridgeServiceImplTest {
     @Test
     void authenticate_pendingTokenAdoptsExistingPrintBridgeDeviceIdentity() {
         TradeLogisticsPrintDeviceDO pending = new TradeLogisticsPrintDeviceDO().setId(9L).setTenantId(3L)
-                .setDeviceCode("configured-device-id").setDeviceName("打印工作站-123456").setStatus(0)
+                .setDeviceCode("configured-device-id").setDeviceName("PrintStation-9").setStatus(0)
                 .setEnrollmentKey("ACTIVE").setTokenCreatedTime(LocalDateTime.now());
         when(deviceMapper.selectByTokenHashIgnoreTenant(LogisticsTokenUtils.hash("secret-token")))
                 .thenReturn(pending);
-        when(deviceMapper.bindPendingDevice(9L, LogisticsTokenUtils.hash("secret-token"), "existing-device-id", "打印工作站-123456"))
+        when(deviceMapper.bindPendingDevice(9L, LogisticsTokenUtils.hash("secret-token"), "existing-device-id", "packing-station"))
                 .thenReturn(1);
 
         TradeLogisticsPrintDeviceDO actual = service.authenticate(
-                "secret-token", "existing-device-id", "packing-station");
+                "secret-token", "existing-device-id", "  packing-station  ");
 
         assertThat(actual.getDeviceCode()).isEqualTo("existing-device-id");
-        verify(deviceMapper).bindPendingDevice(9L, LogisticsTokenUtils.hash("secret-token"), "existing-device-id", "打印工作站-123456");
+        verify(deviceMapper).bindPendingDevice(9L, LogisticsTokenUtils.hash("secret-token"), "existing-device-id", "packing-station");
     }
 
     @Test
@@ -307,25 +311,50 @@ class LogisticsPrintBridgeServiceImplTest {
     }
 
     @Test
-    void pull_ignoresNonAsciiDeviceNameHeader() {
+    void pull_syncsUtf8DeviceNameFromServletHeader() {
         TradeLogisticsPrintDeviceDO device = new TradeLogisticsPrintDeviceDO()
-                .setId(1L).setTenantId(9L).setStatus(0).setDeviceName("PrintBridge device");
-        when(taskMapper.selectClaimable(eq(1L), any())).thenReturn(null);
+                .setId(1L).setTenantId(9L).setDeviceName("PrintStation-1");
+        String name = "仓库电脑 + 1号 🖨";
+        String header = new String(name.getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1);
 
-        service.pull(device, "好茶引力");
+        service.pull(device, header);
 
         verify(deviceMapper).updateById(argThat((TradeLogisticsPrintDeviceDO updated) ->
-                updated.getLastPollTime() != null && "PrintBridge device".equals(updated.getDeviceName())));
+                updated.getLastPollTime() != null && name.equals(updated.getDeviceName())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PrintStation-1", "原工作站"})
+    void pull_syncsChangedNameEvenWithoutPrintTask(String previousName) {
+        TradeLogisticsPrintDeviceDO device = new TradeLogisticsPrintDeviceDO()
+                .setId(1L).setTenantId(9L).setDeviceName(previousName);
+
+        service.pull(device, "  Warehouse-01  ");
+
+        verify(deviceMapper).updateById(argThat((TradeLogisticsPrintDeviceDO updated) ->
+                updated.getLastPollTime() != null && "Warehouse-01".equals(updated.getDeviceName())));
     }
 
     @Test
-    void pull_preservesCanonicalAsciiWorkstationNameRegardlessOfDeviceCode() {
+    void pull_limitsDecodedNameTo128CharactersWithoutSplittingSurrogatePair() {
         TradeLogisticsPrintDeviceDO device = new TradeLogisticsPrintDeviceDO()
-                .setId(1L).setTenantId(9L).setStatus(0).setDeviceCode("adopted-device-id")
-                .setDeviceName("PrintStation-1");
-        when(taskMapper.selectClaimable(eq(1L), any())).thenReturn(null);
+                .setId(1L).setTenantId(9L).setDeviceName("PrintStation-1");
+        String name = "仓".repeat(127) + "🖨";
 
-        service.pull(device, "same-name-on-every-computer");
+        service.pull(device, name + "超长");
+
+        verify(deviceMapper).updateById(argThat((TradeLogisticsPrintDeviceDO updated) ->
+                name.equals(updated.getDeviceName())));
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "   ", "  Warehouse-01 ", "bad\nname", "bad\u00ff", "乱码\ufffd"})
+    void pull_onlyUpdatesHeartbeatForMissingInvalidOrUnchangedName(String header) {
+        TradeLogisticsPrintDeviceDO device = new TradeLogisticsPrintDeviceDO()
+                .setId(1L).setTenantId(9L).setDeviceName("Warehouse-01");
+
+        service.pull(device, header);
 
         verify(deviceMapper).updateById(argThat((TradeLogisticsPrintDeviceDO updated) ->
                 updated.getLastPollTime() != null && updated.getDeviceName() == null));

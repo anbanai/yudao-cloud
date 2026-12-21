@@ -28,6 +28,8 @@ public class LogisticsWaybillRespVO {
     private String printStatus;
     private String jobId;
     private Long deviceId;
+    /** 列表查询时关联的当前工作站名称。 */
+    private String deviceName;
     private boolean reused;
     private boolean cancellable;
     private boolean reprintable;

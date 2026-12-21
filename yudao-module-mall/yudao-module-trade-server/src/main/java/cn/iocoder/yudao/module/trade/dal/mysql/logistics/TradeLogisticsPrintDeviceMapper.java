@@ -10,6 +10,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 @Mapper
 public interface TradeLogisticsPrintDeviceMapper extends BaseMapperX<TradeLogisticsPrintDeviceDO> {
@@ -62,6 +63,15 @@ public interface TradeLogisticsPrintDeviceMapper extends BaseMapperX<TradeLogist
 
     default TradeLogisticsPrintDeviceDO selectOnlineEnabled(Long merchantId, LocalDateTime onlineAfter) {
         return selectOne(onlineEnabledQuery(merchantId, onlineAfter).last("LIMIT 1"));
+    }
+
+    default List<TradeLogisticsPrintDeviceDO> selectNamesByIds(Set<Long> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapperX<TradeLogisticsPrintDeviceDO>()
+                .select(TradeLogisticsPrintDeviceDO::getId, TradeLogisticsPrintDeviceDO::getDeviceName)
+                .in(TradeLogisticsPrintDeviceDO::getId, ids));
     }
 
     default List<TradeLogisticsPrintDeviceDO> selectOnlineSharedList(LocalDateTime onlineAfter) {

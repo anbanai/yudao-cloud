@@ -50,6 +50,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import java.util.function.Supplier;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -377,7 +378,7 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
         if (waybills.isEmpty()) return List.of();
         var tasksByWaybill = taskMapper.selectListByWaybillIds(waybills.stream().map(TradeLogisticsWaybillDO::getId).toList())
                 .stream().collect(Collectors.groupingBy(TradeLogisticsPrintTaskDO::getWaybillId));
-        return waybills.stream().map(waybill -> {
+        var rows = waybills.stream().map(waybill -> {
             var tasks = tasksByWaybill.getOrDefault(waybill.getId(), List.of());
             var latest = tasks.isEmpty() ? null : tasks.get(0);
             boolean cancellable = LogisticsWaybillStatusEnum.CREATED.name().equals(waybill.getStatus())
@@ -386,6 +387,9 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
                     && tasks.stream().noneMatch(task -> LogisticsPrintTaskStatusEnum.SUCCESS.name().equals(task.getStatus()));
             return toResp(waybill, latest).setCancellable(cancellable);
         }).toList();
+        var names = getDeviceNames(rows.stream().map(LogisticsWaybillRespVO::getDeviceId));
+        rows.forEach(row -> row.setDeviceName(names.get(row.getDeviceId())));
+        return rows;
     }
 
     @Override
@@ -402,7 +406,17 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
 
     @Override
     public List<LogisticsPrintTaskRespVO> getPrintTasks() {
-        return taskMapper.selectListAll().stream().map(this::toTaskResp).toList();
+        var rows = taskMapper.selectListAll().stream().map(this::toTaskResp).toList();
+        var names = getDeviceNames(rows.stream().map(LogisticsPrintTaskRespVO::getDeviceId));
+        rows.forEach(row -> row.setDeviceName(names.get(row.getDeviceId())));
+        return rows;
+    }
+
+    private Map<Long, String> getDeviceNames(Stream<Long> deviceIds) {
+        Set<Long> ids = deviceIds.filter(Objects::nonNull).collect(Collectors.toSet());
+        return deviceMapper.selectNamesByIds(ids).stream()
+                .filter(device -> StrUtil.isNotBlank(device.getDeviceName()))
+                .collect(Collectors.toMap(TradeLogisticsPrintDeviceDO::getId, TradeLogisticsPrintDeviceDO::getDeviceName));
     }
 
     @Override

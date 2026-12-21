@@ -33,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Locale;
@@ -49,6 +50,7 @@ public class LogisticsPrintBridgeServiceImpl implements LogisticsPrintBridgeServ
 
     private static final int LABEL_URL_EXPIRATION_SECONDS = 15 * 60;
     private static final int ENROLLMENT_TTL_MINUTES = 10;
+    private static final int MAX_DEVICE_NAME_LENGTH = 128;
     private static final int MAX_AUTOMATIC_DOWNLOAD_RETRIES = 3;
     private static final Pattern URL_WITH_QUERY = Pattern.compile("(?i)(https?://[^\\s?()]+)\\?[^\\s)]+");
 
@@ -92,9 +94,7 @@ public class LogisticsPrintBridgeServiceImpl implements LogisticsPrintBridgeServ
             if (StrUtil.isBlank(adoptedDeviceCode)) {
                 throw exception(LOGISTICS_DEVICE_AUTH_FAILED);
             }
-            // 官方配置导入会忽略 device_name。保留平台生成的商家工作站名称，避免首次轮询
-            // 用 PrintBridge 的电脑本机名或默认名覆盖数据库中的可识别名称。
-            String adoptedName = device.getDeviceName();
+            String adoptedName = StrUtil.blankToDefault(sanitizeHeaderDeviceName(deviceName), device.getDeviceName());
             try {
                 if (deviceMapper.bindPendingDevice(device.getId(), tokenHash, adoptedDeviceCode, adoptedName) > 0) {
                     device.setDeviceCode(adoptedDeviceCode).setDeviceName(adoptedName);
@@ -124,8 +124,9 @@ public class LogisticsPrintBridgeServiceImpl implements LogisticsPrintBridgeServ
         LocalDateTime now = LocalDateTime.now();
         TradeLogisticsPrintDeviceDO heartbeat = new TradeLogisticsPrintDeviceDO().setId(device.getId())
                 .setLastPollTime(now);
-        if (!hasGeneratedWorkstationName(device)) {
-            heartbeat.setDeviceName(StrUtil.blankToDefault(sanitizeHeaderDeviceName(deviceName), device.getDeviceName()));
+        String reportedName = sanitizeHeaderDeviceName(deviceName);
+        if (reportedName != null && !reportedName.equals(device.getDeviceName())) {
+            heartbeat.setDeviceName(reportedName);
         }
         deviceMapper.updateById(heartbeat);
         TradeLogisticsPrintTaskDO task = taskMapper.selectClaimable(device.getId(), now);
@@ -158,23 +159,25 @@ public class LogisticsPrintBridgeServiceImpl implements LogisticsPrintBridgeServ
                 || StrUtil.startWith(device.getDeviceCode(), "pending-");
     }
 
-    private static boolean hasGeneratedWorkstationName(TradeLogisticsPrintDeviceDO device) {
-        return StrUtil.isNotBlank(device.getDeviceName())
-                && device.getDeviceName().startsWith("PrintStation-");
-    }
-
     private static String sanitizeHeaderDeviceName(String value) {
-        String candidate = StrUtil.trim(value);
-        if (StrUtil.isBlank(candidate)) {
+        if (StrUtil.isBlank(value)) {
             return null;
         }
-        for (int i = 0; i < candidate.length(); i++) {
-            char character = candidate.charAt(i);
-            if (character < 0x20 || character > 0x7e) {
-                return null;
-            }
+        // PrintBridge 直接发送 UTF-8 字节，Servlet 可能按 ISO-8859-1 读取请求头。
+        // 先还原字节再做校验，避免误删多字节字符中的控制字节。
+        String name = value;
+        if (value.chars().anyMatch(c -> c > 0x7f) && value.chars().allMatch(c -> c <= 0xff)) {
+            name = new String(value.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
         }
-        return StrUtil.sub(candidate, 0, 128);
+        if (name.indexOf('\uFFFD') >= 0 || name.codePoints().anyMatch(Character::isISOControl)) {
+            return null;
+        }
+        name = StrUtil.trim(name);
+        if (StrUtil.isBlank(name)) {
+            return null;
+        }
+        return name.codePointCount(0, name.length()) > MAX_DEVICE_NAME_LENGTH
+                ? name.substring(0, name.offsetByCodePoints(0, MAX_DEVICE_NAME_LENGTH)) : name;
     }
 
     @Override

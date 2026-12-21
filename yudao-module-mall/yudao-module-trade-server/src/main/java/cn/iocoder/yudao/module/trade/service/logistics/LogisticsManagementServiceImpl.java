@@ -164,7 +164,7 @@ public class LogisticsManagementServiceImpl implements LogisticsManagementServic
     }
 
     private String buildDeviceName(Long deviceId) {
-        // Use the database ID as the canonical ASCII name everywhere, independent of merchant or host names.
+        // 仅用于初始化；连接后以 PrintBridge 上报的有效名称为准。
         return "PrintStation-" + deviceId;
     }
 

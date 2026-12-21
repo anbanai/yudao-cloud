@@ -50,10 +50,10 @@ class LogisticsWaybillServiceImplTest {
     void printDeviceOptions_useConsistentFallbackName() {
         when(deviceMapper.selectOnlineSharedList(any())).thenReturn(List.of(
                 new TradeLogisticsPrintDeviceDO().setId(42L).setDeviceCode("device-code").setDeviceName(" "),
-                new TradeLogisticsPrintDeviceDO().setId(43L).setDeviceName("PrintStation-43")));
+                new TradeLogisticsPrintDeviceDO().setId(43L).setDeviceName("仓库A")));
 
         assertThat(service.getPrintDeviceOptions()).extracting("name")
-                .containsExactly("PrintStation-42", "PrintStation-43");
+                .containsExactly("PrintStation-42", "仓库A");
     }
 
     @Test
@@ -116,6 +116,31 @@ class LogisticsWaybillServiceImplTest {
                         .setSenderName("A 仓").setDefaultWeightKg(java.math.BigDecimal.ONE)
                         .setPaperWidthMm(76).setPaperHeightMm(130).setDpi(203));
         lenient().when(templateResolver.requireTemplate(any(), eq(76), eq(130), eq(203))).thenReturn("template-a");
+    }
+
+    @Test
+    void getWaybills_usesLatestTaskDeviceNameAndAllowsMissingTask() {
+        when(waybillMapper.selectListByOrderId(10L)).thenReturn(List.of(
+                new TradeLogisticsWaybillDO().setId(40L), new TradeLogisticsWaybillDO().setId(41L)));
+        when(taskMapper.selectListByWaybillIds(List.of(40L, 41L))).thenReturn(List.of(
+                new TradeLogisticsPrintTaskDO().setWaybillId(40L).setDeviceId(7L),
+                new TradeLogisticsPrintTaskDO().setWaybillId(40L).setDeviceId(6L)));
+        when(deviceMapper.selectNamesByIds(Set.of(7L))).thenReturn(List.of(
+                new TradeLogisticsPrintDeviceDO().setId(7L).setDeviceName("发货台")));
+
+        assertThat(service.getWaybills(10L)).extracting("deviceName").containsExactly("发货台", null);
+    }
+
+    @Test
+    void getPrintTasks_loadsCurrentNamesOnceAndAllowsMissingDevice() {
+        when(taskMapper.selectListAll()).thenReturn(List.of(
+                new TradeLogisticsPrintTaskDO().setDeviceId(7L), new TradeLogisticsPrintTaskDO().setDeviceId(8L),
+                new TradeLogisticsPrintTaskDO().setDeviceId(7L)));
+        when(deviceMapper.selectNamesByIds(Set.of(7L, 8L))).thenReturn(List.of(
+                new TradeLogisticsPrintDeviceDO().setId(7L).setDeviceName("发货台")));
+
+        assertThat(service.getPrintTasks()).extracting("deviceName").containsExactly("发货台", null, "发货台");
+        verify(deviceMapper).selectNamesByIds(Set.of(7L, 8L));
     }
 
     @Test

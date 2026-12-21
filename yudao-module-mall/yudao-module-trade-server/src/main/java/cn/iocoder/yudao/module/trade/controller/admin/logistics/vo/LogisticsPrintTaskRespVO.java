@@ -14,6 +14,8 @@ public class LogisticsPrintTaskRespVO {
     private Long orderId;
     private Long waybillId;
     private Long deviceId;
+    /** 列表查询时关联的当前工作站名称。 */
+    private String deviceName;
     private String status;
     private String format;
     private Integer paperWidthMm;
