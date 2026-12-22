@@ -150,12 +150,12 @@ class AfterSaleReturnRecipientTest {
     @Test
     void rejectsInvalidPickupSlotsAndOversizedReturnNotes() {
         var tomorrow = LocalDateTime.now().plusDays(1).toLocalDate();
-        assertThat(AfterSaleReturnShipmentServiceImpl.validAppointment(tomorrow.atTime(9, 0))).isTrue();
-        assertThat(AfterSaleReturnShipmentServiceImpl.validAppointment(tomorrow.atTime(19, 0))).isTrue();
-        assertThat(AfterSaleReturnShipmentServiceImpl.validAppointment(tomorrow.atTime(8, 0))).isFalse();
-        assertThat(AfterSaleReturnShipmentServiceImpl.validAppointment(tomorrow.atTime(20, 0))).isFalse();
-        assertThat(AfterSaleReturnShipmentServiceImpl.validAppointment(tomorrow.atTime(10, 1))).isFalse();
-        assertThat(AfterSaleReturnShipmentServiceImpl.validAppointment(tomorrow.minusDays(2).atTime(10, 0))).isFalse();
+        for (int hour = 0; hour < 24; hour++) {
+            assertThat(AfterSaleReturnShipmentServiceImpl.validAppointment(tomorrow.atTime(hour, 0)))
+                    .as("pickup at %02d:00", hour).isEqualTo(List.of(9, 11, 13, 15, 17).contains(hour));
+        }
+        assertThat(AfterSaleReturnShipmentServiceImpl.validAppointment(tomorrow.atTime(11, 1))).isFalse();
+        assertThat(AfterSaleReturnShipmentServiceImpl.validAppointment(tomorrow.minusDays(2).atTime(11, 0))).isFalse();
         try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
             var request = new AppReturnShipmentCreateReqVO().setReturnDescription("a".repeat(201))
                     .setReturnMediaUrls(List.of("1", "2", "3", "4", "5")).setReturnRecipient(recipient.setPhone("123"));
@@ -266,7 +266,7 @@ class AfterSaleReturnRecipientTest {
         when(shipments.update(any(AfterSaleReturnShipmentDO.class), any())).thenReturn(1);
 
         return new AppReturnShipmentCreateReqVO().setAddressId(3L).setPackageWeight(BigDecimal.ONE)
-                .setAppointmentTime(LocalDateTime.now().plusDays(1).toLocalDate().atTime(10, 0)).setRequestNo("request-1");
+                .setAppointmentTime(LocalDateTime.now().plusDays(1).toLocalDate().atTime(11, 0)).setRequestNo("request-1");
     }
 
     @Test

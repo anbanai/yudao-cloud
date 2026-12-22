@@ -53,6 +53,7 @@ import cn.iocoder.yudao.module.trade.service.order.TradeOrderQueryService;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -67,6 +68,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
 
     // 超过顺丰请求超时时间后留出落库余量，允许重试因进程中断而未完成的撤单。
     private static final int CANCEL_REQUEST_TIMEOUT_MINUTES = 2;
+    private static final Set<Integer> PICKUP_START_HOURS = Set.of(9, 11, 13, 15, 17);
 
     @Value("${yudao.trade.logistics.sf.return-shipment-estimated-fee-per-kg:0}")
     private Integer estimatedFeePerKg;
@@ -670,7 +672,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
     }
 
     static boolean validAppointment(LocalDateTime time) {
-        return time != null && time.isAfter(LocalDateTime.now()) && time.getHour() >= 9 && time.getHour() < 20
+        return time != null && time.isAfter(LocalDateTime.now()) && PICKUP_START_HOURS.contains(time.getHour())
                 && time.getMinute() == 0 && time.getSecond() == 0 && time.getNano() == 0;
     }
 
