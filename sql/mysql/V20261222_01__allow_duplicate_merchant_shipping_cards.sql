@@ -1,0 +1,1 @@
+ALTER TABLE trade_merchant_shipping_card DROP INDEX uk_merchant_card;

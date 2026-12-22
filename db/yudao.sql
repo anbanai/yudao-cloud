@@ -10937,8 +10937,7 @@ CREATE TABLE IF NOT EXISTS trade_merchant_shipping_card (
     creator varchar(64) DEFAULT '', updater varchar(64) DEFAULT '',
     create_time datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
     update_time datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    deleted bit NOT NULL DEFAULT 0,
-    UNIQUE KEY uk_merchant_card (tenant_id, merchant_id, monthly_card)
+    deleted bit NOT NULL DEFAULT 0
 ) ENGINE=InnoDB;
 
 -- 成交时保存子单发货地。历史子单回填完成后再升级，保留历史订单的空快照。

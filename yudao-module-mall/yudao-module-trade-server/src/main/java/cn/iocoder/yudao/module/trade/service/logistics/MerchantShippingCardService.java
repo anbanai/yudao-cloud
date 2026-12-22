@@ -17,7 +17,6 @@ import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsAccountMa
 import cn.iocoder.yudao.module.trade.enums.logistics.SfProductCodes;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import lombok.RequiredArgsConstructor;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -85,11 +84,7 @@ public class MerchantShippingCardService {
         if (request.getReturns() != null) {
             applyReturns(card, request.getReturns());
         }
-        try {
-            mapper.insert(card);
-        } catch (DuplicateKeyException ex) {
-            throw exception(TRADE_MERCHANT_SF_CONFIG_INVALID, "此月结卡已登记，请在列表中选用或编辑");
-        }
+        mapper.insert(card);
         return merchantView(card);
     }
 

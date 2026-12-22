@@ -266,7 +266,7 @@ class MerchantShippingCardServiceTest {
     }
 
     @Test
-    void duplicateCardStillReturnsConfigurationError() {
+    void duplicateKeyIsNotReportedAsAlreadyRegistered() {
         when(devices.selectByIdAndMerchantScope(5L, 3L))
                 .thenReturn(new TradeLogisticsPrintDeviceDO().setStatus(0));
         doThrow(new DuplicateKeyException("duplicate")).when(mapper).insert(any(MerchantShippingCardDO.class));
@@ -274,7 +274,8 @@ class MerchantShippingCardServiceTest {
         request.setServiceCode("247");
 
         assertThatThrownBy(() -> service.create(3L, request))
-                .isInstanceOf(ServiceException.class).hasMessageContaining("此月结卡已登记");
+                .isInstanceOf(DuplicateKeyException.class)
+                .hasMessage("duplicate");
     }
 
 }
