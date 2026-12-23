@@ -72,9 +72,7 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
                         reqVO.getMerchantId(), reqVO.getShippingCardId(),
                         cn.hutool.core.util.StrUtil.isBlank(reqVO.getMerchantName()) ? null : "%" + reqVO.getMerchantName() + "%")
                 .apply(cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getProductName()),
-                        productFilterSql("trade_order", reqVO), reqVO.getMerchantId(), reqVO.getShippingCardId(),
-                        cn.hutool.core.util.StrUtil.isBlank(reqVO.getMerchantName()) ? null : "%" + reqVO.getMerchantName() + "%",
-                        "%" + reqVO.getProductName() + "%")
+                        productFilterSql("trade_order", reqVO), productFilterParams(reqVO))
                 .apply(cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getLogisticsNo()),
                         "(trade_order.logistics_no LIKE {0} OR EXISTS (SELECT 1 FROM trade_order_sub tos " +
                                 "WHERE tos.order_id = trade_order.id AND tos.deleted = FALSE " +
@@ -93,7 +91,7 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
 
     static String productFilterSql(String orderAlias, TradeOrderPageReqVO reqVO) {
         String sql = "EXISTS (SELECT 1 FROM trade_order_item item WHERE item.order_id = " + orderAlias
-                + ".id AND item.deleted = FALSE AND item.spu_name LIKE {3}";
+                + ".id AND item.deleted = FALSE AND item.spu_name LIKE " + (hasFulfillmentFilter(reqVO) ? "{3}" : "{0}");
         if (hasFulfillmentFilter(reqVO)) {
             sql += " AND EXISTS (SELECT 1 FROM trade_order_sub sub WHERE sub.id = item.sub_order_id"
                     + " AND sub.order_id = " + orderAlias + ".id AND sub.deleted = FALSE"
@@ -102,6 +100,16 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
                     + " AND ({2} IS NULL OR sub.merchant_name LIKE {2}))";
         }
         return sql + ")";
+    }
+
+    static Object[] productFilterParams(TradeOrderPageReqVO reqVO) {
+        String productName = "%" + reqVO.getProductName() + "%";
+        if (!hasFulfillmentFilter(reqVO)) {
+            return new Object[]{productName};
+        }
+        return new Object[]{reqVO.getMerchantId(), reqVO.getShippingCardId(),
+                cn.hutool.core.util.StrUtil.isBlank(reqVO.getMerchantName()) ? null : "%" + reqVO.getMerchantName() + "%",
+                productName};
     }
 
     static String fulfillmentFilterSql(String orderAlias, TradeOrderPageReqVO reqVO) {
@@ -142,9 +150,7 @@ public interface TradeOrderMapper extends BaseMapperX<TradeOrderDO> {
                         reqVO.getMerchantId(), reqVO.getShippingCardId(),
                         cn.hutool.core.util.StrUtil.isBlank(reqVO.getMerchantName()) ? null : "%" + reqVO.getMerchantName() + "%")
                 .apply(cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getProductName()),
-                        productFilterSql("t", reqVO), reqVO.getMerchantId(), reqVO.getShippingCardId(),
-                        cn.hutool.core.util.StrUtil.isBlank(reqVO.getMerchantName()) ? null : "%" + reqVO.getMerchantName() + "%",
-                        "%" + reqVO.getProductName() + "%")
+                        productFilterSql("t", reqVO), productFilterParams(reqVO))
                 .apply(cn.hutool.core.util.StrUtil.isNotBlank(reqVO.getLogisticsNo()),
                         "(t.logistics_no LIKE {0} OR EXISTS (SELECT 1 FROM trade_order_sub tos " +
                                 "WHERE tos.order_id = t.id AND tos.deleted = FALSE " +

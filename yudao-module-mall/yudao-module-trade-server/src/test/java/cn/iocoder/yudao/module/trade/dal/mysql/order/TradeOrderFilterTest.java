@@ -45,6 +45,55 @@ class TradeOrderFilterTest extends BaseDbUnitTest {
     private DataSource dataSource;
 
     @Test
+    void productNameOnlyFiltersPage() {
+        JdbcTemplate jdbc = seedFulfillmentOrder();
+        jdbc.update("UPDATE trade_order_item SET spu_name = '新会陈皮' WHERE id = 11");
+        var query = new TradeOrderPageReqVO().setProductName("陈皮");
+
+        assertThat(orderMapper.selectPage(query, Set.of()).getList()).extracting(TradeOrderDO::getId).containsExactly(1L);
+        query.setProductName("不存在的商品");
+        assertThat(orderMapper.selectPage(query, Set.of()).getTotal()).isZero();
+        query.setProductName("陈皮");
+        jdbc.update("UPDATE trade_order_item SET deleted = TRUE WHERE id = 11");
+        assertThat(orderMapper.selectPage(query, Set.of()).getTotal()).isZero();
+    }
+
+    @Test
+    void productNameOnlyFiltersSummary() {
+        JdbcTemplate jdbc = seedFulfillmentOrder();
+        jdbc.update("UPDATE trade_order_item SET spu_name = '新会陈皮' WHERE id = 11");
+        var query = new TradeOrderPageReqVO().setProductName("陈皮");
+
+        assertThat(orderMapper.selectOrderSummaryGroupByRefundStatus(query, Set.of())).hasSize(1);
+        query.setProductName("不存在的商品");
+        assertThat(orderMapper.selectOrderSummaryGroupByRefundStatus(query, Set.of())).isEmpty();
+        query.setProductName("陈皮");
+        jdbc.update("UPDATE trade_order_item SET deleted = TRUE WHERE id = 11");
+        assertThat(orderMapper.selectOrderSummaryGroupByRefundStatus(query, Set.of())).isEmpty();
+    }
+
+    @Test
+    void productNameRequiresAnItemOnTheMatchingFulfillment() {
+        JdbcTemplate jdbc = seedFulfillmentOrder();
+        var query = new TradeOrderPageReqVO().setProductName("甲").setMerchantId(3L);
+        assertFulfillmentMatches(query, true);
+        assertFulfillmentMatches(query.setMerchantId(4L), false);
+        assertFulfillmentMatches(query.setMerchantId(null).setShippingCardId(12L), true);
+        assertFulfillmentMatches(query.setShippingCardId(13L), false);
+        assertFulfillmentMatches(query.setShippingCardId(null).setMerchantName("甲"), true);
+        assertFulfillmentMatches(query.setMerchantName("乙"), false);
+        jdbc.update("UPDATE trade_order_sub SET deleted = TRUE WHERE id = 2");
+        assertFulfillmentMatches(query.setMerchantName("甲"), false);
+    }
+
+    @Test
+    void productNameOnlyMatchesLegacyItemsWithoutSubOrders() {
+        JdbcTemplate jdbc = seedFulfillmentOrder();
+        jdbc.update("UPDATE trade_order_item SET sub_order_id = NULL WHERE id = 11");
+        assertFulfillmentMatches(new TradeOrderPageReqVO().setProductName("甲"), true);
+    }
+
+    @Test
     void afterSaleShipmentRequiresMatchingParentAndReadsOnlyLogisticsEvenAfterDeletion() {
         JdbcTemplate jdbc = seedFulfillmentOrder();
         jdbc.update("""
