@@ -1,10 +1,10 @@
 package cn.iocoder.yudao.module.trade.framework.logistics.returnshipment;
 
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.product.api.merchant.ProductMerchantApi;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnShipmentDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsAccountDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsAccountMapper;
-import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeMerchantLogisticsConfigMapper;
 import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfApiException;
 import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfOpenApiClient;
 import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfLogisticsClient;
@@ -23,6 +23,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @Component
@@ -47,7 +48,7 @@ public class SfReturnShipmentProvider implements ReturnShipmentProvider {
     @Resource
     private TradeLogisticsAccountMapper accountMapper;
     @Resource
-    private TradeMerchantLogisticsConfigMapper merchantLogisticsConfigMapper;
+    private ProductMerchantApi productMerchantApi;
 
     @Override
     public String getCode() {
@@ -194,11 +195,10 @@ public class SfReturnShipmentProvider implements ReturnShipmentProvider {
     }
 
     private ObjectNode buildRequest(TradeLogisticsAccountDO account, AfterSaleReturnShipmentDO shipment) {
-        String monthlyCard = resolveMonthlyCard(shipment);
         ObjectNode request = JsonNodeFactory.instance.objectNode().put("language", "zh-CN")
-                .put("orderId", shipment.getProviderOrderNo()).put("monthlyCard", monthlyCard)
-                .put("remark", "退换货")
-                .put("expressTypeId", resolveExpressTypeId(shipment, account)).put("payMethod", 1)
+                .put("orderId", shipment.getProviderOrderNo())
+                .put("remark", buildRemark(shipment))
+                .put("expressTypeId", resolveExpressTypeId(shipment, account)).put("payMethod", 2)
                 .put("parcelQty", 1).put("totalWeight", shipment.getPackageWeight().doubleValue());
         ArrayNode contacts = request.putArray("contactInfoList");
         contacts.add(contact(1, shipment.getPickupName(), shipment.getPickupMobile(), shipment.getPickupProvince(),
@@ -213,15 +213,12 @@ public class SfReturnShipmentProvider implements ReturnShipmentProvider {
         return request;
     }
 
-    private String resolveMonthlyCard(AfterSaleReturnShipmentDO shipment) {
-        if (StrUtil.isNotBlank(shipment.getMonthlyCard())) return shipment.getMonthlyCard();
-        // 历史预约单没有结算卡快照，沿用预约所属商家的卡号。
-        var config = shipment.getMerchantId() == null ? null
-                : merchantLogisticsConfigMapper.selectByMerchantId(shipment.getMerchantId());
-        if (config == null || StrUtil.isBlank(config.getMonthlyCard())) {
-            throw new SfApiException("MERCHANT_MONTHLY_CARD_NOT_CONFIGURED", "商家未配置顺丰月结卡");
-        }
-        return config.getMonthlyCard();
+    private String buildRemark(AfterSaleReturnShipmentDO shipment) {
+        if (shipment.getMerchantId() == null) return "退换货";
+        Map<Long, String> names = productMerchantApi == null ? null
+                : productMerchantApi.getAvailableNames(List.of(shipment.getMerchantId())).getCheckedData();
+        String merchantName = names == null ? null : names.get(shipment.getMerchantId());
+        return "【" + StrUtil.blankToDefault(merchantName, "商家 #" + shipment.getMerchantId()) + "】退换货";
     }
 
     private ObjectNode contact(int type, String name, String phone, String province, String city,

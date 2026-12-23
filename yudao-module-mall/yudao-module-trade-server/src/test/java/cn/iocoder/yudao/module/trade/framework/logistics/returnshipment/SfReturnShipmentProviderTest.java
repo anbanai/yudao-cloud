@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.trade.framework.logistics.returnshipment;
 
+import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.module.product.api.merchant.ProductMerchantApi;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnShipmentDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsAccountDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsAccountMapper;
@@ -15,6 +17,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -32,27 +36,30 @@ class SfReturnShipmentProviderTest {
         var provider = new SfReturnShipmentProvider();
         var accounts = mock(TradeLogisticsAccountMapper.class);
         var api = mock(SfOpenApiClient.class);
+        var merchants = mock(ProductMerchantApi.class);
         ReflectionTestUtils.setField(provider, "accountMapper", accounts);
         ReflectionTestUtils.setField(provider, "openApiClient", api);
+        ReflectionTestUtils.setField(provider, "productMerchantApi", merchants);
         ReflectionTestUtils.setField(provider, "apiServiceCode", SfLogisticsClient.CREATE_ORDER);
         var account = new TradeLogisticsAccountDO().setStatus(0);
         when(accounts.selectById(1L)).thenReturn(account);
+        when(merchants.getAvailableNames(List.of(77L)))
+                .thenReturn(CommonResult.success(Map.of(77L, "测试商家")));
         var request = ArgumentCaptor.forClass(JsonNode.class);
         when(api.invoke(eq(account), eq(SfLogisticsClient.CREATE_ORDER), request.capture()))
                 .thenReturn(JsonNodeFactory.instance.objectNode().put("waybillNo", "SF001"));
 
-        var result = provider.create(new AfterSaleReturnShipmentDO().setAccountId(1L)
+        var result = provider.create(new AfterSaleReturnShipmentDO().setAccountId(1L).setMerchantId(77L)
                 .setProviderOrderNo("RET-1").setMonthlyCard("CARD-1").setServiceCode(String.valueOf(product))
                 .setPickupMobile("13800000123")
                 .setPackageWeight(BigDecimal.ONE).setAppointmentTime(LocalDateTime.of(2027, 1, 3, 16, 25)));
 
         assertThat(request.getValue().path("sendStartTm").asText()).isEqualTo("2027-01-03 16:25:00");
         assertThat(request.getValue().path("isDocall").intValue()).isOne();
-        assertThat(request.getValue().path("monthlyCard").asText()).isEqualTo("CARD-1");
+        assertThat(request.getValue().has("monthlyCard")).isFalse();
         assertThat(request.getValue().path("expressTypeId").intValue()).isEqualTo(product);
-        assertThat(request.getValue().path("payMethod").intValue()).isOne();
-        assertThat(request.getValue().path("remark").asText()).isEqualTo("退换货");
-        assertThat(request.getValue().path("remark").asText()).doesNotContain("CARD-1");
+        assertThat(request.getValue().path("payMethod").intValue()).isEqualTo(2);
+        assertThat(request.getValue().path("remark").asText()).isEqualTo("【测试商家】退换货");
         assertThat(result.status()).isEqualTo("PICKUP_PENDING");
         var routeRegistration = ArgumentCaptor.forClass(JsonNode.class);
         verify(api).invoke(eq(account), eq(SfLogisticsClient.REGISTER_ROUTE), routeRegistration.capture());
