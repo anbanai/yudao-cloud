@@ -208,6 +208,9 @@ public class SfReturnShipmentProvider implements ReturnShipmentProvider {
         if (shipment.getAppointmentTime() != null) {
             request.put("sendStartTm", shipment.getAppointmentTime().format(PICKUP_TIME_FORMAT));
             request.put("isDocall", 1);
+            request.putArray("extraInfoList").addObject()
+                    .put("attrName", "pickupAppointEndTime")
+                    .put("attrVal", shipment.getAppointmentTime().plusHours(2).format(PICKUP_TIME_FORMAT));
         }
         request.putArray("cargoDetails").addObject().put("name", "退货商品").put("count", 1).put("unit", "件");
         return request;

@@ -56,6 +56,11 @@ class SfReturnShipmentProviderTest {
 
         assertThat(request.getValue().path("sendStartTm").asText()).isEqualTo("2027-01-03 16:25:00");
         assertThat(request.getValue().path("isDocall").intValue()).isOne();
+        assertThat(request.getValue().path("extraInfoList")).hasSize(1);
+        assertThat(request.getValue().path("extraInfoList").get(0).path("attrName").asText())
+                .isEqualTo("pickupAppointEndTime");
+        assertThat(request.getValue().path("extraInfoList").get(0).path("attrVal").asText())
+                .isEqualTo("2027-01-03 18:25:00");
         assertThat(request.getValue().has("monthlyCard")).isFalse();
         assertThat(request.getValue().path("expressTypeId").intValue()).isEqualTo(product);
         assertThat(request.getValue().path("payMethod").intValue()).isEqualTo(2);
