@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.trade.service.aftersale;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.member.api.level.MemberLevelApi;
 import cn.iocoder.yudao.module.member.api.user.MemberUserApi;
@@ -448,7 +450,10 @@ class AfterSaleOrderStatusTest extends BaseDbUnitTest {
     @Test
     void adminAfterSaleDetailKeepsOrderSnapshotAfterBuyerDeletion() {
         Long id = apply(11);
-        jdbc.update("UPDATE trade_order SET status = 40 WHERE id = 1");
+        jdbc.update("""
+                UPDATE trade_order SET status = 40, receiver_name = '张三', receiver_mobile = '13800138000',
+                    receiver_area_id = 510116, receiver_detail_address = '天府大道 1 号' WHERE id = 1
+                """);
         update.deleteOrder(1L, 1L);
         assertThat(query.getOrder(1L, 1L)).isNull();
 
@@ -459,11 +464,20 @@ class AfterSaleOrderStatusTest extends BaseDbUnitTest {
         setField(controller, "tradeOrderQueryService", query);
         setField(controller, "memberUserApi", users);
         setField(controller, "afterSaleLogService", mock(AfterSaleLogService.class));
+        var security = mock(SecurityFrameworkService.class);
+        setField(controller, "securityFrameworkService", security);
 
         var detail = controller.getOrderDetail(id).getCheckedData();
         assertThat(detail.getOrder()).isNotNull();
         assertThat(detail.getOrder().getNo()).isEqualTo("T1");
         assertThat(detail.getOrderItem().getId()).isEqualTo(11L);
+        assertThat(JsonUtils.toJsonString(detail.getOrder())).doesNotContain("receiver", "张三", "13800138000", "天府大道");
+
+        when(security.hasPermission("trade:order:query")).thenReturn(true);
+        var order = controller.getOrderDetail(id).getCheckedData().getOrder();
+        assertThat(JsonUtils.toJsonString(order)).contains(
+                "\"receiverName\":\"张三\"", "\"receiverMobile\":\"13800138000\"",
+                "\"receiverAreaName\":\"四川省 成都市 双流区\"", "\"receiverDetailAddress\":\"天府大道 1 号\"");
     }
 
     @Test

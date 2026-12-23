@@ -4,6 +4,8 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.ip.core.utils.AreaUtils;
+import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 import cn.iocoder.yudao.module.member.api.user.MemberUserApi;
 import cn.iocoder.yudao.module.member.api.user.dto.MemberUserRespDTO;
 import cn.iocoder.yudao.module.pay.api.notify.dto.PayRefundNotifyReqDTO;
@@ -67,6 +69,8 @@ public class AfterSaleController {
 
     @Resource
     private DeliveryExpressService deliveryExpressService;
+    @Resource
+    private SecurityFrameworkService securityFrameworkService;
 
     @GetMapping("/page")
     @Operation(summary = "获得售后订单分页")
@@ -102,8 +106,15 @@ public class AfterSaleController {
         // 拼接数据
         List<AfterSaleLogDO> logs = afterSaleLogService.getAfterSaleLogList(afterSale.getId());
         AfterSaleDetailRespVO detail = AfterSaleConvert.INSTANCE.convert(afterSale, order, orderItem, logs);
-        if (detail.getOrder() != null) {
-            detail.getOrder().setShipment(tradeOrderQueryService.getAfterSaleOrderShipment(order, orderItem, false));
+        var originalOrder = detail.getOrder();
+        if (originalOrder != null) {
+            originalOrder.setShipment(tradeOrderQueryService.getAfterSaleOrderShipment(order, orderItem, false));
+            if (securityFrameworkService.hasPermission("trade:order:query")) {
+                originalOrder.setReceiverName(order.getReceiverName());
+                originalOrder.setReceiverMobile(order.getReceiverMobile());
+                originalOrder.setReceiverAreaName(AreaUtils.format(order.getReceiverAreaId()));
+                originalOrder.setReceiverDetailAddress(order.getReceiverDetailAddress());
+            }
         }
         if (afterSale.getLogisticsId() != null) {
             var express = deliveryExpressService.getDeliveryExpress(afterSale.getLogisticsId());

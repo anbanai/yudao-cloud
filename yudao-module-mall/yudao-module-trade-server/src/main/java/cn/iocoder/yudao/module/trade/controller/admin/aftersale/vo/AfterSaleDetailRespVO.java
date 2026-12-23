@@ -36,7 +36,7 @@ public class AfterSaleDetailRespVO extends AfterSaleBaseVO {
      */
     private List<AfterSaleLogRespVO> logs;
 
-    // 单独维护售后可见的字段，避免通用订单 VO 携带收件资料、支付单号、备注等信息。
+    // 单独维护售后可见的字段，收货资料仅对有订单查询权限的用户开放。
     @Schema(description = "管理后台 - 售后原始订单摘要")
     @Data
     public static class OriginalOrder {
@@ -53,6 +53,10 @@ public class AfterSaleDetailRespVO extends AfterSaleBaseVO {
         @Schema(description = "订单累计已退金额，单位：分")
         private Integer refundPrice;
         private Integer deliveryType;
+        private String receiverName;
+        private String receiverMobile;
+        private String receiverAreaName;
+        private String receiverDetailAddress;
         private AfterSaleOrderShipmentRespVO shipment;
     }
 

@@ -84,6 +84,10 @@ public interface AfterSaleConvert {
     AfterSaleDetailRespVO.OrderItem convert02(TradeOrderItemDO bean);
 
     @Mapping(target = "payChannelName", source = "payChannelCode", qualifiedByName = "payChannelName")
+    @Mapping(target = "receiverName", ignore = true)
+    @Mapping(target = "receiverMobile", ignore = true)
+    @Mapping(target = "receiverAreaName", ignore = true)
+    @Mapping(target = "receiverDetailAddress", ignore = true)
     @Mapping(target = "shipment", ignore = true)
     AfterSaleDetailRespVO.OriginalOrder convert(TradeOrderDO bean);
 
