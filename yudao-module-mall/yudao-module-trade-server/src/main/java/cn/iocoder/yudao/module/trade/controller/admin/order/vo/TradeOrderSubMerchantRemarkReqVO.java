@@ -16,7 +16,7 @@ public class TradeOrderSubMerchantRemarkReqVO {
     private Long subOrderId;
 
     @NotNull(message = "请传入商家备注，清空时传空字符串")
-    @Size(max = 500, message = "商家备注不能超过 500 字")
+    @Size(max = 200, message = "商家备注不能超过 200 字")
     private String merchantRemark;
 
 }

@@ -51,7 +51,7 @@ class LogisticsLabelNormalizerTest {
         var items = List.of(new TradeOrderItemDO().setSpuName("茶叶").setCount(1).setPrice(500));
         for (int[] paper : List.of(new int[]{76, 130}, new int[]{100, 150})) {
             for (String[] notes : List.of(new String[]{"", "独立包装"}, new String[]{"轻放", "  "},
-                    new String[]{null, null}, new String[]{"甲".repeat(200), "乙".repeat(500)})) {
+                    new String[]{null, null}, new String[]{"甲".repeat(200), "乙".repeat(200)})) {
                 byte[] pdf = new LogisticsLabelNormalizer().preparePdf(createPdf(paper[0], paper[1]),
                         paper[0], paper[1], "SF1", items, notes[0], notes[1]);
                 try (PDDocument doc = Loader.loadPDF(pdf)) {
@@ -62,7 +62,7 @@ class LogisticsLabelNormalizerTest {
                     assertThat(text.contains("商家备注：")).isEqualTo(notes[1] != null && !notes[1].isBlank());
                     if (notes[0] != null && notes[0].length() == 200) {
                         assertThat(text.chars().filter(c -> c == '甲').count()).isEqualTo(200);
-                        assertThat(text.chars().filter(c -> c == '乙').count()).isEqualTo(500);
+                        assertThat(text.chars().filter(c -> c == '乙').count()).isEqualTo(200);
                     }
                 }
             }

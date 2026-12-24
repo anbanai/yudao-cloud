@@ -133,7 +133,8 @@ class TradeOrderSubRemarkUpdateTest {
             assertThat(validator.validate(buyer)).isNotEmpty();
             assertThat(validator.validate(admin)).isNotEmpty();
             assertThat(validator.validate(buyer.setBuyerRemark("甲".repeat(201)))).isNotEmpty();
-            assertThat(validator.validate(admin.setMerchantRemark("乙".repeat(501)))).isNotEmpty();
+            assertThat(validator.validate(admin.setMerchantRemark("乙".repeat(200)))).isEmpty();
+            assertThat(validator.validate(admin.setMerchantRemark("乙".repeat(201)))).isNotEmpty();
             assertThat(validator.validate(buyer.setBuyerRemark(""))).isEmpty();
             assertThat(validator.validate(admin.setMerchantRemark(""))).isEmpty();
         }
