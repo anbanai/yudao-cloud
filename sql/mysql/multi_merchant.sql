@@ -138,6 +138,7 @@ CREATE TABLE IF NOT EXISTS `trade_order_sub` (
     `merchant_id` bigint NOT NULL COMMENT '商家编号',
     `merchant_name` varchar(128) DEFAULT NULL COMMENT '商家名称快照',
     `buyer_remark` varchar(200) DEFAULT NULL COMMENT '给本商家的买家备注',
+    `merchant_remark` varchar(500) DEFAULT NULL COMMENT '装箱明细商家备注',
     `status` int NOT NULL COMMENT '订单状态',
     `product_count` int NOT NULL DEFAULT 0 COMMENT '商品数量',
     `total_price` int NOT NULL DEFAULT 0 COMMENT '商品原价',

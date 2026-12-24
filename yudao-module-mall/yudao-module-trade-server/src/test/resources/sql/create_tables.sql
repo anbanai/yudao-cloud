@@ -133,6 +133,7 @@ CREATE TABLE IF NOT EXISTS "trade_order_sub"
     "merchant_id"       bigint   NOT NULL,
     "merchant_name"     varchar,
     "buyer_remark"      varchar(200),
+    "merchant_remark"   varchar(500),
     "shipping_card_id" bigint,
     "shipping_card_name" varchar(128),
     "monthly_card" varchar(512),

@@ -272,17 +272,15 @@ public class LogisticsWaybillServiceImpl implements LogisticsWaybillService {
                 throw exception(LOGISTICS_PRIVATE_STORAGE_REQUIRED);
             }
             byte[] pdf = sfClient.getLabel(account, waybill.getWaybillNo(), waybill.getTemplateCode());
-            TradeOrderDO order = orderMapper.selectById(waybill.getOrderId());
             TradeOrderSubDO sub = waybill.getSubOrderId() == null ? null : orderSubMapper.selectById(waybill.getSubOrderId());
             List<TradeOrderItemDO> items = waybill.getSubOrderId() == null
                     ? orderItemMapper.selectListByOrderId(waybill.getOrderId())
                     : orderItemMapper.selectListBySubOrderId(waybill.getSubOrderId());
             items = items.stream().filter(item -> item.getAfterSaleStatus() == null
                     || TradeOrderItemAfterSaleStatusEnum.isNone(item.getAfterSaleStatus())).toList();
-            String buyerRemark = sub != null && StrUtil.isNotBlank(sub.getBuyerRemark())
-                    ? sub.getBuyerRemark() : order == null ? null : order.getUserRemark();
             byte[] label = labelNormalizer.preparePdf(pdf, waybill.getPaperWidthMm(), waybill.getPaperHeightMm(),
-                    waybill.getWaybillNo(), items, buyerRemark);
+                    waybill.getWaybillNo(), items, sub == null ? null : sub.getBuyerRemark(),
+                    sub == null ? null : sub.getMerchantRemark());
             String checksum = DigestUtil.sha256Hex(label);
             Long tenantId = TenantContextHolder.getRequiredTenantId();
             FileCreateRespDTO labelFile = fileApi.createPrivateFile(label, waybill.getWaybillNo() + ".pdf",

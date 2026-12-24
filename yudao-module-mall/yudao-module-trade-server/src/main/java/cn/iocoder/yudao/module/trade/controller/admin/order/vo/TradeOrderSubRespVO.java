@@ -19,6 +19,8 @@ public class TradeOrderSubRespVO {
     private String shippingCardName;
     private String senderCity;
     private String buyerRemark;
+    private String merchantRemark;
+    private Boolean merchantRemarkEditable;
     private Integer status;
     private Integer productCount;
     private Integer totalPrice;
