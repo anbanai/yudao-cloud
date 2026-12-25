@@ -39,6 +39,9 @@ public class AppProductSpuPageReqVO extends PageParam {
     @Schema(description = "关键字", example = "好看")
     private String keyword;
 
+    @Schema(description = "是否为微信小程序首页发起的搜索")
+    private Boolean homeSearch;
+
     @Schema(description = "排序字段", example = "price") // 参见 AppProductSpuPageReqVO.SORT_FIELD_XXX 常量
     private String sortField;
 
