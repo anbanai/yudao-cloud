@@ -22,6 +22,18 @@ CREATE TABLE IF NOT EXISTS `product_sku` (
     PRIMARY KEY("id")
 ) COMMENT '商品sku';
 
+CREATE TABLE IF NOT EXISTS product_browse_history (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    spu_id BIGINT NOT NULL,
+    user_deleted BOOLEAN DEFAULT FALSE,
+    create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    creator VARCHAR(64),
+    updater VARCHAR(64),
+    deleted BOOLEAN DEFAULT FALSE
+);
+
 CREATE TABLE IF NOT EXISTS `product_spu` (
     `id` bigint NOT NULL AUTO_INCREMENT COMMENT '商品 SPU 编号，自增',
     `name` varchar(128) NOT NULL COMMENT '商品名称',

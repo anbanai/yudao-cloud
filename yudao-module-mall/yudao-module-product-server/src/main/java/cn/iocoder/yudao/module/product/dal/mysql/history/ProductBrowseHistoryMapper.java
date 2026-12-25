@@ -10,7 +10,9 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.List;
 
 /**
  * 商品浏览记录 Mapper
@@ -32,6 +34,14 @@ public interface ProductBrowseHistoryMapper extends BaseMapperX<ProductBrowseHis
                 .eqIfPresent(ProductBrowseHistoryDO::getSpuId, reqVO.getSpuId())
                 .betweenIfPresent(ProductBrowseHistoryDO::getCreateTime, reqVO.getCreateTime())
                 .orderByDesc(ProductBrowseHistoryDO::getId));
+    }
+
+    default List<ProductBrowseHistoryDO> selectUserHistory(Long userId, LocalDateTime start, LocalDateTime end) {
+        return selectList(new LambdaQueryWrapperX<ProductBrowseHistoryDO>()
+                .eq(ProductBrowseHistoryDO::getUserId, userId)
+                .eq(ProductBrowseHistoryDO::getUserDeleted, false)
+                .between(ProductBrowseHistoryDO::getCreateTime, start, end)
+                .orderByDesc(ProductBrowseHistoryDO::getCreateTime, ProductBrowseHistoryDO::getId));
     }
 
     default void updateUserDeletedByUserId(Long userId, Collection<Long> spuIds, Boolean userDeleted) {

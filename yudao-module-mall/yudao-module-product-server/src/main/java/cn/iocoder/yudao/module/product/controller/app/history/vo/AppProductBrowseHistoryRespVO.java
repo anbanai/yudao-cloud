@@ -1,7 +1,11 @@
 package cn.iocoder.yudao.module.product.controller.app.history.vo;
 
+import cn.iocoder.yudao.module.product.controller.app.spu.vo.AppProductSpuDetailRespVO;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
+
+import java.time.LocalDateTime;
+import java.util.List;
 
 @Schema(description = "用户 App - 商品浏览记录 Response VO")
 @Data
@@ -12,6 +16,15 @@ public class AppProductBrowseHistoryRespVO {
 
     @Schema(description = "商品 SPU 编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "29502")
     private Long spuId;
+
+    @Schema(description = "最近浏览时间")
+    private LocalDateTime createTime;
+
+    @Schema(description = "是否多规格")
+    private Boolean specType;
+
+    @Schema(description = "加购规格列表")
+    private List<AppProductSpuDetailRespVO.Sku> skus;
 
     // ========== 商品相关字段 ==========
 

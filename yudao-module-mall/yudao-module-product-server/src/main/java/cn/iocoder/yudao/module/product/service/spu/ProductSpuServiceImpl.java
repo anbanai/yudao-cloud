@@ -573,6 +573,14 @@ public class ProductSpuServiceImpl implements ProductSpuService {
     }
 
     @Override
+    public List<ProductSpuDO> getVisibleSpuList(Collection<Long> ids, Long userId) {
+        AccessContext context = new AccessContext(userId);
+        return getAvailableSpuList(ids).stream()
+                .filter(spu -> Boolean.TRUE.equals(checkAccess(spu, userId, 1, context).getVisible()))
+                .toList();
+    }
+
+    @Override
     public ProductSpuDO getAvailableSpu(Long id) {
         return productSpuMapper.selectAvailableById(id);
     }
