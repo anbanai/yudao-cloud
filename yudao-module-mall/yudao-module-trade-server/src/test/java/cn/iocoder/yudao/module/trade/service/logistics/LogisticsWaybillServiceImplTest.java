@@ -383,7 +383,7 @@ class LogisticsWaybillServiceImplTest {
         });
         when(fileApi.isPrivateMasterSupported()).thenReturn(cn.iocoder.yudao.framework.common.pojo.CommonResult.success(true));
         when(sfClient.getLabel(account, "SF-1", "template-a")).thenReturn(new byte[]{1});
-        when(labelNormalizer.preparePdf(any(), eq(76), eq(130), anyString(), anyList(), nullable(String.class))).thenReturn(new byte[]{2});
+        when(labelNormalizer.preparePdf(any(), eq(76), eq(130), anyString(), anyList(), nullable(String.class), nullable(String.class))).thenReturn(new byte[]{2});
         when(fileApi.createPrivateFile(any(), eq("SF-1.pdf"), eq("trade/logistics/9/labels"), eq("application/pdf")))
                 .thenReturn(new FileCreateRespDTO().setId(99L).setUrl("test-label"));
         TenantContextHolder.setTenantId(9L);
@@ -663,11 +663,13 @@ class LogisticsWaybillServiceImplTest {
 
     @Test
     void createWaybill_createdWithoutTaskUsesPrivateStorageWithoutCreatingSfOrderAgain() {
+        when(orderSubMapper.selectById(20L)).thenReturn(new TradeOrderSubDO().setId(20L).setOrderId(10L)
+                .setMerchantId(30L).setStatus(10).setRefundStatus(0).setBuyerRemark("周五收货").setMerchantRemark("单独打包"));
         TradeOrderDO order = undeliveredOrder().setNo("T10")
                 .setRefundStatus(TradeOrderRefundStatusEnum.NONE.getStatus());
         TradeLogisticsAccountDO account = account();
         TradeLogisticsWaybillDO waybill = new TradeLogisticsWaybillDO().setId(3L).setOrderId(10L)
-                .setOrderNo("T10").setMerchantId(30L).setAccountId(account.getId()).setWaybillNo("SF1164862794041")
+                .setSubOrderId(20L).setOrderNo("T10").setMerchantId(30L).setAccountId(account.getId()).setWaybillNo("SF1164862794041")
                 .setStatus(LogisticsWaybillStatusEnum.CREATED.name()).setDeliveryStatus("PENDING");
         when(orderMapper.selectByIdForUpdate(10L)).thenReturn(order);
         when(accountMapper.selectById(account.getId())).thenReturn(account);
@@ -677,7 +679,7 @@ class LogisticsWaybillServiceImplTest {
         when(waybillMapper.selectByIdForUpdate(3L)).thenReturn(waybill);
         when(fileApi.isPrivateMasterSupported()).thenReturn(cn.iocoder.yudao.framework.common.pojo.CommonResult.success(true));
         when(sfClient.getLabel(account, "SF1164862794041", "fm_existing")).thenReturn(new byte[]{1});
-        when(labelNormalizer.preparePdf(any(), eq(100), eq(150), anyString(), anyList(), nullable(String.class))).thenReturn(new byte[]{2, 3});
+        when(labelNormalizer.preparePdf(any(), eq(100), eq(150), anyString(), anyList(), eq("周五收货"), eq("单独打包"))).thenReturn(new byte[]{2, 3});
         when(fileApi.createPrivateFile(any(), eq("SF1164862794041.pdf"),
                 eq("trade/logistics/9/labels"), eq("application/pdf")))
                 .thenReturn(new FileCreateRespDTO().setId(99L).setUrl("https://files.example/label.png"));
@@ -720,7 +722,7 @@ class LogisticsWaybillServiceImplTest {
         when(waybillMapper.selectByIdForUpdate(3L)).thenReturn(waybill);
         when(fileApi.isPrivateMasterSupported()).thenReturn(cn.iocoder.yudao.framework.common.pojo.CommonResult.success(true));
         when(sfClient.getLabel(account, "SF1164862794041", "fm_existing")).thenReturn(new byte[]{1});
-        when(labelNormalizer.preparePdf(any(), eq(100), eq(150), anyString(), anyList(), nullable(String.class))).thenReturn(new byte[]{2, 3});
+        when(labelNormalizer.preparePdf(any(), eq(100), eq(150), anyString(), anyList(), nullable(String.class), nullable(String.class))).thenReturn(new byte[]{2, 3});
         when(fileApi.createPrivateFile(any(), eq("SF1164862794041.pdf"),
                 eq("trade/logistics/9/labels"), eq("application/pdf")))
                 .thenReturn(new FileCreateRespDTO().setId(99L).setUrl("https://files.example/label.png"));

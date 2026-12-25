@@ -38,13 +38,16 @@ class AppTradeOrderControllerTest {
                 new TradeOrderItemDO().setId(105L).setOrderId(2L).setSubOrderId(21L).setSubOrderStatus(10)));
         when(service.getOrderSubListByOrderIds(anyCollection())).thenReturn(List.of(
                 new TradeOrderSubDO().setId(13L).setOrderId(1L).setMerchantId(200L),
-                new TradeOrderSubDO().setId(11L).setOrderId(1L).setMerchantId(100L),
+                new TradeOrderSubDO().setId(11L).setOrderId(1L).setMerchantId(100L)
+                        .setBuyerRemark("请轻放").setMerchantRemark("内部打包要求"),
                 new TradeOrderSubDO().setId(21L).setOrderId(2L).setMerchantId(100L),
                 new TradeOrderSubDO().setId(14L).setOrderId(1L).setMerchantId(200L),
                 new TradeOrderSubDO().setId(12L).setOrderId(1L).setMerchantId(100L)));
 
         var all = controller.getOrderPage(request).getData().getList();
         assertThat(all.get(0).getParcelCount()).isEqualTo(4);
+        assertThat(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(all.get(0)))
+                .contains("请轻放").doesNotContain("merchantRemark", "内部打包要求");
         assertThat(all.get(0).getSubOrders()).extracting(AppTradeOrderSubRespVO::getId)
                 .containsExactly(11L, 12L, 13L, 14L);
         assertThat(all.get(0).getSubOrders()).extracting(AppTradeOrderSubRespVO::getParcelIndex)

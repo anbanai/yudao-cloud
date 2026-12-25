@@ -98,6 +98,13 @@ public class AppTradeOrderController {
         return success(new AppTradeOrderCreateRespVO().setId(order.getId()).setPayOrderId(order.getPayOrderId()));
     }
 
+    @PutMapping("/update-buyer-remark")
+    @Operation(summary = "按商家修改买家备注")
+    public CommonResult<Boolean> updateBuyerRemark(@Valid @RequestBody AppTradeOrderBuyerRemarkUpdateReqVO reqVO) {
+        tradeOrderUpdateService.updateBuyerRemark(getLoginUserId(), reqVO);
+        return success(true);
+    }
+
     @PostMapping("/update-paid")
     @Operation(summary = "更新订单为已支付") // 由 pay-module 支付服务，进行回调，可见 PayNotifyJob
     @PermitAll
@@ -138,6 +145,8 @@ public class AppTradeOrderController {
         AppTradeOrderDetailRespVO result = TradeOrderConvert.INSTANCE.convert02(order, orderItems, tradeOrderProperties, express);
         result.setCombinationStatus(tradeOrderQueryService.getCombinationStatuses(List.of(order)).get(id));
         result.setSubOrders(numberParcels(subOrders));
+        var editable = tradeOrderUpdateService.getEditableBuyerRemarkMerchantIds(order, subOrders);
+        result.getSubOrders().forEach(sub -> sub.setBuyerRemarkEditable(editable.contains(sub.getMerchantId())));
         fillParcelCarriers(result.getSubOrders(), express);
         result.setWechatReceipt(tradeWechatShippingService.getReceipts(List.of(order)).get(order.getId()));
         return success(result);

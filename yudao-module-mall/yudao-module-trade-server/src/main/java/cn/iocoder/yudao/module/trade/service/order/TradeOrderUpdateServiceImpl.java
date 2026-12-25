@@ -41,8 +41,10 @@ import cn.iocoder.yudao.module.system.api.social.dto.SocialWxaSubscribeMessageSe
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderDeliveryReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderRefundReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderRemarkReqVO;
+import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderSubMerchantRemarkReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderUpdateAddressReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderUpdatePriceReqVO;
+import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderBuyerRemarkUpdateReqVO;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderCreateReqVO;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderSettlementReqVO;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderSettlementRespVO;
@@ -85,6 +87,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -960,6 +963,94 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
 
         // 3. 记录日志
         TradeOrderLogUtils.setOrderInfo(order.getId(), order.getStatus(), order.getStatus());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateBuyerRemark(Long userId, AppTradeOrderBuyerRemarkUpdateReqVO reqVO) {
+        // 与顺丰、微信制单事务共用主单锁，锁定后再检查所有相关包裹。
+        TradeOrderDO order = tradeOrderMapper.selectByIdForUpdate(reqVO.getId());
+        if (order == null || userId == null || !userId.equals(order.getUserId())) {
+            throw exception(ORDER_NOT_FOUND);
+        }
+        var parcels = tradeOrderSubMapper.selectListByOrderIdForUpdate(order.getId()).stream()
+                .filter(sub -> reqVO.getMerchantId().equals(sub.getMerchantId())).toList();
+        if (parcels.isEmpty()) {
+            throw exception(ORDER_NOT_FOUND);
+        }
+        if (!getEditableBuyerRemarkMerchantIds(order, parcels).contains(reqVO.getMerchantId())) {
+            throw exception(ORDER_REMARK_LOCKED);
+        }
+        tradeOrderSubMapper.updateBuyerRemark(parcels.stream().map(TradeOrderSubDO::getId).toList(),
+                StrUtil.trimToNull(reqVO.getBuyerRemark()));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    @TradeOrderLog(operateType = TradeOrderOperateTypeEnum.ADMIN_UPDATE_REMARK)
+    public void updateSubOrderMerchantRemark(TradeOrderSubMerchantRemarkReqVO reqVO) {
+        TradeOrderDO order = tradeOrderMapper.selectByIdForUpdate(reqVO.getId());
+        if (order == null) {
+            throw exception(ORDER_NOT_FOUND);
+        }
+        var parcel = tradeOrderSubMapper.selectListByOrderIdForUpdate(order.getId()).stream()
+                .filter(sub -> reqVO.getSubOrderId().equals(sub.getId())).findFirst()
+                .orElseThrow(() -> exception(ORDER_NOT_FOUND));
+        if (!getEditableMerchantRemarkSubOrderIds(List.of(order), List.of(parcel)).contains(parcel.getId())) {
+            throw exception(ORDER_REMARK_LOCKED);
+        }
+        tradeOrderSubMapper.updateMerchantRemark(parcel.getId(), StrUtil.trimToNull(reqVO.getMerchantRemark()));
+        TradeOrderLogUtils.setOrderInfo(order.getId(), order.getStatus(), order.getStatus());
+    }
+
+    @Override
+    public Set<Long> getEditableBuyerRemarkMerchantIds(TradeOrderDO order, List<TradeOrderSubDO> subOrders) {
+        Set<Long> editable = getEditableMerchantRemarkSubOrderIds(List.of(order), subOrders);
+        // 买家按商家填写，同一商家只有在所有包裹均可修改时才可更新。
+        Set<Long> merchants = new HashSet<>();
+        Set<Long> locked = new HashSet<>();
+        for (TradeOrderSubDO sub : subOrders) {
+            if (sub.getMerchantId() != null) {
+                (editable.contains(sub.getId()) ? merchants : locked).add(sub.getMerchantId());
+            }
+        }
+        merchants.removeAll(locked);
+        return merchants;
+    }
+
+    @Override
+    public Set<Long> getEditableMerchantRemarkSubOrderIds(List<TradeOrderDO> orders, List<TradeOrderSubDO> subOrders) {
+        Set<Long> pendingOrders = new HashSet<>();
+        for (TradeOrderDO order : orders) {
+            if (!Boolean.TRUE.equals(order.getDeleted()) && (TradeOrderStatusEnum.isUnpaid(order.getStatus())
+                    || TradeOrderStatusEnum.isUndelivered(order.getStatus()))) {
+                pendingOrders.add(order.getId());
+            }
+        }
+        if (pendingOrders.isEmpty() || subOrders.isEmpty()) {
+            return Set.of();
+        }
+        Set<Long> lockedParcels = new HashSet<>();
+        for (var bill : waybillMapper.selectRemarkLocks(pendingOrders)) {
+            if (bill.getSubOrderId() == null) {
+                pendingOrders.remove(bill.getOrderId());
+            } else {
+                lockedParcels.add(bill.getSubOrderId());
+            }
+        }
+        if (!pendingOrders.isEmpty()) {
+            wechatWaybillMapper.selectRemarkLocks(pendingOrders).forEach(bill -> pendingOrders.remove(bill.getOrderId()));
+        }
+        Set<Long> editable = new HashSet<>();
+        for (TradeOrderSubDO sub : subOrders) {
+            if (pendingOrders.contains(sub.getOrderId()) && !Boolean.TRUE.equals(sub.getDeleted())
+                    && !lockedParcels.contains(sub.getId()) && sub.getDeliveryTime() == null
+                    && StrUtil.isBlank(sub.getLogisticsNo()) && (TradeOrderStatusEnum.isUnpaid(sub.getStatus())
+                    || TradeOrderStatusEnum.isUndelivered(sub.getStatus()))) {
+                editable.add(sub.getId());
+            }
+        }
+        return editable;
     }
 
     @Override

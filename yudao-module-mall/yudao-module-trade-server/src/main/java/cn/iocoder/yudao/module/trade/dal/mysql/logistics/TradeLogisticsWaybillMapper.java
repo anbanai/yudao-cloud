@@ -13,6 +13,13 @@ import java.util.List;
 @Mapper
 public interface TradeLogisticsWaybillMapper extends BaseMapperX<TradeLogisticsWaybillDO> {
 
+    /** 包括失败和已取消的制单记录，仅查询归属编号。 */
+    default List<TradeLogisticsWaybillDO> selectRemarkLocks(Collection<Long> orderIds) {
+        return selectList(new LambdaQueryWrapperX<TradeLogisticsWaybillDO>()
+                .select(TradeLogisticsWaybillDO::getOrderId, TradeLogisticsWaybillDO::getSubOrderId)
+                .in(TradeLogisticsWaybillDO::getOrderId, orderIds));
+    }
+
     default void updateDelegateMerchant(Long id, Long merchantId) {
         update(null, new LambdaUpdateWrapper<TradeLogisticsWaybillDO>()
                 .eq(TradeLogisticsWaybillDO::getId, id)

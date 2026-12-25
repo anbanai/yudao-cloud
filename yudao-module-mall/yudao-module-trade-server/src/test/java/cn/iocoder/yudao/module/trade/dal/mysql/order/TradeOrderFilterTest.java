@@ -276,6 +276,29 @@ class TradeOrderFilterTest extends BaseDbUnitTest {
     }
 
     @Test
+    void remarkUpdatesStayOnTheirOwnParcelsAndCanBeCleared() {
+        new JdbcTemplate(dataSource).update("""
+                INSERT INTO trade_order_sub (id, order_id, no, user_id, merchant_id, buyer_remark, status, product_count)
+                VALUES (21, 1, 'SUB21', 1, 3, null, 10, 1), (22, 1, 'SUB22', 1, 3, null, 10, 1),
+                       (23, 1, 'SUB23', 1, 4, '其他商家', 10, 1)
+                """);
+
+        subOrderMapper.updateBuyerRemark(List.of(21L, 22L), "买家要求");
+        subOrderMapper.updateMerchantRemark(22L, "打包说明");
+        var parcels = subOrderMapper.selectListByOrderIds(List.of(1L));
+        assertThat(parcels).extracting(TradeOrderSubDO::getBuyerRemark)
+                .containsExactly("买家要求", "买家要求", "其他商家");
+        assertThat(parcels).extracting(TradeOrderSubDO::getMerchantRemark)
+                .containsExactly(null, "打包说明", null);
+
+        subOrderMapper.updateMerchantRemark(22L, null);
+        subOrderMapper.updateBuyerRemark(List.of(21L, 22L), null);
+        var cleared = subOrderMapper.selectListByOrderIds(List.of(1L));
+        assertThat(cleared).extracting(TradeOrderSubDO::getBuyerRemark).containsExactly(null, null, "其他商家");
+        assertThat(cleared).allSatisfy(parcel -> assertThat(parcel.getMerchantRemark()).isNull());
+    }
+
+    @Test
     void listSubOrdersBySeveralOrderIdsReturnsOnlyMatchingOrders() {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         jdbc.update("""
