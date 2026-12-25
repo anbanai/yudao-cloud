@@ -44,6 +44,7 @@ public class ProductMerchantProfileController {
     }
 
     @PutMapping("/update")
+    @PreAuthorize("isAuthenticated()")
     @Operation(summary = "更新店铺展示资料")
     public CommonResult<Boolean> updateProfile(@Valid @RequestBody ProductMerchantStoreProfileReqVO reqVO) {
         ProductMerchantDO merchant = merchantSecurityService.requireBoundMerchant();

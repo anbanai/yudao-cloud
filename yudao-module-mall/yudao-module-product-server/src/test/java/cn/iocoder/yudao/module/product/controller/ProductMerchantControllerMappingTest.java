@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.web.config.YudaoWebAutoConfiguration;
 import cn.iocoder.yudao.module.product.controller.admin.merchant.ProductMerchantApplicationController;
 import cn.iocoder.yudao.module.product.controller.admin.merchant.ProductMerchantBusinessTypeController;
 import cn.iocoder.yudao.module.product.controller.admin.merchant.ProductMerchantController;
+import cn.iocoder.yudao.module.product.controller.merchant.vo.ProductMerchantStoreProfileReqVO;
 import cn.iocoder.yudao.module.product.controller.merchant.ProductMerchantSpuController;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.ClassPathBeanDefinitionScanner;
@@ -80,6 +81,16 @@ class ProductMerchantControllerMappingTest {
         assertThat(ProductMerchantApplicationController.class.getAnnotation(PreAuthorize.class)).isNull();
         assertThat(cn.iocoder.yudao.module.product.controller.merchant.ProductMerchantApplicationController.class
                 .getAnnotation(PreAuthorize.class)).isNull();
+    }
+
+    @Test
+    void merchantStoreProfileUpdateRequiresAnAuthenticatedMerchant() throws NoSuchMethodException {
+        var updateProfile = cn.iocoder.yudao.module.product.controller.merchant.ProductMerchantProfileController.class
+                .getMethod("updateProfile", ProductMerchantStoreProfileReqVO.class);
+        var authorization = updateProfile.getAnnotation(PreAuthorize.class);
+
+        assertThat(authorization).isNotNull();
+        assertThat(authorization.value()).isEqualTo("isAuthenticated()");
     }
 
 }
