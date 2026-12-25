@@ -19,6 +19,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.annotations.*;
+import org.springframework.util.StringUtils;
 
 import java.util.Collection;
 import java.util.List;
@@ -103,10 +104,16 @@ public interface ProductSpuMapper extends BaseMapperX<ProductSpuDO> {
     default PageResult<ProductSpuDO> selectPage(AppProductSpuPageReqVO pageReqVO, Set<Long> categoryIds) {
         return TenantUtils.executeIgnore(() -> {
             LambdaQueryWrapperX<ProductSpuDO> query = new LambdaQueryWrapperX<ProductSpuDO>()
-                    // 关键字匹配，目前只匹配商品名
-                    .likeIfPresent(ProductSpuDO::getName, pageReqVO.getKeyword())
                     // 分类
                     .inIfPresent(ProductSpuDO::getCategoryId, categoryIds);
+            if (Boolean.TRUE.equals(pageReqVO.getHomeSearch())) {
+                query.and(StringUtils.hasText(pageReqVO.getKeyword()), keyword -> keyword
+                        .like(ProductSpuDO::getName, pageReqVO.getKeyword())
+                        .or().like(ProductSpuDO::getIntroduction, pageReqVO.getKeyword())
+                        .or().like(ProductSpuDO::getKeyword, pageReqVO.getKeyword()));
+            } else {
+                query.likeIfPresent(ProductSpuDO::getName, pageReqVO.getKeyword());
+            }
             // 上架状态 且有库存
             query.eq(ProductSpuDO::getStatus, ProductSpuStatusEnum.ENABLE.getStatus());
             if (Boolean.TRUE.equals(pageReqVO.getMemberShop())) {

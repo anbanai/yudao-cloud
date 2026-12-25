@@ -12,6 +12,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import javax.sql.DataSource;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -83,6 +84,60 @@ class ProductSpuMapperTest extends BaseDbUnitTest {
         assertIterableEquals(List.of(101L, 100L), productSpuMapper
                 .selectPage(reqVO, java.util.Collections.emptySet()).getList().stream()
                 .map(spu -> spu.getId()).toList());
+    }
+
+    @Test
+    void testAppPage_onlyHomeSearchMatchesIntroductionAndKeyword() {
+        for (long id = 100; id <= 103; id++) {
+            insertSpu(id, 0, false);
+        }
+        jdbc().update("UPDATE product_spu SET name = '桂花乌龙茶' WHERE id = 100");
+        jdbc().update("UPDATE product_spu SET introduction = '带有桂花香气' WHERE id = 101");
+        jdbc().update("UPDATE product_spu SET keyword = '秋茶,金桂花香,礼盒' WHERE id = 102");
+        jdbc().update("UPDATE product_spu SET description = '桂花' WHERE id = 103");
+        AppProductSpuPageReqVO reqVO = new AppProductSpuPageReqVO();
+        reqVO.setKeyword("桂花");
+
+        assertEquals(List.of(100L), productSpuMapper.selectPage(reqVO, Set.of())
+                .getList().stream().map(spu -> spu.getId()).toList());
+
+        reqVO.setHomeSearch(true);
+        reqVO.setPageSize(2);
+        var first = productSpuMapper.selectPage(reqVO, Set.of());
+        assertEquals(3L, first.getTotal());
+        assertEquals(List.of(102L, 101L), first.getList().stream().map(spu -> spu.getId()).toList());
+        reqVO.setPageNo(2);
+        assertEquals(List.of(100L), productSpuMapper.selectPage(reqVO, Set.of())
+                .getList().stream().map(spu -> spu.getId()).toList());
+    }
+
+    @Test
+    void testAppPage_homeSearchRespectsCategoryAndVisibility() {
+        for (long id = 100; id <= 104; id++) {
+            insertSpu(id, 0, false);
+        }
+        jdbc().update("UPDATE product_spu SET introduction = '清香', keyword = '清香型'");
+        jdbc().update("UPDATE product_spu SET category_id = 2 WHERE id = 101");
+        jdbc().update("UPDATE product_spu SET status = 0 WHERE id = 102");
+        jdbc().update("UPDATE product_spu SET tenant_id = 2 WHERE id = 103");
+        jdbc().update("UPDATE product_spu SET merchant_id = 2 WHERE id = 104");
+        AppProductSpuPageReqVO reqVO = new AppProductSpuPageReqVO();
+        reqVO.setHomeSearch(true);
+        reqVO.setKeyword("清香");
+
+        var page = productSpuMapper.selectPage(reqVO, Set.of(1L));
+        assertEquals(1L, page.getTotal());
+        assertEquals(100L, page.getList().get(0).getId());
+    }
+
+    @Test
+    void testAppPage_homeSearchIgnoresBlankKeyword() {
+        insertSpu(100L, 0, false);
+        AppProductSpuPageReqVO reqVO = new AppProductSpuPageReqVO();
+        reqVO.setHomeSearch(true);
+        reqVO.setKeyword("  ");
+
+        assertEquals(1L, productSpuMapper.selectPage(reqVO, Set.of()).getTotal());
     }
 
     private void insertSpu(Long id, int sort, boolean memberShopEnabled) {
