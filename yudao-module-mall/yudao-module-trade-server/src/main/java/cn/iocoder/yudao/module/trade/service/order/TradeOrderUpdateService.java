@@ -2,18 +2,22 @@ package cn.iocoder.yudao.module.trade.service.order;
 
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderDeliveryReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderRemarkReqVO;
+import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderSubMerchantRemarkReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderUpdateAddressReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderUpdatePriceReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderCancelReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderRefundReqVO;
+import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderBuyerRemarkUpdateReqVO;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderCreateReqVO;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderSettlementReqVO;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderSettlementRespVO;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.item.AppTradeOrderItemCommentCreateReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
 import jakarta.validation.constraints.NotNull;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * 交易订单【写】Service 接口
@@ -122,6 +126,14 @@ public interface TradeOrderUpdateService {
      * @param reqVO 请求
      */
     void updateOrderRemark(TradeOrderRemarkReqVO reqVO);
+
+    void updateBuyerRemark(Long userId, AppTradeOrderBuyerRemarkUpdateReqVO reqVO);
+
+    void updateSubOrderMerchantRemark(TradeOrderSubMerchantRemarkReqVO reqVO);
+
+    Set<Long> getEditableBuyerRemarkMerchantIds(TradeOrderDO order, List<TradeOrderSubDO> subOrders);
+
+    Set<Long> getEditableMerchantRemarkSubOrderIds(List<TradeOrderDO> orders, List<TradeOrderSubDO> subOrders);
 
     /**
      * 【管理员】调整价格

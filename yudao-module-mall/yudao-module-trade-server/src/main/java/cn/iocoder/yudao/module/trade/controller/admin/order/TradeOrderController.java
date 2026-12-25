@@ -95,8 +95,12 @@ public class TradeOrderController {
             orderItems = orderItems.stream().filter(TradeOrderItemDO::isPendingShipmentItem).toList();
         }
         // 最终组合
+        var subOrders = tradeOrderQueryService.getOrderSubListByOrderIds(orderIds);
         PageResult<TradeOrderPageItemRespVO> result = TradeOrderConvert.INSTANCE.convertPage(pageResult, orderItems,
-                tradeOrderQueryService.getOrderSubListByOrderIds(orderIds), userMap);
+                subOrders, userMap);
+        var editable = tradeOrderUpdateService.getEditableMerchantRemarkSubOrderIds(pageResult.getList(), subOrders);
+        result.getList().forEach(row -> row.getSubOrders().forEach(
+                sub -> sub.setMerchantRemarkEditable(editable.contains(sub.getId()))));
         Set<Long> sfWaybillOrderIds = logisticsWaybillService.getOrderIdsWithSfWaybills(orderIds);
         result.getList().forEach(row -> row.setSfWaybillAvailable(sfWaybillOrderIds.contains(row.getId())));
         Map<Long, Integer> combinationStatuses = tradeOrderQueryService.getCombinationStatuses(pageResult.getList());
@@ -164,6 +168,8 @@ public class TradeOrderController {
         result.setSfWaybillAvailable(logisticsWaybillService.getOrderIdsWithSfWaybills(Set.of(id)).contains(id));
         result.setCombinationStatus(tradeOrderQueryService.getCombinationStatuses(List.of(order)).get(id));
         result.setSubOrders(BeanUtils.toBean(subOrders, TradeOrderSubRespVO.class));
+        var editable = tradeOrderUpdateService.getEditableMerchantRemarkSubOrderIds(List.of(order), subOrders);
+        result.getSubOrders().forEach(sub -> sub.setMerchantRemarkEditable(editable.contains(sub.getId())));
         List<TradeWechatShippingTaskDO> shippingTasks = tradeWechatShippingService.getTasks(id);
         result.setWechatShipping(TradeOrderWechatShippingRespVO.summarize(shippingTasks));
         result.getSubOrders().forEach(sub -> sub.setWechatShipping(TradeOrderWechatShippingRespVO.summarize(
@@ -194,6 +200,14 @@ public class TradeOrderController {
     public CommonResult<Boolean> retryWechatShipping(@RequestParam("id") Long id,
             @RequestParam(value = "subOrderId", required = false) Long subOrderId) {
         tradeWechatShippingService.retry(id, subOrderId);
+        return success(true);
+    }
+
+    @PutMapping("/update-sub-order-merchant-remark")
+    @Operation(summary = "按子单修改装箱明细商家备注")
+    @PreAuthorize("@ss.hasPermission('trade:order:update')")
+    public CommonResult<Boolean> updateSubOrderMerchantRemark(@Valid @RequestBody TradeOrderSubMerchantRemarkReqVO reqVO) {
+        tradeOrderUpdateService.updateSubOrderMerchantRemark(reqVO);
         return success(true);
     }
 

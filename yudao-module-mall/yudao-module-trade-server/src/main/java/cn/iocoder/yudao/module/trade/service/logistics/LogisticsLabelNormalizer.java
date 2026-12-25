@@ -21,7 +21,7 @@ public class LogisticsLabelNormalizer {
     private static final float LINE_HEIGHT = 14;
 
     public byte[] preparePdf(byte[] pdf, int widthMm, int heightMm, String waybillNo,
-                             List<TradeOrderItemDO> items, String buyerRemark) {
+                             List<TradeOrderItemDO> items, String buyerRemark, String merchantRemark) {
         if (pdf == null || pdf.length == 0 || widthMm <= 0 || heightMm <= 0) {
             throw new IllegalArgumentException("面单内容和纸张尺寸必须有效");
         }
@@ -57,7 +57,10 @@ public class LogisticsLabelNormalizer {
             }
             wrap("订单 1 笔  商品 " + quantity + " 件  编号:" + amount, font, paper.getWidth(), lines);
             if (buyerRemark != null && !buyerRemark.isBlank()) {
-                wrap("买家留言  " + buyerRemark, font, paper.getWidth(), lines);
+                wrap("买家备注：" + buyerRemark, font, paper.getWidth(), lines);
+            }
+            if (merchantRemark != null && !merchantRemark.isBlank()) {
+                wrap("商家备注：" + merchantRemark, font, paper.getWidth(), lines);
             }
             int capacity = Math.max(1, (int) ((paper.getHeight() - 2 * MARGIN) / LINE_HEIGHT) - 2);
             for (int start = 0; start < lines.size(); start += capacity) {

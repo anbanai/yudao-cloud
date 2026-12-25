@@ -70,6 +70,16 @@ public interface TradeOrderSubMapper extends BaseMapperX<TradeOrderSubDO> {
                 .orderByAsc(TradeOrderSubDO::getId).last("FOR UPDATE"));
     }
 
+    default int updateBuyerRemark(Collection<Long> subOrderIds, String remark) {
+        return update(null, new LambdaUpdateWrapper<TradeOrderSubDO>()
+                .in(TradeOrderSubDO::getId, subOrderIds).set(TradeOrderSubDO::getBuyerRemark, remark));
+    }
+
+    default int updateMerchantRemark(Long subOrderId, String remark) {
+        return update(null, new LambdaUpdateWrapper<TradeOrderSubDO>()
+                .eq(TradeOrderSubDO::getId, subOrderId).set(TradeOrderSubDO::getMerchantRemark, remark));
+    }
+
     default int updateStatusByOrderId(Long orderId, Integer oldStatus, Integer newStatus) {
         return update(new TradeOrderSubDO().setStatus(newStatus), new LambdaUpdateWrapper<TradeOrderSubDO>()
                 .eq(TradeOrderSubDO::getOrderId, orderId).eq(TradeOrderSubDO::getStatus, oldStatus));

@@ -44,6 +44,7 @@ public class TradeOrderSubDO extends BaseDO {
     private String senderDistrict;
     private String senderAddress;
     private String buyerRemark;
+    private String merchantRemark;
     private Integer status;
     private Integer productCount;
     private Integer totalPrice;

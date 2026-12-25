@@ -14,6 +14,7 @@ public class AppTradeOrderSubRespVO {
     private String merchantName;
     private String senderCity;
     private String buyerRemark;
+    private Boolean buyerRemarkEditable;
     private Integer status;
     private Integer productCount;
     private Integer totalPrice;
