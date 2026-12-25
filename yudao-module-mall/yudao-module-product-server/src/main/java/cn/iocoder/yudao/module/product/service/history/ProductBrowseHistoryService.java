@@ -5,7 +5,9 @@ import cn.iocoder.yudao.module.product.controller.admin.history.vo.ProductBrowse
 import cn.iocoder.yudao.module.product.dal.dataobject.history.ProductBrowseHistoryDO;
 import org.springframework.scheduling.annotation.Async;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.List;
 
 /**
  * 商品浏览记录 Service 接口
@@ -38,5 +40,8 @@ public interface ProductBrowseHistoryService {
      * @return 商品浏览记录分页
      */
     PageResult<ProductBrowseHistoryDO> getBrowseHistoryPage(ProductBrowseHistoryPageReqVO pageReqVO);
+
+    /** 获得用户近 30 个自然日内未隐藏的浏览记录。 */
+    List<ProductBrowseHistoryDO> getUserHistory(Long userId, LocalDateTime[] createTime);
 
 }

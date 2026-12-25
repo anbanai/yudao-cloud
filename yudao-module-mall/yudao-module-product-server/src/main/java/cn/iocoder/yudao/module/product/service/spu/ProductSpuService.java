@@ -83,6 +83,9 @@ public interface ProductSpuService {
      */
     List<ProductSpuDO> getAvailableSpuList(Collection<Long> ids);
 
+    /** 批量过滤当前用户不可见的商品，保留售罄商品。 */
+    List<ProductSpuDO> getVisibleSpuList(Collection<Long> ids, Long userId);
+
     /**
      * 获得商城详情使用的可售商品。
      */

@@ -10,7 +10,10 @@ import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Collection;
+import java.util.List;
 
 /**
  * 商品浏览记录 Service 实现类
@@ -61,6 +64,21 @@ public class ProductBrowseHistoryServiceImpl implements ProductBrowseHistoryServ
     @Override
     public PageResult<ProductBrowseHistoryDO> getBrowseHistoryPage(ProductBrowseHistoryPageReqVO pageReqVO) {
         return browseHistoryMapper.selectPage(pageReqVO);
+    }
+
+    @Override
+    public List<ProductBrowseHistoryDO> getUserHistory(Long userId, LocalDateTime[] createTime) {
+        LocalDateTime end = LocalDateTime.now(ZoneId.of("Asia/Shanghai"));
+        LocalDateTime start = end.toLocalDate().minusDays(29).atStartOfDay();
+        if (createTime != null) {
+            if (createTime[0] != null && createTime[0].isAfter(start)) {
+                start = createTime[0];
+            }
+            if (createTime[1] != null && createTime[1].isBefore(end)) {
+                end = createTime[1];
+            }
+        }
+        return browseHistoryMapper.selectUserHistory(userId, start, end);
     }
 
 }
