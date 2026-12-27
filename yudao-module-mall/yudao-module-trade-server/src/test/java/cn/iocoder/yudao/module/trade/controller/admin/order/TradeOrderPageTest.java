@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.member.api.user.MemberUserApi;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderPageReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderSubRespVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
+import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
 import cn.iocoder.yudao.module.trade.service.logistics.LogisticsWaybillService;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderQueryService;
@@ -14,7 +15,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockHttpServletResponse;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Set;
 
@@ -23,6 +26,8 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class TradeOrderPageTest {
@@ -69,5 +74,23 @@ class TradeOrderPageTest {
                 TradeOrderSubRespVO::getMerchantRemarkEditable).containsExactly(tuple("子单专用", true), tuple(null, false));
         assertThat(rows.get(1).getSubOrders()).extracting(TradeOrderSubRespVO::getBuyerRemark).containsExactly("次日送");
         assertThat(rows.get(2).getSubOrders()).isEmpty();
+    }
+
+    @Test
+    void exportUsesLocalOrderItemsAndFulfillmentWithoutMemberRpc() throws IOException {
+        TradeOrderPageReqVO request = new TradeOrderPageReqVO();
+        List<TradeOrderDO> orders = List.of(new TradeOrderDO().setId(8L).setNo("order-8"));
+        when(orderQueryService.getOrderPage(request)).thenReturn(new PageResult<>(orders, 1L));
+        when(orderQueryService.getOrderItemListByOrderId(Set.of(8L))).thenReturn(List.of(
+                new TradeOrderItemDO().setOrderId(8L).setSpuName("茶叶").setSkuId(88L)));
+        when(orderQueryService.getOrderSubListByOrderIds(Set.of(8L))).thenReturn(List.of());
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        controller.exportOrderExcel(request, response);
+
+        assertThat(response.getContentAsByteArray()).isNotEmpty();
+        verify(orderQueryService).getOrderItemListByOrderId(Set.of(8L));
+        verify(orderQueryService).getOrderSubListByOrderIds(Set.of(8L));
+        verifyNoInteractions(memberUserApi);
     }
 }

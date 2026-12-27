@@ -123,8 +123,16 @@ public class TradeOrderController {
                                  HttpServletResponse response) throws IOException {
         reqVO.setPageNo(1);
         reqVO.setPageSize(-1);
-        List<TradeOrderExcelVO> data = tradeOrderQueryService.getOrderPage(reqVO).getList().stream()
-                .map(order -> BeanUtils.toBean(order, TradeOrderExcelVO.class)).toList();
+        List<TradeOrderDO> orders = tradeOrderQueryService.getOrderPage(reqVO).getList();
+        List<TradeOrderExcelVO> data;
+        if (CollUtil.isEmpty(orders)) {
+            data = List.of();
+        } else {
+            Set<Long> orderIds = convertSet(orders, TradeOrderDO::getId);
+            List<TradeOrderItemDO> orderItems = tradeOrderQueryService.getOrderItemListByOrderId(orderIds);
+            var subOrders = tradeOrderQueryService.getOrderSubListByOrderIds(orderIds);
+            data = TradeOrderExcelAssembler.assemble(orders, orderItems, subOrders);
+        }
         ExcelUtils.write(response, "交易订单.xls", "订单列表", TradeOrderExcelVO.class, data);
     }
 
