@@ -16,6 +16,10 @@ public class AppProductSpuDetailRespVO {
     private String merchantName;
 
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    @Schema(description = "店铺 Logo")
+    private String merchantLogoUrl;
+
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     @Schema(description = "仅在所属品牌启用详情展示时返回品牌名称")
     private String brandName;
 

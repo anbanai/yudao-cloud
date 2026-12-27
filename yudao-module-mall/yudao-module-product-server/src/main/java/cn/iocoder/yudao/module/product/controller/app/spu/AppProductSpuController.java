@@ -143,10 +143,11 @@ public class AppProductSpuController {
         AppProductSpuDetailRespVO spuVO = BeanUtils.toBean(spu, AppProductSpuDetailRespVO.class)
                 .setSkus(BeanUtils.toBean(skus, AppProductSpuDetailRespVO.Sku.class));
         if (spu.getMerchantId() != null) {
-            productMerchantMapper.selectAvailableNames(List.of(spu.getMerchantId())).stream()
-                    .findFirst().map(merchant -> StrUtil.blankToDefault(
-                            merchant.getStoreName(), merchant.getName()))
-                    .ifPresent(spuVO::setMerchantName);
+            var merchant = productMerchantMapper.selectAvailableProfile(spu.getMerchantId());
+            if (merchant != null) {
+                spuVO.setMerchantName(StrUtil.blankToDefault(merchant.getStoreName(), merchant.getName()));
+                spuVO.setMerchantLogoUrl(StrUtil.trimToNull(merchant.getLogoUrl()));
+            }
         }
         MemberLevelRespDTO level = getCurrentMemberLevel();
         if (level != null && Boolean.TRUE.equals(spu.getMemberPriceEnabled())) {

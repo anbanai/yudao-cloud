@@ -52,6 +52,7 @@ class ProductMerchantControllerMappingTest {
             context.registerBean("adminProductMerchantBusinessTypeController",
                     ProductMerchantBusinessTypeController.class);
             context.registerBean(ProductMerchantController.class);
+            context.registerBean(cn.iocoder.yudao.module.product.controller.merchant.ProductMerchantProfileController.class);
             context.registerBean("merchantProductMerchantBusinessTypeController",
                     cn.iocoder.yudao.module.product.controller.merchant.ProductMerchantBusinessTypeController.class);
             context.refresh();
@@ -65,6 +66,7 @@ class ProductMerchantControllerMappingTest {
                     "/admin-api/product/merchant/selectable-page",
                     "/admin-api/product/merchant/application/history",
                     "/merchant-api/product/merchant/application/history",
+                    "/merchant-api/product/merchant/profile/logo-upload",
                     "/admin-api/product/merchant/business-type/page",
                     "/merchant-api/product/merchant/business-type/list");
         }

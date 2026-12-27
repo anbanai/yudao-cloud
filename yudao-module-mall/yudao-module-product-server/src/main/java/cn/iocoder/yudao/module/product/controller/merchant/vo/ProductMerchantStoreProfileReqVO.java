@@ -11,7 +11,7 @@ public class ProductMerchantStoreProfileReqVO {
     @Size(max = 128)
     private String storeName;
 
-    @Size(max = 1024)
+    @Size(max = 512)
     private String logoUrl;
 
     @Size(max = 512)

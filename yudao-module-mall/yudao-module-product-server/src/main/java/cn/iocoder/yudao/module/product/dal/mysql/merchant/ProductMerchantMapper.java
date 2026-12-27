@@ -59,12 +59,23 @@ public interface ProductMerchantMapper extends BaseMapperX<ProductMerchantDO> {
 
     default List<ProductMerchantDO> selectAvailableNames(List<Long> ids) {
         if (ids.isEmpty()) return List.of();
-        return TenantUtils.executeIgnore(() -> selectList(new LambdaQueryWrapperX<ProductMerchantDO>()
+        return TenantUtils.executeIgnore(() -> selectList(availableMerchantQuery()
                 .select(ProductMerchantDO::getId, ProductMerchantDO::getName, ProductMerchantDO::getStoreName)
-                .in(ProductMerchantDO::getId, ids)
-                .in(ProductMerchantDO::getTenantId, 0L, TenantContextHolder.getRequiredTenantId())
+                .in(ProductMerchantDO::getId, ids)));
+    }
+
+    default ProductMerchantDO selectAvailableProfile(Long id) {
+        return TenantUtils.executeIgnore(() -> selectOne(availableMerchantQuery()
+                .select(ProductMerchantDO::getName, ProductMerchantDO::getStoreName, ProductMerchantDO::getLogoUrl)
+                .eq(ProductMerchantDO::getId, id)));
+    }
+
+    private LambdaQueryWrapperX<ProductMerchantDO> availableMerchantQuery() {
+        LambdaQueryWrapperX<ProductMerchantDO> query = new LambdaQueryWrapperX<>();
+        query.in(ProductMerchantDO::getTenantId, 0L, TenantContextHolder.getRequiredTenantId())
                 .eq(ProductMerchantDO::getStatus, ProductMerchantStatusEnum.APPROVED.getStatus())
-                .apply(SELLER_PREDICATE)));
+                .apply(SELLER_PREDICATE);
+        return query;
     }
 
     default ProductMerchantDO selectForCatalog(Long id, Long tenantId) {
