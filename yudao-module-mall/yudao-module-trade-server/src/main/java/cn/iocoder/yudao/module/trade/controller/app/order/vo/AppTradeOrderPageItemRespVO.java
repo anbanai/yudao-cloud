@@ -56,6 +56,9 @@ public class AppTradeOrderPageItemRespVO {
     @Schema(description = "待付款订单的支付截止时间")
     private LocalDateTime payExpireTime;
 
+    @Schema(description = "已完成订单的售后申请截止时间")
+    private LocalDateTime afterSaleExpireTime;
+
     @Schema(description = "应付金额，单位：分", requiredMode = Schema.RequiredMode.REQUIRED, example = "1000")
     private Integer payPrice;
 

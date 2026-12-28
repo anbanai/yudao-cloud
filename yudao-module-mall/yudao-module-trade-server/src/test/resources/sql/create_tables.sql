@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS "trade_order"
     "wechat_waybill_token"    varchar(512),
     "delivery_time"           datetime,
     "receive_time"            datetime,
+    "after_sale_reopen_until" datetime,
     "receiver_name"           varchar  NOT NULL,
     "receiver_mobile"         varchar  NOT NULL,
     "receiver_area_id"        int      NOT NULL,

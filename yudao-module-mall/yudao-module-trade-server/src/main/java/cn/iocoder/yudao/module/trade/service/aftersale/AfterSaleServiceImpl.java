@@ -171,7 +171,9 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         if (order == null) {
             throw exception(ORDER_NOT_FOUND);
         }
-        // TODO 芋艿：超过一定时间，不允许售后
+        if (AfterSalePeriod.isExpired(order, LocalDateTime.now())) {
+            throw exception(AFTER_SALE_CREATE_FAIL_EXPIRED);
+        }
         // 已取消，无法发起售后
         if (TradeOrderStatusEnum.isCanceled(order.getStatus())) {
             throw exception(AFTER_SALE_CREATE_FAIL_ORDER_STATUS_CANCELED);

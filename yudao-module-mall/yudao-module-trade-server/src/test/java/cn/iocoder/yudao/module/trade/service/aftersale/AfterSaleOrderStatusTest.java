@@ -42,6 +42,7 @@ import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfApiException;
 import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfOpenApiClient;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import cn.iocoder.yudao.module.trade.framework.order.config.TradeOrderProperties;
+import cn.iocoder.yudao.module.trade.framework.order.core.aop.TradeOrderLogAspect;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderQueryServiceImpl;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderUpdateServiceImpl;
 import cn.iocoder.yudao.module.trade.service.order.TradeWechatShippingService;
@@ -58,6 +59,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import javax.sql.DataSource;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -130,6 +132,7 @@ class AfterSaleOrderStatusTest extends BaseDbUnitTest {
     @AfterEach
     void clearLogs() {
         ReflectionTestUtils.invokeMethod(AfterSaleLogAspect.class, "clear");
+        ReflectionTestUtils.invokeMethod(TradeOrderLogAspect.class, "clear");
     }
 
     @Test
@@ -538,9 +541,102 @@ class AfterSaleOrderStatusTest extends BaseDbUnitTest {
         verifyNoInteractions(pay);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {10, 20})
+    void completedOrderBlocksExpiredApplicationsEvenWhenRecentlyReviewed(int way) {
+        jdbc.update("UPDATE trade_order SET status = 30, receive_time = ?, finish_time = ? WHERE id = 1",
+                LocalDateTime.now().minusDays(16), LocalDateTime.now());
+        assertThatThrownBy(() -> afterSale.createAfterSale(1L, new AppAfterSaleCreateReqVO()
+                .setOrderItemId(11L).setWay(way).setRefundPrice(100).setApplyReason("退款")))
+                .isInstanceOf(ServiceException.class).hasMessageContaining("超过售后申请期限");
+        assertThat(items.selectById(11L).getAfterSaleStatus()).isZero();
+        assertThat(claims.selectCount()).isZero();
+    }
+
+    @Test
+    void expiredOrderReopensForAllMerchantsWithoutResettingClaims() {
+        jdbc.update("UPDATE trade_order SET status = 30, receive_time = ?, product_count = 3 WHERE id = 1",
+                LocalDateTime.now().minusDays(20));
+        jdbc.update("INSERT INTO trade_order_sub (id, order_id, no, user_id, merchant_id, status, product_count) "
+                + "VALUES (91, 1, 'S1', 1, 1, 30, 1), (92, 1, 'S2', 1, 2, 30, 2)");
+        jdbc.update("UPDATE trade_order_item SET sub_order_id = 91 WHERE id = 11");
+        insertItem(12, 92L);
+        insertItem(13, 92L);
+        jdbc.update("UPDATE trade_order_item SET after_sale_status = 20, after_sale_id = 99 WHERE id = 13");
+
+        var start = LocalDateTime.now().withNano(0);
+        update.reopenAfterSale(1L);
+        var reopened = orders.selectById(1L);
+        assertThat(reopened.getStatus()).isEqualTo(30);
+        assertThat(reopened.getAfterSaleReopenUntil()).isBetween(start.plusDays(7), LocalDateTime.now().plusDays(7));
+        assertThatThrownBy(() -> update.reopenAfterSale(1L)).isInstanceOf(ServiceException.class);
+        assertThat(orders.selectById(1L).getAfterSaleReopenUntil()).isEqualTo(reopened.getAfterSaleReopenUntil());
+        Long first = apply(11);
+        assertThatThrownBy(() -> apply(11)).isInstanceOf(ServiceException.class);
+        assertThatThrownBy(() -> apply(13)).isInstanceOf(ServiceException.class);
+        assertThat(items.selectById(13L).getAfterSaleId()).isEqualTo(99L);
+        afterSale.cancelAfterSale(1L, first);
+        assertThat(apply(11)).isNotEqualTo(first);
+        assertThat(claims.selectById(first).getStatus()).isEqualTo(AfterSaleStatusEnum.BUYER_CANCEL.getStatus());
+        assertThat(apply(12)).isNotNull();
+        verifyNoInteractions(pay);
+    }
+
+    @Test
+    void missingReceiptRequiresReopeningAndAnExpiredGrantCanBeRenewed() {
+        jdbc.update("UPDATE trade_order SET status = 30 WHERE id = 1");
+        assertThatThrownBy(() -> apply(11)).isInstanceOf(ServiceException.class);
+        update.reopenAfterSale(1L);
+        Long first = apply(11);
+        jdbc.update("UPDATE trade_order SET after_sale_reopen_until = ? WHERE id = 1", LocalDateTime.now().minusMinutes(1));
+        assertThatThrownBy(() -> update.reopenAfterSale(1L)).isInstanceOf(ServiceException.class);
+        afterSale.disagreeAfterSale(2L, new AfterSaleDisagreeReqVO().setId(first).setAuditReason("补充材料"));
+        assertThatThrownBy(() -> apply(11)).isInstanceOf(ServiceException.class);
+        update.reopenAfterSale(1L);
+        assertThat(apply(11)).isNotEqualTo(first);
+        assertThat(claims.selectById(first).getStatus()).isEqualTo(AfterSaleStatusEnum.SELLER_DISAGREE.getStatus());
+    }
+
+    @Test
+    void onlyExpiredCompletedOrdersWithEligibleItemsCanReopen() {
+        assertThatThrownBy(() -> update.reopenAfterSale(1L)).isInstanceOf(ServiceException.class);
+        jdbc.update("UPDATE trade_order SET status = 30, receive_time = ? WHERE id = 1", LocalDateTime.now().minusDays(14));
+        assertThatThrownBy(() -> update.reopenAfterSale(1L)).isInstanceOf(ServiceException.class);
+        assertThat(apply(11)).isNotNull();
+        jdbc.update("UPDATE trade_order SET receive_time = ? WHERE id = 1", LocalDateTime.now().minusDays(16));
+        jdbc.update("UPDATE trade_order_item SET after_sale_status = 20 WHERE id = 11");
+        assertThatThrownBy(() -> update.reopenAfterSale(1L)).isInstanceOf(ServiceException.class);
+        assertThat(orders.selectById(1L).getAfterSaleReopenUntil()).isNull();
+    }
+
     private Long apply(long itemId) {
         return afterSale.createAfterSale(1L, new AppAfterSaleCreateReqVO()
                 .setOrderItemId(itemId).setWay(10).setRefundPrice(100).setApplyReason("退款"));
+    }
+
+    @Test
+    void concurrentReopenRequestsGrantOnlyOneWindow() throws Exception {
+        jdbc.update("UPDATE trade_order SET status = 30, receive_time = ? WHERE id = 1", LocalDateTime.now().minusDays(16));
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        var ready = new CountDownLatch(2);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var attempts = List.of(1, 2).stream().map(index -> pool.submit(() -> {
+                ready.countDown();
+                if (!ready.await(5, TimeUnit.SECONDS)) throw new AssertionError("requests did not start");
+                try {
+                    tx.executeWithoutResult(ignored -> update.reopenAfterSale(1L));
+                    return true;
+                } catch (ServiceException ex) {
+                    assertThat(ex.getCode()).isEqualTo(1_011_000_054);
+                    return false;
+                }
+            })).toList();
+            assertThat(List.of(attempts.get(0).get(10, TimeUnit.SECONDS), attempts.get(1).get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(true, false);
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test

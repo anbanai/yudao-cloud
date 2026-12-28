@@ -223,6 +223,8 @@ public class TradeOrderDO extends BaseDO {
      * 收货时间
      */
     private LocalDateTime receiveTime;
+    /** 管理员重新开放整单售后的截止时间 */
+    private LocalDateTime afterSaleReopenUntil;
     /**
      * 收件人名称
      */

@@ -55,6 +55,15 @@ class TradeOrderPageTest {
     }
 
     @Test
+    void reopenRequiresDedicatedOrderPermission() throws Exception {
+        var permission = TradeOrderController.class.getMethod("reopenAfterSale", Long.class)
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
+        assertThat(permission.value()).isEqualTo("@ss.hasPermission('trade:order:reopen-after-sale')");
+        assertThat(controller.reopenAfterSale(8L).getCheckedData()).isTrue();
+        verify(updateService).reopenAfterSale(8L);
+    }
+
+    @Test
     void pageAssociatesMerchantRemarksWithTheirOwnParentOrder() {
         TradeOrderPageReqVO request = new TradeOrderPageReqVO();
         List<TradeOrderDO> orders = List.of(new TradeOrderDO().setId(8L).setUserId(16L),

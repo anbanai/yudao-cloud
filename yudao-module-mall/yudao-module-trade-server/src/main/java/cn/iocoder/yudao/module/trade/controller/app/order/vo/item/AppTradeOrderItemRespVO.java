@@ -67,4 +67,7 @@ public class AppTradeOrderItemRespVO {
     @Schema(description = "售后状态", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     private Integer afterSaleStatus;
 
+    @Schema(description = "订单列表和详情中该商品能否申请售后")
+    private Boolean canApplyAfterSale;
+
 }

@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.trade.controller.app.order;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.pay.api.notify.dto.PayOrderNotifyReqDTO;
+import cn.iocoder.yudao.module.promotion.enums.combination.CombinationRecordStatusEnum;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.*;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.item.AppTradeOrderItemCommentCreateReqVO;
@@ -11,9 +12,11 @@ import cn.iocoder.yudao.module.trade.convert.order.TradeOrderConvert;
 import cn.iocoder.yudao.module.trade.dal.dataobject.delivery.DeliveryExpressDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
+import cn.iocoder.yudao.module.trade.enums.order.TradeOrderItemAfterSaleStatusEnum;
 import cn.iocoder.yudao.module.trade.enums.order.TradeOrderStatusEnum;
 import cn.iocoder.yudao.module.trade.framework.order.config.TradeOrderProperties;
 import cn.iocoder.yudao.module.trade.service.order.TradeWechatShippingService;
+import cn.iocoder.yudao.module.trade.service.aftersale.AfterSalePeriod;
 import cn.iocoder.yudao.module.trade.service.aftersale.AfterSaleService;
 import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressService;
 import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressTemplateService;
@@ -33,6 +36,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -144,6 +148,7 @@ public class AppTradeOrderController {
         // 2.3 最终组合
         AppTradeOrderDetailRespVO result = TradeOrderConvert.INSTANCE.convert02(order, orderItems, tradeOrderProperties, express);
         result.setCombinationStatus(tradeOrderQueryService.getCombinationStatuses(List.of(order)).get(id));
+        fillAfterSaleEligibility(result.getStatus(), result.getCombinationStatus(), result.getAfterSaleExpireTime(), result.getItems());
         result.setSubOrders(numberParcels(subOrders));
         var editable = tradeOrderUpdateService.getEditableBuyerRemarkMerchantIds(order, subOrders);
         result.getSubOrders().forEach(sub -> sub.setBuyerRemarkEditable(editable.contains(sub.getMerchantId())));
@@ -220,10 +225,25 @@ public class AppTradeOrderController {
             row.setSubOrders(visible);
         }
         Map<Long, Integer> combinationStatuses = tradeOrderQueryService.getCombinationStatuses(pageResult.getList());
-        result.getList().forEach(row -> row.setCombinationStatus(combinationStatuses.get(row.getId())));
+        result.getList().forEach(row -> {
+            row.setCombinationStatus(combinationStatuses.get(row.getId()));
+            fillAfterSaleEligibility(row.getStatus(), row.getCombinationStatus(), row.getAfterSaleExpireTime(), row.getItems());
+        });
         Map<Long, TradeWechatShippingService.Receipt> receipts = tradeWechatShippingService.getReceipts(pageResult.getList());
         result.getList().forEach(order -> order.setWechatReceipt(receipts.get(order.getId())));
         return success(result);
+    }
+
+    private void fillAfterSaleEligibility(Integer status, Integer combinationStatus, LocalDateTime deadline,
+                                          List<AppTradeOrderItemRespVO> items) {
+        if (items == null) {
+            return;
+        }
+        boolean allowed = TradeOrderStatusEnum.havePaid(status)
+                && !CombinationRecordStatusEnum.isInProgress(combinationStatus)
+                && !AfterSalePeriod.isExpired(status, deadline, LocalDateTime.now());
+        items.forEach(item -> item.setCanApplyAfterSale(allowed
+                && TradeOrderItemAfterSaleStatusEnum.isNone(item.getAfterSaleStatus())));
     }
 
     @GetMapping("/get-count")

@@ -105,6 +105,9 @@ public interface TradeOrderUpdateService {
     /** 【管理员】创建订单级单笔部分退款。 */
     void refundOrderPartially(TradeOrderRefundReqVO reqVO, String userIp);
 
+    /** 【管理员】重新开放整单售后七天。 */
+    void reopenAfterSale(Long id);
+
     /**
      * 【系统】自动取消订单
      *

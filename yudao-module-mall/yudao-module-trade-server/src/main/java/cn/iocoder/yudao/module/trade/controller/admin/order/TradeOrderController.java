@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderLogDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeWechatShippingTaskDO;
+import cn.iocoder.yudao.module.trade.service.aftersale.AfterSalePeriod;
 import cn.iocoder.yudao.module.trade.service.order.TradeWechatShippingService;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderLogService;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderQueryService;
@@ -33,6 +34,7 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -152,6 +154,14 @@ public class TradeOrderController {
         return success(true);
     }
 
+    @PutMapping("/reopen-after-sale")
+    @Operation(summary = "重新开放整单售后七天")
+    @PreAuthorize("@ss.hasPermission('trade:order:reopen-after-sale')")
+    public CommonResult<Boolean> reopenAfterSale(@RequestParam("id") Long id) {
+        tradeOrderUpdateService.reopenAfterSale(id);
+        return success(true);
+    }
+
     @GetMapping("/get-detail")
     @Operation(summary = "获得交易订单详情")
     @Parameter(name = "id", description = "订单编号", required = true, example = "1")
@@ -175,6 +185,8 @@ public class TradeOrderController {
         TradeOrderDetailRespVO result = TradeOrderConvert.INSTANCE.convert(order, orderItems, orderLogs, user, brokerageUser);
         result.setSfWaybillAvailable(logisticsWaybillService.getOrderIdsWithSfWaybills(Set.of(id)).contains(id));
         result.setCombinationStatus(tradeOrderQueryService.getCombinationStatuses(List.of(order)).get(id));
+        result.setAfterSaleExpireTime(AfterSalePeriod.deadline(order));
+        result.setCanReopenAfterSale(AfterSalePeriod.canReopen(order, orderItems, LocalDateTime.now()));
         result.setSubOrders(BeanUtils.toBean(subOrders, TradeOrderSubRespVO.class));
         var editable = tradeOrderUpdateService.getEditableMerchantRemarkSubOrderIds(List.of(order), subOrders);
         result.getSubOrders().forEach(sub -> sub.setMerchantRemarkEditable(editable.contains(sub.getId())));

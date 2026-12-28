@@ -25,6 +25,7 @@ public enum TradeOrderOperateTypeEnum {
     MEMBER_COMMENT(33, "用户评价"),
     SYSTEM_COMMENT(34, "到期未评价，系统自动评价"),
     WECHAT_RECEIVE_SYNC(35, "同步微信已收货状态"),
+    ADMIN_REOPEN_AFTER_SALE(36, "管理员重新开放整单售后，截止时间 {until}"),
     MEMBER_CANCEL(40, "取消订单"),
     SYSTEM_CANCEL(41, "到期未支付，系统自动取消订单"),
     ADMIN_CANCEL(42, "运营取消订单"),

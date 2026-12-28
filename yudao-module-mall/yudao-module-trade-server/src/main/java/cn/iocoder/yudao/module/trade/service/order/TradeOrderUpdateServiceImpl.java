@@ -67,6 +67,7 @@ import cn.iocoder.yudao.module.trade.enums.order.*;
 import cn.iocoder.yudao.module.trade.framework.order.config.TradeOrderProperties;
 import cn.iocoder.yudao.module.trade.framework.order.core.annotations.TradeOrderLog;
 import cn.iocoder.yudao.module.trade.framework.order.core.utils.TradeOrderLogUtils;
+import cn.iocoder.yudao.module.trade.service.aftersale.AfterSalePeriod;
 import cn.iocoder.yudao.module.trade.service.cart.CartService;
 import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressService;
 import cn.iocoder.yudao.module.trade.service.delivery.DeliveryPickUpStoreService;
@@ -1232,8 +1233,36 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
     // =================== Order Item ===================
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    @TradeOrderLog(operateType = TradeOrderOperateTypeEnum.ADMIN_REOPEN_AFTER_SALE)
+    public void reopenAfterSale(Long id) {
+        TradeOrderDO order = tradeOrderMapper.selectByIdForUpdate(id);
+        if (order == null) {
+            throw exception(ORDER_NOT_FOUND);
+        }
+        LocalDateTime now = LocalDateTime.now().withNano(0);
+        if (!AfterSalePeriod.canReopen(order, tradeOrderItemMapper.selectListByOrderId(id), now)) {
+            throw exception(ORDER_AFTER_SALE_REOPEN_DENIED);
+        }
+        LocalDateTime until = now.plusDays(7);
+        tradeOrderMapper.updateById(new TradeOrderDO().setId(id).setAfterSaleReopenUntil(until));
+        TradeOrderLogUtils.setOrderInfo(id, order.getStatus(), order.getStatus(),
+                Map.of("until", LocalDateTimeUtil.formatNormal(until)));
+    }
+
+    @Override
     public void updateOrderItemWhenAfterSaleCreate(Long orderId, Long id, Long afterSaleId) {
-        tradeOrderMapper.selectByIdForUpdate(orderId);
+        TradeOrderDO order = tradeOrderMapper.selectByIdForUpdate(orderId);
+        if (order == null) {
+            throw exception(ORDER_NOT_FOUND);
+        }
+        if (!TradeOrderStatusEnum.havePaid(order.getStatus())) {
+            throw exception(AFTER_SALE_CREATE_FAIL_ORDER_STATUS_CANCELED);
+        }
+        // 申请可能在等待主订单锁时过期，按锁内读取的截止时间再次校验。
+        if (AfterSalePeriod.isExpired(order, LocalDateTime.now())) {
+            throw exception(AFTER_SALE_CREATE_FAIL_EXPIRED);
+        }
         // 更新订单项
         updateOrderItemAfterSaleStatus(id, TradeOrderItemAfterSaleStatusEnum.NONE.getStatus(),
                 TradeOrderItemAfterSaleStatusEnum.APPLY.getStatus(), afterSaleId);

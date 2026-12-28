@@ -12,6 +12,13 @@ import java.util.List;
 @Data
 public class TradeOrderDetailRespVO extends TradeOrderBaseVO {
 
+    @Schema(description = "当前售后申请截止时间")
+    private LocalDateTime afterSaleExpireTime;
+    @Schema(description = "管理员最近一次重新开放售后的截止时间")
+    private LocalDateTime afterSaleReopenUntil;
+    @Schema(description = "订单是否满足重新开放售后的业务条件")
+    private Boolean canReopenAfterSale;
+
     @Schema(description = "微信发货同步情况")
     private TradeOrderWechatShippingRespVO wechatShipping;
 

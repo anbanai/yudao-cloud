@@ -64,6 +64,9 @@ public class AppTradeOrderDetailRespVO {
     @Schema(description = "付款超时时间", requiredMode = Schema.RequiredMode.REQUIRED)
     private LocalDateTime payExpireTime;
 
+    @Schema(description = "已完成订单的售后申请截止时间")
+    private LocalDateTime afterSaleExpireTime;
+
     @Schema(description = "支付渠道", example = "wx_lite_pay")
     private String payChannelCode;
     @Schema(description = "支付渠道名", example = "微信小程序支付")

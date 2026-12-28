@@ -36,6 +36,7 @@ public interface ErrorCodeConstants {
     ErrorCode ORDER_RECEIVE_FAIL_DELIVERY_TYPE_NOT_PICK_UP = new ErrorCode(1_011_000_030, "交易订单自提失败，收货方式不是【用户自提】");
     ErrorCode ORDER_UPDATE_ADDRESS_FAIL_STATUS_NOT_DELIVERED = new ErrorCode(1_011_000_031, "交易订单修改收货地址失败，原因：订单不是【待发货】状态");
     ErrorCode ORDER_REMARK_LOCKED = new ErrorCode(1_011_000_053, "包裹已开始制单或订单状态已变更，无法修改备注");
+    ErrorCode ORDER_AFTER_SALE_REOPEN_DENIED = new ErrorCode(1_011_000_054, "仅售后期已过且有可申请商品的已完成订单才能重新开放售后");
     ErrorCode ORDER_UPDATE_ADDRESS_FAIL_SHIPMENT_STARTED = new ErrorCode(1_011_000_050, "已有运单或包裹已发货，不能修改收货地址");
     ErrorCode ORDER_UPDATE_PRICE_FAIL_STATUS = new ErrorCode(1_011_000_051, "仅待支付订单可以调价");
     ErrorCode ORDER_CREATE_FAIL_EXIST_UNPAID = new ErrorCode(1_011_000_032, "交易订单创建失败，原因：存在未付款订单");
@@ -63,6 +64,7 @@ public interface ErrorCodeConstants {
     ErrorCode AFTER_SALE_CREATE_FAIL_ORDER_STATUS_NO_PAID = new ErrorCode(1_011_000_103, "订单未支付，无法申请售后");
     ErrorCode AFTER_SALE_CREATE_FAIL_ORDER_STATUS_NO_DELIVERED = new ErrorCode(1_011_000_104, "订单未发货，无法申请【退货退款】售后");
     ErrorCode AFTER_SALE_CREATE_FAIL_ORDER_ITEM_APPLIED = new ErrorCode(1_011_000_105, "订单项已申请售后，无法重复申请");
+    ErrorCode AFTER_SALE_CREATE_FAIL_EXPIRED = new ErrorCode(1_011_000_130, "该订单已超过售后申请期限，如有需要请联系客服");
     ErrorCode AFTER_SALE_AUDIT_FAIL_STATUS_NOT_APPLY = new ErrorCode(1_011_000_106, "审批失败，售后状态不处于审批中");
     ErrorCode AFTER_SALE_UPDATE_STATUS_FAIL = new ErrorCode(1_011_000_107, "操作售后单失败，请刷新后重试");
     ErrorCode AFTER_SALE_DELIVERY_FAIL_STATUS_NOT_SELLER_AGREE = new ErrorCode(1_011_000_108, "退货失败，售后单状态不处于【待买家退货】");
