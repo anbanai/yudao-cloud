@@ -4,6 +4,7 @@ import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnShipmentDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleReturnShipmentMapper;
+import cn.iocoder.yudao.module.trade.enums.aftersale.AfterSaleWayEnum;
 import cn.iocoder.yudao.module.trade.enums.aftersale.ReturnShipmentFeePayerEnum;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -28,7 +29,8 @@ class AfterSaleReturnShipmentRefundTest {
         ReflectionTestUtils.setField(service, "afterSaleMapper", afterSaleMapper);
         ReflectionTestUtils.setField(service, "shipmentMapper", shipmentMapper);
 
-        AfterSaleDO afterSale = new AfterSaleDO().setId(10L).setRefundPrice(1_000);
+        AfterSaleDO afterSale = new AfterSaleDO().setId(10L).setWay(AfterSaleWayEnum.RETURN_AND_REFUND.getWay())
+                .setRefundPrice(1_000);
         AfterSaleReturnShipmentDO shipment = new AfterSaleReturnShipmentDO().setId(20L)
                 .setAfterSaleId(10L).setFeePayer(ReturnShipmentFeePayerEnum.BUYER_DEDUCT_REFUND.name())
                 .setActualFee(120);
@@ -47,5 +49,17 @@ class AfterSaleReturnShipmentRefundTest {
         service.applyRefundDeduction(afterSale);
         verify(shipmentMapper, never()).updateById(any(AfterSaleReturnShipmentDO.class));
         verify(afterSaleMapper, never()).updateById(any(AfterSaleDO.class));
+    }
+
+    @Test
+    void applyRefundDeduction_skipsExchangePickup() {
+        var service = new AfterSaleReturnShipmentServiceImpl();
+        ReflectionTestUtils.setField(service, "shipmentMapper", shipmentMapper);
+        var exchange = new AfterSaleDO().setId(10L).setWay(AfterSaleWayEnum.EXCHANGE.getWay()).setRefundPrice(0);
+
+        service.applyRefundDeduction(exchange);
+
+        verifyNoInteractions(shipmentMapper);
+        assertThat(exchange.getRefundPrice()).isZero();
     }
 }

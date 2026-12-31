@@ -112,7 +112,7 @@ class AfterSaleReturnShipmentSettingsTest {
     }
 
     @Test
-    void exchangePickupUsesMerchantMonthlyAccountForToPayShipment() {
+    void exchangePickupChargesTheMerchant() {
         var service = new AfterSaleReturnShipmentServiceImpl();
         var afterSale = new AfterSaleDO().setWay(AfterSaleWayEnum.EXCHANGE.getWay()).setApplyReason("商品质量问题");
 

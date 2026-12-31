@@ -27,6 +27,8 @@ import cn.iocoder.yudao.module.trade.service.logistics.TradeMerchantLogisticsCon
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderQueryService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -105,22 +107,30 @@ class AfterSaleReturnRecipientTest {
         assertThat(service.updateReturnRecipient(2L, 10L, recipient).detailAddress()).isEqualTo("本次退货仓");
     }
 
-    @Test
-    void retryUsesTheEditedRecipientInsteadOfTheFailedBookingAddress() {
-        claim.setReturnRecipientOverride(new AfterSaleDO.ReturnAddress().setName("新收件人")
+    @ParameterizedTest
+    @ValueSource(ints = {20, 30})
+    void retryUsesTheEditedRecipientAndPreservesMerchantBilling(int way) {
+        claim.setWay(way).setReturnRecipientOverride(new AfterSaleDO.ReturnAddress().setName("新收件人")
                 .setPhone("13800000000").setProvinceName("四川省").setCityName("成都市")
                 .setDistrictName("双流区").setDetailAddress("修改后的仓库"));
         when(provider.isAvailable()).thenReturn(true);
         when(claims.selectById(10L)).thenReturn(claim);
         when(claims.selectByIdForUpdate(10L)).thenReturn(claim);
-        var failed = new AfterSaleReturnShipmentDO().setId(5L).setStatus("CREATE_FAILED").setWarehouseAddress("旧仓库");
+        var failed = new AfterSaleReturnShipmentDO().setId(5L).setStatus("CREATE_FAILED").setWarehouseAddress("旧仓库")
+                .setProviderOrderNo("RET-1").setErrorCode("20036").setServiceCode("2")
+                .setFeePayer("MERCHANT").setMonthlyCard("merchant-card");
         when(shipments.selectByAfterSaleId(10L)).thenReturn(failed);
         when(shipments.selectByIdForUpdate(5L)).thenReturn(failed);
         when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         when(provider.create(any())).thenReturn(new ReturnShipmentProvider.Result("RET-2", "SF002", "PICKUP_PENDING", "{}"));
         when(shipments.update(any(AfterSaleReturnShipmentDO.class), any())).thenReturn(1);
 
-        assertThat(service.retry(10L).getWarehouseAddress()).isEqualTo("修改后的仓库");
+        var retried = service.retry(10L);
+        assertThat(retried.getWarehouseAddress()).isEqualTo("修改后的仓库");
+        assertThat(retried.getErrorCode()).isNull();
+        assertThat(retried.getWaybillNo()).isEqualTo("SF002");
+        assertThat(retried).extracting("serviceCode", "feePayer", "monthlyCard")
+                .containsExactly("2", "MERCHANT", "merchant-card");
     }
 
     @Test

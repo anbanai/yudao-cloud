@@ -260,7 +260,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
             throw exception(RETURN_SHIPMENT_ALREADY_EXISTS);
         }
         try {
-            ReturnShipmentProvider.Result result = returnShipmentProvider.create(shipment.setAfterSaleWay(afterSale.getWay()));
+            ReturnShipmentProvider.Result result = returnShipmentProvider.create(shipment);
             shipment.setProviderOrderNo(result.providerOrderNo()).setWaybillNo(result.waybillNo())
                     .setStatus(result.status()).setProviderResponse(StrUtil.maxLength(result.response(), 20_000))
                     .setEstimatedFee(result.estimatedFee() == null ? shipment.getEstimatedFee() : result.estimatedFee())
@@ -389,7 +389,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
         }
         AfterSaleReturnShipmentDO shipment = markRetryCreating(afterSaleId);
         try {
-            ReturnShipmentProvider.Result result = returnShipmentProvider.create(shipment.setAfterSaleWay(afterSale.getWay()));
+            ReturnShipmentProvider.Result result = returnShipmentProvider.create(shipment);
             shipment.setProviderOrderNo(result.providerOrderNo()).setWaybillNo(result.waybillNo())
                     .setStatus(result.status()).setProviderResponse(StrUtil.maxLength(result.response(), 20_000))
                     .setEstimatedFee(result.estimatedFee() == null ? shipment.getEstimatedFee() : result.estimatedFee())

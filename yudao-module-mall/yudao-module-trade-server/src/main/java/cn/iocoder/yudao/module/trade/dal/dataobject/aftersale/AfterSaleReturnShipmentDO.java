@@ -25,10 +25,6 @@ public class AfterSaleReturnShipmentDO extends TenantBaseDO {
 
     private Long id;
     private Long afterSaleId;
-    /** 创建及重试取件时从售后单传入，区分换货和普通退货的顺丰结算参数。 */
-    @TableField(exist = false)
-    @JsonIgnore
-    private Integer afterSaleWay;
     private Long merchantId;
     private Long accountId;
     private String serviceCode;
