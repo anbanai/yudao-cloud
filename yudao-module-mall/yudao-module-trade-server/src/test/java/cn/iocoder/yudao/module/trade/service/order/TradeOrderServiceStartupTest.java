@@ -8,13 +8,16 @@ import cn.iocoder.yudao.module.member.api.level.MemberLevelApi;
 import cn.iocoder.yudao.module.pay.api.order.PayOrderApi;
 import cn.iocoder.yudao.module.pay.api.refund.PayRefundApi;
 import cn.iocoder.yudao.module.product.api.comment.ProductCommentApi;
+import cn.iocoder.yudao.module.product.api.merchant.ProductMerchantApi;
 import cn.iocoder.yudao.module.product.api.sku.ProductSkuApi;
 import cn.iocoder.yudao.module.promotion.api.combination.CombinationRecordApi;
 import cn.iocoder.yudao.module.system.api.social.SocialClientApi;
 import cn.iocoder.yudao.module.trade.api.order.TradeOrderApiImpl;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.*;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderItemMapper;
+import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderLogMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderMapper;
+import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderReshipmentMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderSubMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradePurchaseLockMapper;
 import cn.iocoder.yudao.module.trade.dal.redis.no.TradeNoRedisDAO;
@@ -55,8 +58,9 @@ class TradeOrderServiceStartupTest {
             context.getDefaultListableBeanFactory().setAllowCircularReferences(true);
             context.register(TradeOrderApiImpl.class, TradeOrderUpdateServiceImpl.class,
                     TradeCombinationOrderHandler.class, TradeOrderQueryServiceImpl.class,
-                    LogisticsWaybillServiceImpl.class, AopConfiguration.class);
-            for (Class<?> type : List.of(TradeOrderMapper.class, TradeOrderItemMapper.class, TradeOrderSubMapper.class,
+                    TradeOrderReshipmentService.class, LogisticsWaybillServiceImpl.class, AopConfiguration.class);
+            for (Class<?> type : List.of(TradeOrderMapper.class, TradeOrderReshipmentMapper.class,
+                    TradeOrderLogMapper.class, ProductMerchantApi.class, TradeOrderItemMapper.class, TradeOrderSubMapper.class,
                     TradePurchaseLockMapper.class, TradeNoRedisDAO.class, MemberConfigApi.class,
                     TradeWechatShippingService.class, CartService.class, TradePriceService.class,
                     DeliveryExpressService.class, TradeMessageService.class, DeliveryPickUpStoreService.class,
@@ -73,6 +77,7 @@ class TradeOrderServiceStartupTest {
             }
             context.refresh();
 
+            assertThat(AopUtils.isAopProxy(context.getBean(TradeOrderReshipmentService.class))).isTrue();
             TradeOrderUpdateService updateService = context.getBean(TradeOrderUpdateService.class);
             assertThat(AopUtils.isAopProxy(updateService)).isTrue();
             assertThat(ReflectionTestUtils.getField(context.getBean(LogisticsWaybillService.class), "orderUpdateService"))

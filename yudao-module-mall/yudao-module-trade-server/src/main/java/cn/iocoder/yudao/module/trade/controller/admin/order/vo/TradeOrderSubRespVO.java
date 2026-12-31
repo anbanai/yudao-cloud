@@ -21,6 +21,7 @@ public class TradeOrderSubRespVO {
     private String buyerRemark;
     private String merchantRemark;
     private Boolean merchantRemarkEditable;
+    private Boolean canReship;
     private Integer status;
     private Integer productCount;
     private Integer totalPrice;

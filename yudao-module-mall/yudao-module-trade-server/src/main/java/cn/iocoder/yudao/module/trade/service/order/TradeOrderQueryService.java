@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleOrderShipmentRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderPageReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderFilterOptionsRespVO;
+import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderReshipmentRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderSummaryRespVO;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderPageReqVO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderDO;
@@ -119,6 +120,10 @@ public interface TradeOrderQueryService {
      * @return 物流轨迹数组
      */
     List<ExpressTrackRespDTO> getExpressTrackList(Long id, Long userId);
+
+    List<TradeOrderReshipmentRespVO> getReshipments(Long orderId);
+
+    List<ExpressTrackRespDTO> getReshipmentTrackList(Long orderId, Long userId, Long subOrderId, Long reshipmentId);
 
     List<ExpressTrackRespDTO> getPackageTrackList(Long orderId, Long userId, Long subOrderId);
 

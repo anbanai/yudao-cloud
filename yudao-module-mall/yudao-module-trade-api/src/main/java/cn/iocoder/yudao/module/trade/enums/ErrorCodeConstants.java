@@ -57,6 +57,10 @@ public interface ErrorCodeConstants {
     ErrorCode ORDER_DELIVERY_FAIL_LOGISTICS_NO_INVALID = new ErrorCode(1_011_000_047, "物流单号不能为空，且只能包含英文字母、数字和连字符");
     ErrorCode ORDER_COMMENT_FAIL_ITEM_AFTER_SALE = new ErrorCode(1_011_000_048, "商品正在售后或已退款，无法评价");
 
+    ErrorCode ORDER_RESHIPMENT_DENIED = new ErrorCode(1_011_000_055, "仅已发货或已完成的原快递包裹可以补寄");
+    ErrorCode ORDER_RESHIPMENT_DUPLICATE = new ErrorCode(1_011_000_056, "本订单中已存在该快递公司和单号：{}");
+    ErrorCode ORDER_RESHIPMENT_NOT_FOUND = new ErrorCode(1_011_000_057, "补寄包裹不存在或已撤销");
+
     // ========== After Sale 模块 1-011-000-100 ==========
     ErrorCode AFTER_SALE_NOT_FOUND = new ErrorCode(1_011_000_100, "售后单不存在");
     ErrorCode AFTER_SALE_CREATE_FAIL_REFUND_PRICE_ERROR = new ErrorCode(1_011_000_101, "申请退款金额错误");

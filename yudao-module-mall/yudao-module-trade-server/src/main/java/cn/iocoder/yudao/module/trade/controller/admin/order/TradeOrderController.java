@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.trade.service.aftersale.AfterSalePeriod;
 import cn.iocoder.yudao.module.trade.service.order.TradeWechatShippingService;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderLogService;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderQueryService;
+import cn.iocoder.yudao.module.trade.service.order.TradeOrderReshipmentService;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderUpdateService;
 import cn.iocoder.yudao.module.trade.service.logistics.LogisticsWaybillService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -60,6 +61,8 @@ public class TradeOrderController {
     private LogisticsWaybillService logisticsWaybillService;
     @Resource
     private TradeOrderQueryService tradeOrderQueryService;
+    @Resource
+    private TradeOrderReshipmentService reshipmentService;
     @Resource
     private TradeWechatShippingService tradeWechatShippingService;
     @Resource
@@ -187,7 +190,10 @@ public class TradeOrderController {
         result.setCombinationStatus(tradeOrderQueryService.getCombinationStatuses(List.of(order)).get(id));
         result.setAfterSaleExpireTime(AfterSalePeriod.deadline(order));
         result.setCanReopenAfterSale(AfterSalePeriod.canReopen(order, orderItems, LocalDateTime.now()));
-        result.setSubOrders(BeanUtils.toBean(subOrders, TradeOrderSubRespVO.class));
+        result.setReshipments(tradeOrderQueryService.getReshipments(id));
+        result.setCanReship(subOrders.isEmpty() && TradeOrderReshipmentService.canReship(order, null));
+        result.setSubOrders(convertList(subOrders, sub -> BeanUtils.toBean(sub, TradeOrderSubRespVO.class)
+                .setCanReship(TradeOrderReshipmentService.canReship(order, sub))));
         var editable = tradeOrderUpdateService.getEditableMerchantRemarkSubOrderIds(List.of(order), subOrders);
         result.getSubOrders().forEach(sub -> sub.setMerchantRemarkEditable(editable.contains(sub.getId())));
         List<TradeWechatShippingTaskDO> shippingTasks = tradeWechatShippingService.getTasks(id);
@@ -204,6 +210,30 @@ public class TradeOrderController {
     public CommonResult<List<?>> getOrderExpressTrackList(@RequestParam("id") Long id) {
         return success(TradeOrderConvert.INSTANCE.convertList02(
                 tradeOrderQueryService.getExpressTrackList(id)));
+    }
+
+    @PostMapping("/reshipment/create")
+    @Operation(summary = "批量登记补寄包裹")
+    @PreAuthorize("@ss.hasPermission('trade:order:update')")
+    public CommonResult<Boolean> createReshipments(@Valid @RequestBody TradeOrderReshipmentReqVO.Create request) {
+        reshipmentService.create(request);
+        return success(true);
+    }
+
+    @PutMapping("/reshipment/update")
+    @Operation(summary = "修改补寄运单")
+    @PreAuthorize("@ss.hasPermission('trade:order:update')")
+    public CommonResult<Boolean> updateReshipment(@Valid @RequestBody TradeOrderReshipmentReqVO.Update request) {
+        reshipmentService.update(request);
+        return success(true);
+    }
+
+    @DeleteMapping("/reshipment/delete")
+    @Operation(summary = "撤销补寄记录")
+    @PreAuthorize("@ss.hasPermission('trade:order:update')")
+    public CommonResult<Boolean> deleteReshipment(@RequestParam("orderId") Long orderId, @RequestParam("id") Long id) {
+        reshipmentService.delete(orderId, id);
+        return success(true);
     }
 
     @PutMapping("/delivery")

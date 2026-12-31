@@ -150,6 +150,7 @@ public class AppTradeOrderController {
         result.setCombinationStatus(tradeOrderQueryService.getCombinationStatuses(List.of(order)).get(id));
         fillAfterSaleEligibility(result.getStatus(), result.getCombinationStatus(), result.getAfterSaleExpireTime(), result.getItems());
         result.setSubOrders(numberParcels(subOrders));
+        result.setReshipments(tradeOrderQueryService.getReshipments(order.getId()));
         var editable = tradeOrderUpdateService.getEditableBuyerRemarkMerchantIds(order, subOrders);
         result.getSubOrders().forEach(sub -> sub.setBuyerRemarkEditable(editable.contains(sub.getMerchantId())));
         fillParcelCarriers(result.getSubOrders(), express);
@@ -186,7 +187,12 @@ public class AppTradeOrderController {
     @Operation(summary = "获得交易订单的物流轨迹")
     @Parameter(name = "id", description = "交易订单编号")
     public CommonResult<List<AppOrderExpressTrackRespDTO>> getOrderExpressTrackList(@RequestParam("id") Long id,
-            @RequestParam(value = "subOrderId", required = false) Long subOrderId) {
+            @RequestParam(value = "subOrderId", required = false) Long subOrderId,
+            @RequestParam(value = "reshipmentId", required = false) Long reshipmentId) {
+        if (reshipmentId != null) {
+            return success(TradeOrderConvert.INSTANCE.convertList02(
+                    tradeOrderQueryService.getReshipmentTrackList(id, getLoginUserId(), subOrderId, reshipmentId)));
+        }
         return success(TradeOrderConvert.INSTANCE.convertList02(
                 subOrderId == null ? tradeOrderQueryService.getExpressTrackList(id, getLoginUserId())
                         : tradeOrderQueryService.getPackageTrackList(id, getLoginUserId(), subOrderId)));

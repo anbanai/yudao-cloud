@@ -11,3 +11,5 @@ DELETE FROM trade_report_history;
 DELETE FROM trade_brokerage_user;
 DELETE FROM trade_brokerage_record;
 DELETE FROM "trade_brokerage_withdraw";
+DELETE FROM trade_order_reshipment;
+DELETE FROM trade_order_log;

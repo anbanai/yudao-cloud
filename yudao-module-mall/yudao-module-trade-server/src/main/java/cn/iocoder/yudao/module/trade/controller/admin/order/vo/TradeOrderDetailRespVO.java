@@ -12,6 +12,10 @@ import java.util.List;
 @Data
 public class TradeOrderDetailRespVO extends TradeOrderBaseVO {
 
+    @Schema(description = "历史未拆单订单是否允许补寄")
+    private Boolean canReship;
+    private List<TradeOrderReshipmentRespVO> reshipments;
+
     @Schema(description = "当前售后申请截止时间")
     private LocalDateTime afterSaleExpireTime;
     @Schema(description = "管理员最近一次重新开放售后的截止时间")

@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.trade.controller.admin.logistics.vo.LogisticsTrac
 import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleOrderShipmentRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderPageReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderFilterOptionsRespVO;
+import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderReshipmentRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.order.vo.TradeOrderSummaryRespVO;
 import cn.iocoder.yudao.module.trade.controller.app.order.vo.AppTradeOrderPageReqVO;
 import cn.iocoder.yudao.module.trade.convert.aftersale.AfterSaleConvert;
@@ -27,6 +28,7 @@ import cn.iocoder.yudao.module.trade.dal.mysql.logistics.MerchantShippingCardMap
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsWaybillMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderItemMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderMapper;
+import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderReshipmentMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.order.TradeOrderSubMapper;
 import cn.iocoder.yudao.module.trade.dal.redis.RedisKeyConstants;
 import cn.iocoder.yudao.module.trade.enums.delivery.DeliveryTypeEnum;
@@ -66,6 +68,8 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
 
     @Resource
     private TradeOrderMapper tradeOrderMapper;
+    @Resource
+    private TradeOrderReshipmentMapper reshipmentMapper;
     @Resource
     private TradeLogisticsWaybillMapper tradeLogisticsWaybillMapper;
     @Resource
@@ -315,6 +319,25 @@ public class TradeOrderQueryServiceImpl implements TradeOrderQueryService {
         }
         // 查询物流
         return getExpressTrackList(order);
+    }
+
+    @Override
+    public List<TradeOrderReshipmentRespVO> getReshipments(Long orderId) {
+        return reshipmentMapper.selectListByOrderId(orderId).stream().map(row -> new TradeOrderReshipmentRespVO(
+                row.getId(), row.getSubOrderId(), row.getLogisticsId(), row.getLogisticsName(), row.getLogisticsNo())).toList();
+    }
+
+    @Override
+    public List<ExpressTrackRespDTO> getReshipmentTrackList(Long orderId, Long userId, Long subOrderId, Long reshipmentId) {
+        TradeOrderDO order = tradeOrderMapper.selectByIdAndUserId(orderId, userId);
+        if (order == null) {
+            throw exception(ORDER_NOT_FOUND);
+        }
+        var row = reshipmentMapper.selectByOrderIdAndId(orderId, reshipmentId);
+        if (row == null || (subOrderId != null && !subOrderId.equals(row.getSubOrderId()))) {
+            throw exception(ORDER_NOT_FOUND);
+        }
+        return getExpressTrackList(orderId, row.getLogisticsId(), row.getLogisticsNo(), order.getReceiverMobile());
     }
 
     @Override
