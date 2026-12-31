@@ -120,6 +120,10 @@ public class AfterSaleController {
             var express = deliveryExpressService.getDeliveryExpress(afterSale.getLogisticsId());
             if (express != null) detail.setLogisticsName(express.getName());
         }
+        if (afterSale.getExchangeLogisticsId() != null) {
+            var express = deliveryExpressService.getDeliveryExpress(afterSale.getExchangeLogisticsId());
+            if (express != null) detail.setExchangeLogisticsName(express.getName());
+        }
         if (AfterSaleStatusEnum.WAIT_REFUND.getStatus().equals(afterSale.getStatus()) && afterSale.getPayRefundId() != null) {
             PayRefundRespDTO refund = payRefundApi.getRefund(afterSale.getPayRefundId()).getCheckedData();
             detail.setPayRefundStatus(refund == null ? null : refund.getStatus());
@@ -163,6 +167,15 @@ public class AfterSaleController {
     @PreAuthorize("@ss.hasPermission('trade:after-sale:receive')")
     public CommonResult<Boolean> receiveAfterSale(@RequestParam("id") Long id) {
         afterSaleService.receiveAfterSale(getLoginUserId(), id);
+        return success(true);
+    }
+
+    @PutMapping("/exchange-shipment")
+    @Operation(summary = "登记换货替换品运单")
+    @PreAuthorize("@ss.hasPermission('trade:after-sale:receive')")
+    public CommonResult<Boolean> registerExchangeShipment(@Valid @RequestBody AfterSaleExchangeShipmentReqVO reqVO) {
+        afterSaleService.registerExchangeShipment(getLoginUserId(), reqVO.getId(), reqVO.getLogisticsId(),
+                reqVO.getLogisticsNo(), null);
         return success(true);
     }
 

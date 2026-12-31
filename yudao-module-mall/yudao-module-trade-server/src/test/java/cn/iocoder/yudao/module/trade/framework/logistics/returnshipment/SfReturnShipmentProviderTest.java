@@ -50,7 +50,8 @@ class SfReturnShipmentProviderTest {
                 .thenReturn(JsonNodeFactory.instance.objectNode().put("waybillNo", "SF001"));
 
         var result = provider.create(new AfterSaleReturnShipmentDO().setAccountId(1L).setMerchantId(77L)
-                .setProviderOrderNo("RET-1").setMonthlyCard("CARD-1").setServiceCode(String.valueOf(product))
+                .setProviderOrderNo("RET-1").setMonthlyCard("CARD-1")
+                .setAfterSaleWay(20).setFeePayer("MERCHANT").setServiceCode(String.valueOf(product))
                 .setPickupMobile("13800000123")
                 .setPackageWeight(BigDecimal.ONE).setAppointmentTime(LocalDateTime.of(2027, 1, 3, 16, 25)));
 
@@ -72,6 +73,21 @@ class SfReturnShipmentProviderTest {
         assertThat(routeRegistration.getValue().path("attributeNo").asText()).isEqualTo("SF001");
         assertThat(routeRegistration.getValue().path("checkPhoneNo").asText()).isEqualTo("0123");
         assertThat(routeRegistration.getValue().has("trackingNumber")).isFalse();
+    }
+
+    @Test
+    void merchantPaidExchangePickupUsesTheConfiguredMonthlyCard() {
+        var provider = new SfReturnShipmentProvider();
+        var account = new TradeLogisticsAccountDO();
+        var shipment = new AfterSaleReturnShipmentDO().setProviderOrderNo("RET-EXCHANGE-1")
+                .setAfterSaleWay(30).setServiceCode("2").setFeePayer("MERCHANT").setMonthlyCard("CARD-1")
+                .setPackageWeight(BigDecimal.ONE);
+
+        JsonNode request = ReflectionTestUtils.invokeMethod(provider, "buildRequest", account, shipment);
+
+        assertThat(request.path("expressTypeId").intValue()).isEqualTo(2);
+        assertThat(request.path("payMethod").intValue()).isEqualTo(2);
+        assertThat(request.path("monthlyCard").asText()).isEqualTo("CARD-1");
     }
 
     @Test

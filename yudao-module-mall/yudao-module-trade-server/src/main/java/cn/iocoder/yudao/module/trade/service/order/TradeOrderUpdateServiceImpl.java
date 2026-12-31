@@ -1324,6 +1324,34 @@ public class TradeOrderUpdateServiceImpl implements TradeOrderUpdateService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateOrderItemWhenAfterSaleExchangeSuccess(Long orderId, Long id) {
+        TradeOrderDO order = tradeOrderMapper.selectByIdForUpdate(orderId);
+        if (order == null) {
+            throw exception(ORDER_NOT_FOUND);
+        }
+        updateOrderItemAfterSaleStatus(id, TradeOrderItemAfterSaleStatusEnum.APPLY.getStatus(),
+                TradeOrderItemAfterSaleStatusEnum.EXCHANGED.getStatus(), null);
+        TradeOrderItemDO orderItem = tradeOrderItemMapper.selectById(id);
+        if (orderItem == null || !orderId.equals(orderItem.getOrderId()) || orderItem.getSubOrderId() == null) {
+            return;
+        }
+        List<TradeOrderItemDO> subItems = tradeOrderItemMapper.selectListByOrderIdForUpdate(orderId).stream()
+                .filter(item -> orderItem.getSubOrderId().equals(item.getSubOrderId())).toList();
+        boolean applying = subItems.stream().anyMatch(item ->
+                TradeOrderItemAfterSaleStatusEnum.APPLY.getStatus().equals(item.getAfterSaleStatus()));
+        boolean allExchanged = !subItems.isEmpty() && subItems.stream().allMatch(item ->
+                TradeOrderItemAfterSaleStatusEnum.EXCHANGED.getStatus().equals(item.getAfterSaleStatus()));
+        boolean allRefunded = !subItems.isEmpty() && subItems.stream().allMatch(item ->
+                TradeOrderItemAfterSaleStatusEnum.SUCCESS.getStatus().equals(item.getAfterSaleStatus()));
+        tradeOrderSubMapper.updateById(new TradeOrderSubDO().setId(orderItem.getSubOrderId())
+                .setAfterSaleStatus(applying ? TradeOrderItemAfterSaleStatusEnum.APPLY.getStatus()
+                        : allExchanged ? TradeOrderItemAfterSaleStatusEnum.EXCHANGED.getStatus()
+                        : allRefunded ? TradeOrderItemAfterSaleStatusEnum.SUCCESS.getStatus()
+                        : TradeOrderItemAfterSaleStatusEnum.NONE.getStatus()));
+    }
+
+    @Override
     public void updateOrderItemWhenAfterSaleCancel(Long orderId, Long id) {
         tradeOrderMapper.selectByIdForUpdate(orderId);
         // 更新订单项

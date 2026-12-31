@@ -36,6 +36,10 @@ public enum AfterSaleStatusEnum implements ArrayValuable<Integer> {
      * 卖家已收货，等待平台退款；等待退款【等待退款】
      */
     WAIT_REFUND(40, "等待平台退款", "商家收货"), // 有赞的状态提示：无（有赞无该状态）
+    /** 旧件已收，等待商家寄出同 SKU 替换品。 */
+    WAIT_EXCHANGE_SHIPMENT(41, "待商家寄出", "商家确认收到退货"),
+    /** 商家已登记替换品运单，等待买家收货。 */
+    WAIT_EXCHANGE_RECEIVE(42, "待买家收货", "商家登记换货运单"),
     /**
      * 完成退款【退款成功】
      */
@@ -65,7 +69,9 @@ public enum AfterSaleStatusEnum implements ArrayValuable<Integer> {
             APPLY.getStatus(),
             SELLER_AGREE.getStatus(),
             BUYER_DELIVERY.getStatus(),
-            WAIT_REFUND.getStatus()
+            WAIT_REFUND.getStatus(),
+            WAIT_EXCHANGE_SHIPMENT.getStatus(),
+            WAIT_EXCHANGE_RECEIVE.getStatus()
     );
 
     /**

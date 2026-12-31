@@ -215,4 +215,13 @@ public class AfterSaleDO extends BaseDO {
      */
     private String receiveReason;
 
+    /** 换货替换品承运商编号，独立于退货物流保存。 */
+    private Long exchangeLogisticsId;
+    /** 换货替换品运单号。 */
+    private String exchangeLogisticsNo;
+    /** 商家登记换货运单时间。 */
+    private LocalDateTime exchangeDeliveryTime;
+    /** 买家确认收到换货商品时间。 */
+    private LocalDateTime exchangeReceiveTime;
+
 }

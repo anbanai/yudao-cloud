@@ -6195,3 +6195,8 @@ COMMIT;
 DROP SEQUENCE IF EXISTS yudao_demo03_student_seq;
 CREATE SEQUENCE yudao_demo03_student_seq
     START 10;
+
+INSERT INTO system_dict_data (id, sort, label, value, dict_type, status, color_type, css_class, remark, creator, create_time, updater, update_time, deleted) VALUES (1061122, 30, '换货', '30', 'trade_after_sale_way', 0, 'warning', '', '交易售后的方式 - 换货', '1', '2026-12-28 21:30:00', '1', '2026-12-28 21:30:00', '0');
+INSERT INTO system_dict_data (id, sort, label, value, dict_type, status, color_type, css_class, remark, creator, create_time, updater, update_time, deleted) VALUES (1061123, 41, '待商家寄出', '41', 'trade_after_sale_status', 0, 'warning', '', '交易售后状态 - 待商家寄出换货商品', '1', '2026-12-28 21:30:00', '1', '2026-12-28 21:30:00', '0');
+INSERT INTO system_dict_data (id, sort, label, value, dict_type, status, color_type, css_class, remark, creator, create_time, updater, update_time, deleted) VALUES (1061124, 42, '待买家收货', '42', 'trade_after_sale_status', 0, 'primary', '', '交易售后状态 - 待买家确认换货收货', '1', '2026-12-28 21:30:00', '1', '2026-12-28 21:30:00', '0');
+INSERT INTO system_dict_data (id, sort, label, value, dict_type, status, color_type, css_class, remark, creator, create_time, updater, update_time, deleted) VALUES (1061125, 30, '已换货', '30', 'trade_order_item_after_sale_status', 0, 'success', '', '交易订单项的售后状态 - 已换货', '1', '2026-12-28 21:30:00', '1', '2026-12-28 21:30:00', '0');

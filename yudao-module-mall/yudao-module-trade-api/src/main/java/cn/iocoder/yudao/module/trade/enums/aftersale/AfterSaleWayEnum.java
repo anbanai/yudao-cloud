@@ -16,7 +16,8 @@ import java.util.Arrays;
 public enum AfterSaleWayEnum implements ArrayValuable<Integer> {
 
     REFUND(10, "仅退款"),
-    RETURN_AND_REFUND(20, "退货退款");
+    RETURN_AND_REFUND(20, "退货退款"),
+    EXCHANGE(30, "换货");
 
     public static final Integer[] ARRAYS = Arrays.stream(values()).map(AfterSaleWayEnum::getWay).toArray(Integer[]::new);
 

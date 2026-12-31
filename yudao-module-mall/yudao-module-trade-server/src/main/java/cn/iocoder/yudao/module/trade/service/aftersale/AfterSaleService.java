@@ -97,6 +97,15 @@ public interface AfterSaleService {
     void receiveAfterSale(Long userId, Long id);
     void receiveAfterSale(Long userId, Long id, Long merchantId);
 
+    /** 商家登记换货替换品的线下运单。 */
+    void registerExchangeShipment(Long userId, Long id, Long logisticsId, String logisticsNo, Long merchantId);
+
+    /** 买家确认收到换货替换品。 */
+    void receiveExchangeAfterSale(Long userId, Long id);
+
+    /** 按商家登记发货时间自动完成超时未确认的换货。 */
+    int autoReceiveExchangeAfterSale();
+
     /**
      * 【管理员】拒绝收货
      *

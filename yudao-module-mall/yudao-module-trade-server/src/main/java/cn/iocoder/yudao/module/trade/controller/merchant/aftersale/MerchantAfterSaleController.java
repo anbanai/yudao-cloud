@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleDetailRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleDisagreeReqVO;
+import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleExchangeShipmentReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSalePageReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleRefuseReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleRespPageItemVO;
@@ -19,6 +20,7 @@ import cn.iocoder.yudao.module.trade.framework.merchant.MerchantSecurityService;
 import cn.iocoder.yudao.module.trade.service.aftersale.AfterSaleLogService;
 import cn.iocoder.yudao.module.trade.service.aftersale.AfterSaleService;
 import cn.iocoder.yudao.module.trade.service.order.TradeOrderQueryService;
+import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
@@ -52,6 +54,8 @@ public class MerchantAfterSaleController {
     private TradeOrderSubMapper orderSubMapper;
     @Resource
     private MerchantSecurityService merchantSecurityService;
+    @Resource
+    private DeliveryExpressService deliveryExpressService;
 
     @GetMapping("/page")
     @Operation(summary = "获得我的售后分页")
@@ -72,6 +76,10 @@ public class MerchantAfterSaleController {
         MerchantAfterSaleDetailRespVO result = new MerchantAfterSaleDetailRespVO();
         result.setId(afterSale.getId());
         result.setAfterSale(AfterSaleConvert.INSTANCE.convert02(afterSale));
+        if (afterSale.getExchangeLogisticsId() != null) {
+            var express = deliveryExpressService.getDeliveryExpress(afterSale.getExchangeLogisticsId());
+            if (express != null) result.getAfterSale().setExchangeLogisticsName(express.getName());
+        }
         result.setSubOrder(BeanUtils.toBean(subOrder, TradeOrderSubRespVO.class));
         result.setOrderItem(AfterSaleConvert.INSTANCE.convert02(orderItem));
         result.setLogs(AfterSaleConvert.INSTANCE.convertList1(afterSaleLogService.getAfterSaleLogList(id)));
@@ -102,6 +110,16 @@ public class MerchantAfterSaleController {
         Long merchantId = merchantSecurityService.requireOperatingMerchantId();
         requireOwnedAfterSale(id, merchantId);
         afterSaleService.receiveAfterSale(merchantSecurityService.requireMerchantAccountId(), id, merchantId);
+        return success(true);
+    }
+
+    @PutMapping("/exchange-shipment")
+    @Operation(summary = "登记换货替换品运单")
+    public CommonResult<Boolean> registerExchangeShipment(@Valid @RequestBody AfterSaleExchangeShipmentReqVO reqVO) {
+        Long merchantId = merchantSecurityService.requireOperatingMerchantId();
+        requireOwnedAfterSale(reqVO.getId(), merchantId);
+        afterSaleService.registerExchangeShipment(merchantSecurityService.requireMerchantAccountId(), reqVO.getId(),
+                reqVO.getLogisticsId(), reqVO.getLogisticsNo(), merchantId);
         return success(true);
     }
 

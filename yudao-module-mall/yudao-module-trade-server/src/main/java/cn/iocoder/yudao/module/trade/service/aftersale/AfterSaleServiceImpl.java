@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.promotion.api.combination.CombinationRecordApi;
 import cn.iocoder.yudao.module.promotion.api.combination.dto.CombinationRecordRespDTO;
 import cn.iocoder.yudao.module.promotion.enums.combination.CombinationRecordStatusEnum;
 import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleDisagreeReqVO;
+import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleOrderShipmentRespVO;
 import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSalePageReqVO;
 import cn.iocoder.yudao.module.trade.controller.admin.aftersale.vo.AfterSaleRefuseReqVO;
 import cn.iocoder.yudao.module.trade.controller.app.aftersale.vo.AppAfterSaleCreateReqVO;
@@ -58,6 +59,8 @@ import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDateTime;
 import java.util.List;
+
+import static cn.iocoder.yudao.framework.common.util.date.LocalDateTimeUtils.minusTime;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString;
@@ -159,10 +162,11 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         if (!TradeOrderItemAfterSaleStatusEnum.isNone(orderItem.getAfterSaleStatus())) {
             throw exception(AFTER_SALE_CREATE_FAIL_ORDER_ITEM_APPLIED);
         }
-        // 商品售后按整行回补库存及积分，申请金额须与该行实付一致。
+        boolean exchange = AfterSaleWayEnum.EXCHANGE.getWay().equals(createReqVO.getWay());
+        // 退款售后金额对应订单行实付，换货无退款或补款。
         int payPrice = orderItem.getPayPrice();
         int refundPrice = createReqVO.getRefundPrice();
-        if (refundPrice < 0 || refundPrice != payPrice) {
+        if (refundPrice < 0 || (exchange ? refundPrice != 0 : refundPrice != payPrice)) {
             throw exception(AFTER_SALE_CREATE_FAIL_REFUND_PRICE_ERROR);
         }
 
@@ -182,11 +186,21 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         if (!TradeOrderStatusEnum.havePaid(order.getStatus())) {
             throw exception(AFTER_SALE_CREATE_FAIL_ORDER_STATUS_NO_PAID);
         }
-        // 如果是【退货退款】的情况，需要额外校验是否发货
+        // 退货退款需已发货，换货还要求原商品已经签收。
         Integer fulfillmentStatus = orderItem.getSubOrderId() == null ? order.getStatus() : orderItem.getSubOrderStatus();
-        if (createReqVO.getWay().equals(AfterSaleWayEnum.RETURN_AND_REFUND.getWay())
+        if (AfterSaleWayEnum.RETURN_AND_REFUND.getWay().equals(createReqVO.getWay())
                 && !TradeOrderStatusEnum.haveDelivered(fulfillmentStatus)) {
             throw exception(AFTER_SALE_CREATE_FAIL_ORDER_STATUS_NO_DELIVERED);
+        }
+        if (exchange) {
+            if (!TradeOrderStatusEnum.haveDelivered(fulfillmentStatus)) {
+                throw exception(AFTER_SALE_CREATE_FAIL_ORDER_STATUS_NO_DELIVERED);
+            }
+            var shipment = tradeOrderQueryService.getAfterSaleOrderShipment(order, orderItem, true);
+            if (shipment == null || (shipment.getReceiveTime() == null
+                    && !AfterSaleOrderShipmentRespVO.TRACK_SIGNED.equals(shipment.getTrackStatus()))) {
+                throw exception(AFTER_SALE_CREATE_FAIL_ORDER_ITEM_NOT_RECEIVED);
+            }
         }
         // 如果是拼团订单，则进行中不允许售后
         if (TradeOrderTypeEnum.isCombination(order.getType())) {
@@ -216,6 +230,9 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         tradeOrderUpdateService.updateOrderItemWhenAfterSaleCreate(orderItem.getOrderId(), orderItem.getId(), afterSale.getId());
 
         // 记录售后日志
+        if (AfterSaleWayEnum.EXCHANGE.getWay().equals(afterSale.getWay())) {
+            AfterSaleLogUtils.setAfterSaleOperateType(AfterSaleOperateTypeEnum.MEMBER_EXCHANGE_CREATE);
+        }
         AfterSaleLogUtils.setAfterSaleInfo(afterSale.getId(), null,
                 AfterSaleStatusEnum.APPLY.getStatus());
         return afterSale;
@@ -270,6 +287,9 @@ public class AfterSaleServiceImpl implements AfterSaleService {
 
         Integer newStatus = approveAfterSale(afterSale, userId, merchantId);
         // 记录售后日志
+        if (AfterSaleWayEnum.EXCHANGE.getWay().equals(afterSale.getWay())) {
+            AfterSaleLogUtils.setAfterSaleOperateType(AfterSaleOperateTypeEnum.ADMIN_AGREE_EXCHANGE_APPLY);
+        }
         AfterSaleLogUtils.setAfterSaleInfo(afterSale.getId(), afterSale.getStatus(), newStatus);
     }
 
@@ -307,6 +327,9 @@ public class AfterSaleServiceImpl implements AfterSaleService {
                 .setAuditReason(auditReqVO.getAuditReason()));
 
         // 记录售后日志
+        if (AfterSaleWayEnum.EXCHANGE.getWay().equals(afterSale.getWay())) {
+            AfterSaleLogUtils.setAfterSaleOperateType(AfterSaleOperateTypeEnum.ADMIN_DISAGREE_EXCHANGE_APPLY);
+        }
         AfterSaleLogUtils.setAfterSaleInfo(afterSale.getId(), afterSale.getStatus(), newStatus);
 
         // 更新交易订单项的售后状态为【未申请】
@@ -362,6 +385,9 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         if (ObjectUtil.notEqual(afterSale.getStatus(), AfterSaleStatusEnum.SELLER_AGREE.getStatus())) {
             throw exception(AFTER_SALE_DELIVERY_FAIL_STATUS_NOT_SELLER_AGREE);
         }
+        if (ObjectUtil.equal(afterSale.getWay(), AfterSaleWayEnum.EXCHANGE.getWay())) {
+            throw exception(AFTER_SALE_DELIVERY_FAIL_STATUS_NOT_SELLER_AGREE);
+        }
         // Keep the legacy manual-delivery fallback mutually exclusive with an active
         // provider shipment. Once a provider order is creating, unknown, picked up,
         // or delivered, accepting another waybill would create two return flows.
@@ -406,6 +432,15 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         // 校验售后单存在，并状态为已退货
         AfterSaleDO afterSale = validateAfterSaleReceivable(id, merchantId);
 
+        if (ObjectUtil.equal(afterSale.getWay(), AfterSaleWayEnum.EXCHANGE.getWay())) {
+            updateAfterSaleStatus(afterSale.getId(), AfterSaleStatusEnum.BUYER_DELIVERY.getStatus(), merchantId,
+                    new AfterSaleDO().setStatus(AfterSaleStatusEnum.WAIT_EXCHANGE_SHIPMENT.getStatus())
+                            .setReceiveTime(LocalDateTime.now()));
+            AfterSaleLogUtils.setAfterSaleOperateType(AfterSaleOperateTypeEnum.ADMIN_EXCHANGE_RECEIVE);
+            AfterSaleLogUtils.setAfterSaleInfo(afterSale.getId(), afterSale.getStatus(),
+                    AfterSaleStatusEnum.WAIT_EXCHANGE_SHIPMENT.getStatus());
+            return;
+        }
         // 更新售后单的状态
         updateAfterSaleStatus(afterSale.getId(), AfterSaleStatusEnum.BUYER_DELIVERY.getStatus(), merchantId, new AfterSaleDO()
                 .setStatus(AfterSaleStatusEnum.WAIT_REFUND.getStatus()).setReceiveTime(LocalDateTime.now()));
@@ -472,7 +507,8 @@ public class AfterSaleServiceImpl implements AfterSaleService {
         if (ObjectUtil.notEqual(afterSale.getStatus(), AfterSaleStatusEnum.BUYER_DELIVERY.getStatus())) {
             throw exception(AFTER_SALE_CONFIRM_FAIL_STATUS_NOT_BUYER_DELIVERY);
         }
-        if (ObjectUtil.equal(afterSale.getWay(), AfterSaleWayEnum.RETURN_AND_REFUND.getWay())) {
+        if (ObjectUtils.equalsAny(afterSale.getWay(), AfterSaleWayEnum.RETURN_AND_REFUND.getWay(),
+                AfterSaleWayEnum.EXCHANGE.getWay())) {
             var shipment = returnShipmentMapper.selectByAfterSaleId(id);
             boolean manualWaybillSubmitted = afterSale.getLogisticsId() != null
                     && StrUtil.isNotBlank(afterSale.getLogisticsNo());
@@ -482,6 +518,95 @@ public class AfterSaleServiceImpl implements AfterSaleService {
             }
         }
         return afterSale;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void registerExchangeShipment(Long userId, Long id, Long logisticsId, String logisticsNo,
+                                         Long merchantId) {
+        AfterSaleDO afterSale = tradeAfterSaleMapper.selectByIdForUpdate(id);
+        if (afterSale == null || (merchantId != null
+                && tradeAfterSaleMapper.selectByIdAndMerchantId(id, merchantId) == null)) {
+            throw exception(AFTER_SALE_NOT_FOUND);
+        }
+        if (!ObjectUtil.equal(afterSale.getWay(), AfterSaleWayEnum.EXCHANGE.getWay())
+                || !ObjectUtil.equal(afterSale.getStatus(), AfterSaleStatusEnum.WAIT_EXCHANGE_SHIPMENT.getStatus())) {
+            throw exception(AFTER_SALE_EXCHANGE_SHIPMENT_FAIL_STATUS);
+        }
+        var express = deliveryExpressService.validateDeliveryExpress(logisticsId);
+        int updated = merchantId == null
+                ? tradeAfterSaleMapper.updateByIdAndStatus(id, AfterSaleStatusEnum.WAIT_EXCHANGE_SHIPMENT.getStatus(),
+                        new AfterSaleDO().setStatus(AfterSaleStatusEnum.WAIT_EXCHANGE_RECEIVE.getStatus())
+                                .setExchangeLogisticsId(logisticsId).setExchangeLogisticsNo(logisticsNo.trim())
+                                .setExchangeDeliveryTime(LocalDateTime.now()))
+                : tradeAfterSaleMapper.updateByIdAndStatusAndMerchantId(id,
+                        AfterSaleStatusEnum.WAIT_EXCHANGE_SHIPMENT.getStatus(), merchantId,
+                        new AfterSaleDO().setStatus(AfterSaleStatusEnum.WAIT_EXCHANGE_RECEIVE.getStatus())
+                                .setExchangeLogisticsId(logisticsId).setExchangeLogisticsNo(logisticsNo.trim())
+                                .setExchangeDeliveryTime(LocalDateTime.now()));
+        if (updated == 0) {
+            throw exception(AFTER_SALE_UPDATE_STATUS_FAIL);
+        }
+        afterSaleLogService.createAfterSaleLog(new AfterSaleLogCreateReqBO().setUserId(userId)
+                .setUserType(merchantId == null ? UserTypeEnum.ADMIN.getValue() : UserTypeEnum.MERCHANT.getValue())
+                .setAfterSaleId(id).setBeforeStatus(afterSale.getStatus())
+                .setAfterStatus(AfterSaleStatusEnum.WAIT_EXCHANGE_RECEIVE.getStatus())
+                .setOperateType(AfterSaleOperateTypeEnum.ADMIN_EXCHANGE_SHIPMENT.getType())
+                .setContent(StrUtil.format("商家已登记换货运单：{} / {}", express.getName(), logisticsNo.trim())));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    @AfterSaleLog(operateType = AfterSaleOperateTypeEnum.MEMBER_EXCHANGE_RECEIVE)
+    public void receiveExchangeAfterSale(Long userId, Long id) {
+        completeExchangeReceipt(id, userId);
+    }
+
+    @Override
+    public int autoReceiveExchangeAfterSale() {
+        LocalDateTime cutoff = minusTime(tradeOrderProperties.getReceiveExpireTime());
+        List<AfterSaleDO> expired = tradeAfterSaleMapper.selectExchangeWaitingReceiptBefore(
+                AfterSaleWayEnum.EXCHANGE.getWay(), AfterSaleStatusEnum.WAIT_EXCHANGE_RECEIVE.getStatus(), cutoff);
+        int count = 0;
+        for (AfterSaleDO afterSale : expired) {
+            try {
+                new TransactionTemplate(transactionManager).executeWithoutResult(transaction ->
+                        completeExchangeReceipt(afterSale.getId(), null));
+                count++;
+            } catch (RuntimeException exception) {
+                log.error("[autoReceiveExchangeAfterSale][exchange after-sale {} failed]", afterSale.getId(), exception);
+            }
+        }
+        return count;
+    }
+
+    private void completeExchangeReceipt(Long id, Long userId) {
+        AfterSaleDO afterSale = tradeAfterSaleMapper.selectByIdForUpdate(id);
+        if (afterSale == null || (userId != null && !ObjectUtil.equal(afterSale.getUserId(), userId))) {
+            throw exception(AFTER_SALE_NOT_FOUND);
+        }
+        if (!ObjectUtil.equal(afterSale.getWay(), AfterSaleWayEnum.EXCHANGE.getWay())) {
+            throw exception(AFTER_SALE_EXCHANGE_RECEIVE_FAIL_STATUS);
+        }
+        if (ObjectUtil.equal(afterSale.getStatus(), AfterSaleStatusEnum.COMPLETE.getStatus())
+                && afterSale.getExchangeReceiveTime() != null) {
+            return;
+        }
+        if (!ObjectUtil.equal(afterSale.getStatus(), AfterSaleStatusEnum.WAIT_EXCHANGE_RECEIVE.getStatus())
+                || StrUtil.isBlank(afterSale.getExchangeLogisticsNo())) {
+            throw exception(AFTER_SALE_EXCHANGE_RECEIVE_FAIL_STATUS);
+        }
+        LocalDateTime receivedAt = LocalDateTime.now();
+        updateAfterSaleStatus(id, AfterSaleStatusEnum.WAIT_EXCHANGE_RECEIVE.getStatus(), new AfterSaleDO()
+                .setStatus(AfterSaleStatusEnum.COMPLETE.getStatus()).setExchangeReceiveTime(receivedAt));
+        tradeOrderUpdateService.updateOrderItemWhenAfterSaleExchangeSuccess(afterSale.getOrderId(),
+                afterSale.getOrderItemId());
+        if (userId == null) {
+            createSystemAfterSaleLog(afterSale, afterSale.getStatus(), AfterSaleStatusEnum.COMPLETE.getStatus(),
+                    AfterSaleOperateTypeEnum.SYSTEM_AUTO_EXCHANGE_COMPLETE);
+        } else {
+            AfterSaleLogUtils.setAfterSaleInfo(id, afterSale.getStatus(), AfterSaleStatusEnum.COMPLETE.getStatus());
+        }
     }
 
     @Override
@@ -689,7 +814,8 @@ public class AfterSaleServiceImpl implements AfterSaleService {
     }
 
     private boolean hasActiveReturnShipment(AfterSaleDO afterSale) {
-        if (!ObjectUtil.equal(afterSale.getWay(), AfterSaleWayEnum.RETURN_AND_REFUND.getWay())) {
+        if (!ObjectUtils.equalsAny(afterSale.getWay(), AfterSaleWayEnum.RETURN_AND_REFUND.getWay(),
+                AfterSaleWayEnum.EXCHANGE.getWay())) {
             return false;
         }
         var shipment = returnShipmentMapper.selectByAfterSaleId(afterSale.getId());
@@ -714,6 +840,9 @@ public class AfterSaleServiceImpl implements AfterSaleService {
                 .setStatus(AfterSaleStatusEnum.BUYER_CANCEL.getStatus()));
 
         // 记录售后日志
+        if (AfterSaleWayEnum.EXCHANGE.getWay().equals(afterSale.getWay())) {
+            AfterSaleLogUtils.setAfterSaleOperateType(AfterSaleOperateTypeEnum.MEMBER_CANCEL_EXCHANGE);
+        }
         AfterSaleLogUtils.setAfterSaleInfo(afterSale.getId(), afterSale.getStatus(),
                 AfterSaleStatusEnum.BUYER_CANCEL.getStatus());
 

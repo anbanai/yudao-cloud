@@ -7943,3 +7943,8 @@ CREATE TABLE IF NOT EXISTS `product_merchant_application_terms` (
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_merchant_terms_tenant_revision` (`tenant_id`, `revision`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商家入驻协议发布记录';
+
+INSERT INTO `system_dict_data` (`id`, `sort`, `label`, `value`, `dict_type`, `status`, `color_type`, `css_class`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`) VALUES (1337, 30, '换货', '30', 'trade_after_sale_way', 0, 'warning', '', '交易售后的方式 - 换货', '1', '2026-12-28 21:30:00', '1', '2026-12-28 21:30:00', b'0');
+INSERT INTO `system_dict_data` (`id`, `sort`, `label`, `value`, `dict_type`, `status`, `color_type`, `css_class`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`) VALUES (1338, 41, '待商家寄出', '41', 'trade_after_sale_status', 0, 'warning', '', '交易售后状态 - 待商家寄出换货商品', '1', '2026-12-28 21:30:00', '1', '2026-12-28 21:30:00', b'0');
+INSERT INTO `system_dict_data` (`id`, `sort`, `label`, `value`, `dict_type`, `status`, `color_type`, `css_class`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`) VALUES (1339, 42, '待买家收货', '42', 'trade_after_sale_status', 0, 'primary', '', '交易售后状态 - 待买家确认换货收货', '1', '2026-12-28 21:30:00', '1', '2026-12-28 21:30:00', b'0');
+INSERT INTO `system_dict_data` (`id`, `sort`, `label`, `value`, `dict_type`, `status`, `color_type`, `css_class`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`) VALUES (1340, 30, '已换货', '30', 'trade_order_item_after_sale_status', 0, 'success', '', '交易订单项的售后状态 - 已换货', '1', '2026-12-28 21:30:00', '1', '2026-12-28 21:30:00', b'0');

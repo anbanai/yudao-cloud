@@ -194,6 +194,9 @@ public interface TradeOrderUpdateService {
      */
     void updateOrderItemWhenAfterSaleSuccess(@NotNull Long orderId, @NotNull Long id, @NotNull Integer refundPrice);
 
+    /** 换货完成只更新订单项售后终态，不执行退款、积分、库存或订单取消逻辑。 */
+    void updateOrderItemWhenAfterSaleExchangeSuccess(@NotNull Long orderId, @NotNull Long id);
+
     /**
      * 当售后取消（用户取消、管理员驳回、管理员拒绝收货）后，更新交易订单项的售后状态
      *

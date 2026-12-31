@@ -94,6 +94,9 @@ public interface ErrorCodeConstants {
     ErrorCode RETURN_SHIPMENT_REFUND_FEE_EXCEEDS_REFUND = new ErrorCode(1_011_000_124, "退货运费超过可退款金额，暂不能退款");
     ErrorCode RETURN_SHIPMENT_ORIGINAL_PARCEL_NOT_RECEIVED = new ErrorCode(1_011_000_128, "原包裹签收后才可预约上门取件");
     ErrorCode RETURN_SHIPMENT_ORIGINAL_PARCEL_RETURNING = new ErrorCode(1_011_000_129, "原包裹已走原单退回，请通过原运单跟进，无需另约取件");
+    ErrorCode AFTER_SALE_CREATE_FAIL_ORDER_ITEM_NOT_RECEIVED = new ErrorCode(1_011_000_131, "订单商品签收后才可申请换货");
+    ErrorCode AFTER_SALE_EXCHANGE_SHIPMENT_FAIL_STATUS = new ErrorCode(1_011_000_132, "仅商家确认收到旧件后才能登记换货运单");
+    ErrorCode AFTER_SALE_EXCHANGE_RECEIVE_FAIL_STATUS = new ErrorCode(1_011_000_133, "仅待买家收货的换货售后可确认收货");
 
     // ========== Cart 模块 1-011-002-000 ==========
     ErrorCode CARD_ITEM_NOT_FOUND = new ErrorCode(1_011_002_000, "购物车项不存在");

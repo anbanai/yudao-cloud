@@ -13919,3 +13919,8 @@ GO
 COMMIT
 GO
 -- @formatter:on
+
+INSERT INTO system_dict_data (id, sort, label, value, dict_type, status, color_type, css_class, remark, creator, create_time, updater, update_time, deleted) VALUES (3450, 30, N'换货', N'30', N'trade_after_sale_way', 0, N'warning', N'', N'交易售后的方式 - 换货', N'1', N'2026-12-28 21:30:00', N'1', N'2026-12-28 21:30:00', N'0');
+INSERT INTO system_dict_data (id, sort, label, value, dict_type, status, color_type, css_class, remark, creator, create_time, updater, update_time, deleted) VALUES (3451, 41, N'待商家寄出', N'41', N'trade_after_sale_status', 0, N'warning', N'', N'交易售后状态 - 待商家寄出换货商品', N'1', N'2026-12-28 21:30:00', N'1', N'2026-12-28 21:30:00', N'0');
+INSERT INTO system_dict_data (id, sort, label, value, dict_type, status, color_type, css_class, remark, creator, create_time, updater, update_time, deleted) VALUES (3452, 42, N'待买家收货', N'42', N'trade_after_sale_status', 0, N'primary', N'', N'交易售后状态 - 待买家确认换货收货', N'1', N'2026-12-28 21:30:00', N'1', N'2026-12-28 21:30:00', N'0');
+INSERT INTO system_dict_data (id, sort, label, value, dict_type, status, color_type, css_class, remark, creator, create_time, updater, update_time, deleted) VALUES (3453, 30, N'已换货', N'30', N'trade_order_item_after_sale_status', 0, N'success', N'', N'交易订单项的售后状态 - 已换货', N'1', N'2026-12-28 21:30:00', N'1', N'2026-12-28 21:30:00', N'0');

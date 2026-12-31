@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleMapper;
 import cn.iocoder.yudao.module.trade.dal.mysql.aftersale.AfterSaleReturnShipmentMapper;
 import cn.iocoder.yudao.module.trade.enums.aftersale.AfterSaleStatusEnum;
 import cn.iocoder.yudao.module.trade.enums.aftersale.AfterSaleWayEnum;
+import cn.iocoder.yudao.module.trade.enums.aftersale.ReturnShipmentFeePayerEnum;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeMerchantLogisticsConfigDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderItemDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.order.TradeOrderSubDO;
@@ -108,6 +109,16 @@ class AfterSaleReturnShipmentSettingsTest {
         var booking = AfterSaleReturnShipmentServiceImpl.applyReturnSettings(new AfterSaleReturnShipmentDO(), config);
 
         assertThat(booking.getServiceCode()).isEqualTo("2");
+    }
+
+    @Test
+    void exchangePickupUsesMerchantMonthlyAccountForToPayShipment() {
+        var service = new AfterSaleReturnShipmentServiceImpl();
+        var afterSale = new AfterSaleDO().setWay(AfterSaleWayEnum.EXCHANGE.getWay()).setApplyReason("商品质量问题");
+
+        var payer = ReflectionTestUtils.invokeMethod(service, "defaultFeePayer", afterSale);
+
+        assertThat(payer).isEqualTo(ReturnShipmentFeePayerEnum.MERCHANT);
     }
 
     @Test

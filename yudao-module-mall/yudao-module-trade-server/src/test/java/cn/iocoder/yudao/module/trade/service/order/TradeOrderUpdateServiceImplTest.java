@@ -139,6 +139,25 @@ class TradeOrderUpdateServiceImplTest {
     }
 
     @Test
+    void exchangeCompletionMarksOnlyTheOrderItemWithoutRefundOrOrderMutation() {
+        TradeOrderMapper orders = mock(TradeOrderMapper.class);
+        TradeOrderItemMapper items = mock(TradeOrderItemMapper.class);
+        ReflectionTestUtils.setField(service, "tradeOrderMapper", orders);
+        ReflectionTestUtils.setField(service, "tradeOrderItemMapper", items);
+        when(orders.selectByIdForUpdate(1L)).thenReturn(new TradeOrderDO().setId(1L).setStatus(30)
+                .setRefundPrice(15).setRefundPoint(2));
+        when(items.updateAfterSaleStatus(10L, TradeOrderItemAfterSaleStatusEnum.APPLY.getStatus(),
+                TradeOrderItemAfterSaleStatusEnum.EXCHANGED.getStatus(), null)).thenReturn(1);
+        when(items.selectById(10L)).thenReturn(new TradeOrderItemDO().setId(10L).setOrderId(1L));
+
+        service.updateOrderItemWhenAfterSaleExchangeSuccess(1L, 10L);
+
+        verify(items).updateAfterSaleStatus(10L, TradeOrderItemAfterSaleStatusEnum.APPLY.getStatus(),
+                TradeOrderItemAfterSaleStatusEnum.EXCHANGED.getStatus(), null);
+        verify(orders, never()).updateById(any(TradeOrderDO.class));
+    }
+
+    @Test
     void receiveOrder_doesNotCompleteManagedOrderBeforeWeChatConfirms() {
         TradeOrderDO order = new TradeOrderDO().setId(1L).setPayChannelCode("yeepay_wx_lite")
                 .setStatus(TradeOrderStatusEnum.DELIVERED.getStatus());

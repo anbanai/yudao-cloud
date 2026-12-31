@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnTra
 import cn.iocoder.yudao.module.trade.enums.aftersale.ReturnShipmentStatusEnum;
 import cn.iocoder.yudao.module.trade.service.aftersale.AfterSaleService;
 import cn.iocoder.yudao.module.trade.service.aftersale.AfterSaleReturnShipmentService;
+import cn.iocoder.yudao.module.trade.service.delivery.DeliveryExpressService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -43,6 +44,9 @@ public class AppAfterSaleController {
     @Resource
     private AfterSaleReturnShipmentService returnShipmentService;
 
+    @Resource
+    private DeliveryExpressService deliveryExpressService;
+
     @GetMapping(value = "/page")
     @Operation(summary = "获得售后分页")
     public CommonResult<PageResult<AppAfterSaleRespVO>> getAfterSalePage(AppAfterSalePageReqVO pageReqVO) {
@@ -60,6 +64,10 @@ public class AppAfterSaleController {
             var recipient = returnShipmentService.getReturnRecipient(afterSale);
             response.setReturnRecipient(recipient);
             response.setPickupRecipient(recipient);
+            if (afterSale.getExchangeLogisticsId() != null) {
+                var express = deliveryExpressService.getDeliveryExpress(afterSale.getExchangeLogisticsId());
+                if (express != null) response.setExchangeLogisticsName(express.getName());
+            }
         }
         return success(response);
     }
@@ -74,6 +82,13 @@ public class AppAfterSaleController {
     @Operation(summary = "退回货物")
     public CommonResult<Boolean> deliveryAfterSale(@Valid @RequestBody AppAfterSaleDeliveryReqVO deliveryReqVO) {
         afterSaleService.deliveryAfterSale(getLoginUserId(), deliveryReqVO);
+        return success(true);
+    }
+
+    @PutMapping("/{id}/exchange-receive")
+    @Operation(summary = "确认收到换货商品")
+    public CommonResult<Boolean> receiveExchangeAfterSale(@PathVariable("id") Long id) {
+        afterSaleService.receiveExchangeAfterSale(getLoginUserId(), id);
         return success(true);
     }
 

@@ -91,7 +91,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
     @Override
     public ReturnRecipient getReturnRecipient(AfterSaleDO afterSale) {
         if (!AfterSaleStatusEnum.SELLER_AGREE.getStatus().equals(afterSale.getStatus())
-                || !AfterSaleWayEnum.RETURN_AND_REFUND.getWay().equals(afterSale.getWay())) {
+                || !supportsPickup(afterSale)) {
             return null;
         }
         AfterSaleReturnShipmentDO shipment = shipmentMapper.selectByAfterSaleId(afterSale.getId());
@@ -171,7 +171,9 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
             pickupAddress = order.getReceiverDetailAddress();
         }
         ReceiverArea pickupArea = resolveArea(pickupAreaId);
-        return applyReturnRecipient(applyReturnSettings(new AfterSaleReturnShipmentDO(), config), afterSale)
+        AfterSaleReturnShipmentDO booking = applyReturnSettings(new AfterSaleReturnShipmentDO(), config);
+        if (AfterSaleWayEnum.EXCHANGE.getWay().equals(afterSale.getWay())) booking.setServiceCode("2");
+        return applyReturnRecipient(booking, afterSale)
                 .setAfterSaleId(afterSaleId).setMerchantId(merchantId).setProvider("SF")
                 .setStatus(ReturnShipmentStatusEnum.CREATING.name())
                 .setAddressId(address == null ? null : address.getId())
@@ -236,6 +238,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
                 .setPickupAddress(address.getDetailAddress())
                 .setAppointmentTime(request.getAppointmentTime()).setPackageWeight(request.getPackageWeight())
                 .setFeePayer(defaultFeePayer(afterSale).name());
+        if (AfterSaleWayEnum.EXCHANGE.getWay().equals(afterSale.getWay())) shipment.setServiceCode("2");
         try {
             AfterSaleReturnShipmentDO reserved = new TransactionTemplate(transactionManager).execute(status -> {
                 AfterSaleDO lockedClaim = lockEligibleAfterSale(userId, afterSaleId);
@@ -257,7 +260,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
             throw exception(RETURN_SHIPMENT_ALREADY_EXISTS);
         }
         try {
-            ReturnShipmentProvider.Result result = returnShipmentProvider.create(shipment);
+            ReturnShipmentProvider.Result result = returnShipmentProvider.create(shipment.setAfterSaleWay(afterSale.getWay()));
             shipment.setProviderOrderNo(result.providerOrderNo()).setWaybillNo(result.waybillNo())
                     .setStatus(result.status()).setProviderResponse(StrUtil.maxLength(result.response(), 20_000))
                     .setEstimatedFee(result.estimatedFee() == null ? shipment.getEstimatedFee() : result.estimatedFee())
@@ -381,12 +384,12 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
         }
         AfterSaleDO afterSale = afterSaleMapper.selectById(afterSaleId);
         if (afterSale == null || !ObjectUtil.equal(afterSale.getStatus(), AfterSaleStatusEnum.SELLER_AGREE.getStatus())
-                || !ObjectUtil.equal(afterSale.getWay(), AfterSaleWayEnum.RETURN_AND_REFUND.getWay())) {
+                || !supportsPickup(afterSale)) {
             throw exception(AFTER_SALE_DELIVERY_FAIL_STATUS_NOT_SELLER_AGREE);
         }
         AfterSaleReturnShipmentDO shipment = markRetryCreating(afterSaleId);
         try {
-            ReturnShipmentProvider.Result result = returnShipmentProvider.create(shipment);
+            ReturnShipmentProvider.Result result = returnShipmentProvider.create(shipment.setAfterSaleWay(afterSale.getWay()));
             shipment.setProviderOrderNo(result.providerOrderNo()).setWaybillNo(result.waybillNo())
                     .setStatus(result.status()).setProviderResponse(StrUtil.maxLength(result.response(), 20_000))
                     .setEstimatedFee(result.estimatedFee() == null ? shipment.getEstimatedFee() : result.estimatedFee())
@@ -486,6 +489,9 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void applyRefundDeduction(AfterSaleDO afterSale) {
+        if (!ObjectUtil.equal(afterSale.getWay(), AfterSaleWayEnum.RETURN_AND_REFUND.getWay())) {
+            return;
+        }
         AfterSaleReturnShipmentDO current = shipmentMapper.selectByAfterSaleId(afterSale.getId());
         if (current == null || !ReturnShipmentFeePayerEnum.BUYER_DEDUCT_REFUND.name().equals(current.getFeePayer())) {
             return;
@@ -696,7 +702,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
         AfterSaleDO afterSale = afterSaleMapper.selectByIdForUpdate(afterSaleId);
         if (afterSale == null || !ObjectUtil.equal(afterSale.getUserId(), userId)) throw exception(AFTER_SALE_NOT_FOUND);
         if (!ObjectUtil.equal(afterSale.getStatus(), AfterSaleStatusEnum.SELLER_AGREE.getStatus())
-                || !ObjectUtil.equal(afterSale.getWay(), AfterSaleWayEnum.RETURN_AND_REFUND.getWay())) {
+                || !supportsPickup(afterSale)) {
             throw exception(AFTER_SALE_DELIVERY_FAIL_STATUS_NOT_SELLER_AGREE);
         }
         return afterSale;
@@ -705,7 +711,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
     private AfterSaleDO requireEligibleAfterSale(Long userId, Long afterSaleId) {
         AfterSaleDO afterSale = requireAfterSaleOwner(userId, afterSaleId);
         if (!ObjectUtil.equal(afterSale.getStatus(), AfterSaleStatusEnum.SELLER_AGREE.getStatus())
-                || !ObjectUtil.equal(afterSale.getWay(), AfterSaleWayEnum.RETURN_AND_REFUND.getWay())) {
+                || !supportsPickup(afterSale)) {
             throw exception(AFTER_SALE_DELIVERY_FAIL_STATUS_NOT_SELLER_AGREE);
         }
         return afterSale;
@@ -718,7 +724,13 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
     }
 
     private ReturnShipmentFeePayerEnum defaultFeePayer(AfterSaleDO afterSale) {
-        return returnShipmentFeePolicy.resolve(afterSale);
+        return AfterSaleWayEnum.EXCHANGE.getWay().equals(afterSale.getWay())
+                ? ReturnShipmentFeePayerEnum.MERCHANT : returnShipmentFeePolicy.resolve(afterSale);
+    }
+
+    private boolean supportsPickup(AfterSaleDO afterSale) {
+        return ObjectUtil.equal(afterSale.getWay(), AfterSaleWayEnum.RETURN_AND_REFUND.getWay())
+                || ObjectUtil.equal(afterSale.getWay(), AfterSaleWayEnum.EXCHANGE.getWay());
     }
 
     private TradeOrderSubDO requireReceivedOrigin(AfterSaleDO afterSale) {
@@ -875,7 +887,7 @@ public class AfterSaleReturnShipmentServiceImpl implements AfterSaleReturnShipme
         return new TransactionTemplate(transactionManager).execute(status -> {
             AfterSaleDO afterSale = afterSaleMapper.selectByIdForUpdate(afterSaleId);
             if (afterSale == null || !ObjectUtil.equal(afterSale.getStatus(), AfterSaleStatusEnum.SELLER_AGREE.getStatus())
-                    || !ObjectUtil.equal(afterSale.getWay(), AfterSaleWayEnum.RETURN_AND_REFUND.getWay())) {
+                    || !supportsPickup(afterSale)) {
                 throw exception(AFTER_SALE_DELIVERY_FAIL_STATUS_NOT_SELLER_AGREE);
             }
             AfterSaleReturnShipmentDO current = shipmentMapper.selectByAfterSaleId(afterSaleId);

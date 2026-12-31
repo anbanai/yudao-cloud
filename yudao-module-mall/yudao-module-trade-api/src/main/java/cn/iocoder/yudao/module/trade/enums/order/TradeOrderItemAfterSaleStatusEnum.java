@@ -18,7 +18,8 @@ public enum TradeOrderItemAfterSaleStatusEnum implements ArrayValuable<Integer> 
 
     NONE(0, "未售后"),
     APPLY(10, "售后中"),
-    SUCCESS(20, "售后成功");
+    SUCCESS(20, "售后成功"),
+    EXCHANGED(30, "已换货");
 
     public static final Integer[] ARRAYS = Arrays.stream(values()).map(TradeOrderItemAfterSaleStatusEnum::getStatus).toArray(Integer[]::new);
 

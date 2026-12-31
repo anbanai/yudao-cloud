@@ -11,6 +11,8 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
 
 import java.util.Collection;
+import java.time.LocalDateTime;
+import java.util.List;
 
 @Mapper
 public interface AfterSaleMapper extends BaseMapperX<AfterSaleDO> {
@@ -111,6 +113,15 @@ public interface AfterSaleMapper extends BaseMapperX<AfterSaleDO> {
         return selectCount(new LambdaQueryWrapperX<AfterSaleDO>()
                 .eq(AfterSaleDO::getUserId, userId)
                 .in(AfterSaleDO::getStatus, statuses));
+    }
+
+    default List<AfterSaleDO> selectExchangeWaitingReceiptBefore(Integer way, Integer status,
+                                                                  LocalDateTime deliveryTime) {
+        return selectList(new LambdaQueryWrapperX<AfterSaleDO>()
+                .eq(AfterSaleDO::getWay, way)
+                .eq(AfterSaleDO::getStatus, status)
+                .le(AfterSaleDO::getExchangeDeliveryTime, deliveryTime)
+                .orderByAsc(AfterSaleDO::getExchangeDeliveryTime));
     }
 
 }

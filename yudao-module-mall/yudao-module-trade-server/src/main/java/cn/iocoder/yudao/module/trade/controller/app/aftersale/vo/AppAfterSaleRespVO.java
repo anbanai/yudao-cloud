@@ -119,4 +119,15 @@ public class AppAfterSaleRespVO {
     @Schema(description = "收货备注")
     private String receiveReason;
 
+    @Schema(description = "换货替换品物流公司编号")
+    private Long exchangeLogisticsId;
+    @Schema(description = "换货替换品物流公司名称")
+    private String exchangeLogisticsName;
+    @Schema(description = "换货替换品运单号")
+    private String exchangeLogisticsNo;
+    @Schema(description = "商家登记换货运单时间")
+    private LocalDateTime exchangeDeliveryTime;
+    @Schema(description = "买家确认收到换货商品时间")
+    private LocalDateTime exchangeReceiveTime;
+
 }

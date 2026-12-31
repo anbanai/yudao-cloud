@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.product.api.merchant.ProductMerchantApi;
 import cn.iocoder.yudao.module.trade.dal.dataobject.aftersale.AfterSaleReturnShipmentDO;
 import cn.iocoder.yudao.module.trade.dal.dataobject.logistics.TradeLogisticsAccountDO;
 import cn.iocoder.yudao.module.trade.dal.mysql.logistics.TradeLogisticsAccountMapper;
+import cn.iocoder.yudao.module.trade.enums.aftersale.AfterSaleWayEnum;
 import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfApiException;
 import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfOpenApiClient;
 import cn.iocoder.yudao.module.trade.framework.logistics.sf.SfLogisticsClient;
@@ -200,6 +201,10 @@ public class SfReturnShipmentProvider implements ReturnShipmentProvider {
                 .put("remark", buildRemark(shipment))
                 .put("expressTypeId", resolveExpressTypeId(shipment, account)).put("payMethod", 2)
                 .put("parcelQty", 1).put("totalWeight", shipment.getPackageWeight().doubleValue());
+        if (AfterSaleWayEnum.EXCHANGE.getWay().equals(shipment.getAfterSaleWay())
+                && StrUtil.isNotBlank(shipment.getMonthlyCard())) {
+            request.put("monthlyCard", shipment.getMonthlyCard());
+        }
         ArrayNode contacts = request.putArray("contactInfoList");
         contacts.add(contact(1, shipment.getPickupName(), shipment.getPickupMobile(), shipment.getPickupProvince(),
                 shipment.getPickupCity(), shipment.getPickupDistrict(), shipment.getPickupAddress()));
